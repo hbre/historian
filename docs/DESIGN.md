@@ -232,22 +232,32 @@ type ToWebview =
 ## Start flow (URI and `tgit`)
 
 ```
-tgit log [path]
-  └─ root = git rev-parse --show-toplevel; rel = path relative to root
-  └─ open "vscode://<publisher>.historian/log?repo=<root>&path=<rel>"
+tgit log [pfad]
+  └─ root = git rev-parse --show-toplevel; rel = Pfad relativ zu root
+  └─ open "vscode://<publisher>.historian/log?repo=<root>&path=<rel>"   (Werte zweifach kodiert)
 
 UriHandler.handleUri(uri)
-  └─ req = parseLaunchUri(uri)                       (core/launchRequest.ts, validated)
-  └─ if workspaceContains(req.repo) → PanelManager.show(req)
+  └─ req = parseLaunchUri(uri.query)                 (core/launchRequest.ts, validiert)
+  └─ if workspaceContains(folders, req.repo) → PanelManager.show(req)
      else → globalState.update('historian.pending', {...req, createdAt})
             → vscode.openFolder(repo, { forceNewWindow: true })
 
-activate() (onStartupFinished and onUri)
-  └─ pending = takePending(globalState, now, workspaceFolders)   (core, max. 60 s old, must match the workspace)
-  └─ if pending → PanelManager.show(pending)
+activate() (onStartupFinished und onUri)
+  └─ { request, discard } = takePending(globalState.get(...), now, workspaceFolders)
+         (core, max. 60 s alt, max. 5 s in der Zukunft, Workspace-Ordner = Repo oder im Repo)
+  └─ if discard → globalState löschen (vor dem Ausführen)
+  └─ if request → PanelManager.show(request)
 ```
 
-Known risk: a URI call goes to the most recently focused window. If the repo is not open there, a new window is created; if the folder is already open in *another* window, VS Code focuses that window (openFolder with an existing window). The request is then not picked up automatically there, because the extension is already active. Solution: additionally check `takePending` on `vscode.window.onDidChangeWindowState` (focused). Implemented in T08 and tested manually in T14.
+Umsetzung (T05):
+
+- VS Code dekodiert die Query einer eingehenden URI vollständig (`vscode.Uri.query` ist dekodiert, `uri.toString()` kodiert anders neu). Vertrag: Der UriHandler ruft `parseLaunchUri(uri.query)` auf. Damit ein `&` oder `=` im Pfad danach noch eindeutig ist, kodieren `buildLaunchUri` und `tgit` (T07) jeden Wert **zweifach** (`encodeURIComponent(encodeURIComponent(v))`, Leerzeichen → `%2520`). `parseLaunchUri` teilt an `&` und am ersten `=` und dekodiert dann einmal mit `decodeURIComponent`; `+` bleibt ein Plus.
+- `repo` muss absolut sein (`/…`, `C:\…`, `C:/…`, UNC `\\server\share`); `path` wird normalisiert (`..` aufgelöst, leer bzw. `.` → ganzes Repo) und darf nicht absolut sein oder aus dem Repo herausführen. Backslash gilt nur bei einem Windows-Repo (Laufwerk oder UNC) als Trenner; auf POSIX ist `\` ein legales Zeichen im Dateinamen (`a\b.txt` bleibt erhalten).
+- `workspaceContains(folders, repo)` (direkter Weg im UriHandler): wahr, wenn ein Workspace-Ordner gleich dem Repo ist, darin liegt oder es enthält; Vergleich ganzsegmentig, Windows-Pfade ohne Groß-/Kleinschreibung.
+- `takePending` gibt `{ request?, discard }` zurück: Abgelaufene oder ungültige Einträge werden verworfen, gültige für ein anderes Fenster bleiben bis zum Ablauf stehen. Ein Auftrag passt nur, wenn ein Workspace-Ordner gleich dem Repo ist oder im Repo liegt, nicht wenn er das Repo nur enthält (sonst holt ein Fenster mit Elternordner wie `~` den Auftrag ab, der für das neue Fenster bestimmt ist).
+- Symlinks werden in `core` nicht aufgelöst. Der Aufrufer übergibt für das Repo (beim Ablegen des Auftrags) und die Workspace-Ordner reale Pfade (`fs.realpathSync.native`), weil `tgit` den echten Pfad liefert.
+
+Bekanntes Risiko: Ein URI-Aufruf geht an das zuletzt fokussierte Fenster. Wenn das Repo dort nicht offen ist, entsteht ein neues Fenster; ist der Ordner schon in einem *anderen* Fenster offen, fokussiert VS Code dieses (openFolder mit bestehendem Fenster). Der Auftrag wird dort beim nächsten Fokus nicht automatisch erkannt, weil die Extension schon aktiv ist. Lösung: Zusätzlich `vscode.window.onDidChangeWindowState` (focused) → `takePending` prüfen. Wird in T08 umgesetzt und in T14 manuell getestet.
 
 ## Settings
 

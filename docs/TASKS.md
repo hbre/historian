@@ -65,7 +65,7 @@ ______________________________________________________________________
 - Tests: linear, branch + merge, two parallel branches, octopus, multiple roots, branch head without children in the middle, continuation across block boundaries (result of 2 × 250 identical to 1 × 500).
 - Benchmark test: 100,000 synthetic commits in < 500 ms.
 
-### [ ] T05 `launchRequest.ts`
+### [x] T05 `launchRequest.ts`
 
 - `parseLaunchUri(query): LaunchRequest | Error` with validation (absolute path, `path` relative and without `..` escaping).
 - `buildLaunchUri(extId, req)` (counterpart, also for tests and docs).
