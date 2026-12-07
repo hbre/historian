@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Build output
+out/
+dist/
+*.vsix
+
+# VS Code extension test runner
+.vscode-test/
+
+# Coverage / logs
+coverage/
+*.log
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+.idea/
+
+# Local Claude settings
+.claude/settings.local.json
