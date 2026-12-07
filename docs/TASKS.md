@@ -46,7 +46,7 @@ ______________________________________________________________________
 
 ## Wave 1: Core logic (`src/core/`, no VS Code dependency, parallel)
 
-### [ ] T02 `gitArgs.ts` + fixture repo script
+### [x] T02 `gitArgs.ts` + Fixture-Repo-Skript
 
 - Functions for all rows of the table "Git calls" in DESIGN, returning `string[]`.
 - Constant `EMPTY_TREE`, pseudo-revision `WORKTREE`, function `parentOf(sha, isMerge)`.

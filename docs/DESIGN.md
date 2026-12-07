@@ -127,20 +127,35 @@ export interface CommitDetails {
 
 ## Git calls (`src/core/gitArgs.ts`)
 
-All calls run without a shell, with `-c core.quotepath=off -c color.ui=never` and the equivalent of `--no-pager` (`execFile` provides no TTY anyway).
+Alle Aufrufe ohne Shell, mit dem globalen Präfix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false` vor dem Unterbefehl und `--no-pager`-Äquivalent (`execFile` liefert ohnehin kein TTY).
 
-| Purpose                 | Arguments                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Repo root               | `rev-parse --show-toplevel`                                                                                                                 |
-| Log block               | `log --all\|<HEAD> --topo-order --date-order? -z --format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s --skip=<n> --max-count=500 [-- <path>]` |
-| Files of a commit       | `diff-tree -r -z --name-status -M --root --no-commit-id <sha>` (merge: `<sha>^1 <sha>`)                                                     |
-| Two commits             | `diff -z --name-status -M <a> <b>`                                                                                                          |
-| Commit ↔ working tree   | `diff -z --name-status -M <sha>` (plus untracked files, not in the MVP)                                                                     |
-| Commit details          | `show -s -z --format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B <sha>`                                                        |
-| File content            | `show <sha>:<path>`                                                                                                                         |
-| Determine diff tool     | `config --get diff.tool`                                                                                                                    |
-| External file diff      | `difftool --no-prompt [--tool=<t>] <a> <b> -- <path>`                                                                                       |
-| External directory diff | `difftool --dir-diff --no-prompt [--tool=<t>] <a> <b>`                                                                                      |
+| Zweck                     | Argumente                                                                                                                                                                                                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repo-Root                 | `rev-parse --show-toplevel`                                                                                                                                                                                                                                                                    |
+| Log-Block                 | `log --exclude=refs/notes/* --all\|HEAD --topo-order --parents --no-show-signature --decorate=full -z --format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s --skip=<n> --max-count=500 [--regexp-ignore-case --fixed-strings --grep=<q>\|--author=<q>] -- [<path>]` (`--exclude` nur bei `--all`) |
+| Dateien eines Commits     | `diff-tree -r -z --name-status -M --root --no-commit-id <sha> --` (Merge: `<sha>^1 <sha>`)                                                                                                                                                                                                     |
+| Zwei Commits              | `diff -z --name-status -M <a> <b> --`                                                                                                                                                                                                                                                          |
+| Commit ↔ Working Tree     | `diff -z --name-status -M <sha> --` (plus untracked nicht im MVP)                                                                                                                                                                                                                              |
+| Commit-Details            | `show -s --no-show-signature -z --format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B <sha> --`                                                                                                                                                                                    |
+| Dateiinhalt               | `show <sha>:<path> --`                                                                                                                                                                                                                                                                         |
+| Diff-Tool ermitteln       | `config --get diff.tool`                                                                                                                                                                                                                                                                       |
+| Externer Datei-Diff       | `difftool --no-prompt [-M] [--tool=<t>] <a> [<b>] -- [<alt>] <path>` (`-M` und `<alt>` nur bei Umbenennung)                                                                                                                                                                                    |
+| Externer Verzeichnis-Diff | `difftool --dir-diff --no-prompt [--tool=<t>] <a> [<b>] --`                                                                                                                                                                                                                                    |
+
+Umsetzung (T02):
+
+- Jede Funktion liefert die vollständige Argumentliste inklusive `GLOBAL_PREFIX` (`--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false`). `--literal-pathspecs` macht Pfade wörtlich (`[ab].txt` trifft nicht `a.txt`, keine `:(magic)`-Präfixe) und gilt über die Umgebung auch für Unterprozesse von `difftool`; `core.fsmonitor=false` verhindert, dass ein in der Repo-Konfiguration eingetragener fsmonitor-Hook startet.
+- `log` setzt immer `--parents`: Bei Pfadfilter liefert `%P` sonst die echten statt der umgeschriebenen Parents, und im Datei-Log entstünde pro Commit eine neue Graph-Lane. Mit `--parents` verweist `%P` nur auf Commits derselben Ausgabe (oder ist leer).
+- `--no-show-signature` bei `log` und `show -s`, damit `log.showSignature` aus der Konfiguration das Format nicht stört.
+- `--exclude=refs/notes/*` direkt vor `--all`, sonst erscheinen Notes-Commits in der Historie.
+- Nach den Revisionen steht immer `--`, auch ohne Pfad, damit Git eine Revision nie als gleichnamige Datei liest. Revisionen, die leer sind, mit `-` beginnen, NUL enthalten oder `WORKTREE` lauten, werden mit einem Error abgelehnt.
+- `--date-order` entfällt: Es schließt `--topo-order` aus, und die Topologie ist für den Graph Pflicht.
+- Suche (`--grep`, `--author`) als ein einziges Argument mit `=`, immer mit `--regexp-ignore-case --fixed-strings` (wirkt auf beide). Git verknüpft `--grep` und `--author` mit UND; `logBlock` akzeptiert deshalb höchstens eines von beiden (beide gesetzt → Error).
+- Suchsemantik für den Host (Umsetzung in T06/T09): Eingabe `author:<q>` → `--author=<q>`, sonst `--grep=<q>`. Ein Hash-Präfix (4–40 Hex-Zeichen) wird zusätzlich als Revision gesucht.
+- `difftoolFile(a, b, path, { tool?, oldPath? })`: Bei Umbenennung (`oldPath` gesetzt und verschieden) stehen `-M` und `-- <alt> <neu>` in der Liste; nur so zeigt das Tool links den alten und rechts den neuen Inhalt.
+- `WORKTREE` als rechte Seite lässt bei `difftool` (Datei und Verzeichnis) die rechte Revision weg.
+- `parentOf(sha, isMerge, hasParent = true)` liefert `<sha>^1`, für Root-Commits (`hasParent = false`) `EMPTY_TREE`.
+- `test/fixtures/make-repo.sh <ziel>` erzeugt das deterministische Test-Repo (isolierte Git-Konfiguration, feste Zeitstempel).
 
 Field separator `%x1f` (unit separator), record separator `\0` via `-z`. `--skip` is slow for very large repos; alternative (later): stream with `git log` without `--max-count`, read output line by line and pause as needed. For the MVP, `--skip` with blocks of 500 is sufficient, measured in T13.
 
@@ -191,7 +206,7 @@ type ToWebview =
   | { type: 'error'; message: string };
 ```
 
-`left`/`right` are revisions (`<sha>`, `<sha>^1`, `EMPTY_TREE` or `WORKTREE`). In the MVP, search runs on the host via `git log --grep/--author` or a hash prefix and replaces the list (new layout).
+`left`/`right` sind Revisionen (`<sha>`, `<sha>^1`, `EMPTY_TREE` oder `WORKTREE`). Suche läuft im MVP auf dem Host und ersetzt die Liste: Eingabe `author:<q>` → `git log --author=<q>`, sonst `--grep=<q>` (nie beides, Git verknüpft mit UND; fester Text, Groß/Klein egal); ein Hash-Präfix (4–40 Hex-Zeichen) wird zusätzlich als Revision gesucht. Im Suchmodus wird der Graph ausgeblendet (`rows` leer, keine Lanes), weil `--grep`/`--author` die Parents nicht umschreiben und die Linien sonst ins Leere liefen.
 
 ## Diffs
 
@@ -235,7 +250,13 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 - Webview: CSP `default-src 'none'; script-src 'nonce-…'; style-src ${webview.cspSource} 'unsafe-inline'`, `localResourceRoots` only `dist/webview`.
 - URI handler: `repo` must be an absolute path that exists and is a Git repo; `path` must not lead outside the repo.
 
-## Test strategy
+## Hinweise für Welle 2
+
+- `EMPTY_TREE` ist der SHA-1-Wert. Für SHA-256-Repos ermittelt der GitService den leeren Baum per `git hash-object -t tree /dev/null` (einmal pro Repo) und nutzt diesen statt der Konstante.
+- Repo-Konfiguration kann Code ausführen: `difftool.<tool>.cmd`, Clean-/Smudge-Filter (z. B. bei `filesVsWorktree`, das den Working Tree liest) u. a. Deshalb Workspace Trust beachten (`capabilities.untrustedWorkspaces` im Manifest; in nicht vertrauenswürdigen Workspaces mindestens den externen Diff und den Vergleich mit dem Working Tree sperren).
+- `show <rev>:<path>` liefert den rohen Blob ohne `core.autocrlf` und ohne Filter. Auf Windows kann der interne Diff gegen den Working Tree deshalb jede Zeile als geändert zeigen (CRLF gegen LF). Für den MVP akzeptiert.
+
+## Teststrategie
 
 - **Unit (Vitest, target ≥ 80 %)**: `logParser`, `diffTreeParser`, `refParser`, `graphLayout` (snapshot cases: linear, branch + merge, octopus, multiple roots, block boundaries), `launchRequest`, `gitArgs`.
 - **Fixtures**: `test/fixtures/make-repo.sh` creates deterministic test repos (fixed data via `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`).

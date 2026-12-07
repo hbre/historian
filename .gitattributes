@@ -22,3 +22,6 @@
 *.verified.json text eol=lf working-tree-encoding=UTF-8
 *.verified.bin binary
 *.vsix binary
+
+# Aufgezeichnete Git-Ausgaben (NUL, \x1f, Tabs): byte-genau lassen
+test/fixtures/git/** -text -diff
