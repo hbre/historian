@@ -157,7 +157,15 @@ Umsetzung (T02):
 - `parentOf(sha, isMerge, hasParent = true)` liefert `<sha>^1`, für Root-Commits (`hasParent = false`) `EMPTY_TREE`.
 - `test/fixtures/make-repo.sh <ziel>` erzeugt das deterministische Test-Repo (isolierte Git-Konfiguration, feste Zeitstempel).
 
-Field separator `%x1f` (unit separator), record separator `\0` via `-z`. `--skip` is slow for very large repos; alternative (later): stream with `git log` without `--max-count`, read output line by line and pause as needed. For the MVP, `--skip` with blocks of 500 is sufficient, measured in T13.
+Parser (T03):
+
+- `parseLog(output, remotes = ['origin'])`, `parseCommitDetails(output)`, `parseRefs(decoration, remotes)`, `parseNameStatus(output)`.
+- `log` setzt `--decorate=full`, damit `%D` volle Refnamen liefert (`refs/heads/…`, `refs/remotes/…`, `tag: refs/tags/…`): Lokale Branches mit `/` sind so ohne `git remote` von Remote-Branches unterscheidbar. Kurznamen werden nur als Rückfall über `remotes` zugeordnet. Zurückgegeben werden immer Kurznamen.
+- HEAD: `HEAD -> main` ergibt nur den Branch `main` mit `isCurrent: true`; ein Ref `kind: 'head'` entsteht nur bei detached HEAD. Jeder Ref ist genau ein Badge.
+- Abweichende Datensätze (Feldanzahl, Hash, Zeitstempel, unbekannter Status) werfen einen `Error`, statt still eine lückenhafte Historie zu liefern. Unbekannte Dekorationen (`grafted`, `refs/notes/…`) werden übersprungen.
+- `test/fixtures/record.sh` zeichnet die echten Ausgaben nach `test/fixtures/git/*.txt` auf (byte-genau, in `.gitattributes` und pre-commit ausgenommen). Ändern sich Argumente in `gitArgs.ts`, Skript anpassen und neu ausführen.
+
+Feldtrenner `%x1f` (Unit Separator), Datensatztrenner `\0` über `-z`. `--skip` ist für sehr große Repos langsam; Alternative (später): Stream mit `git log` ohne `--max-count`, Ausgabe zeilenweise lesen und nach Bedarf pausieren. Für den MVP reicht `--skip` mit Blöcken von 500, gemessen in T13.
 
 Empty tree for the root commit: `4b825dc642cb6eb9a060e54bf8d69288fbee4904`, or `git hash-object -t tree /dev/null`; `diff-tree --root` covers the file list, and for the diff content the left side is delivered empty.
 

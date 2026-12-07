@@ -53,7 +53,7 @@ ______________________________________________________________________
 - `test/fixtures/make-repo.sh <target>`: deterministically creates a repo with linear history, feature branch + merge, tag, rename, deletion, binary file, a second root (orphan) and a remote ref (via `update-ref refs/remotes/origin/main`).
 - Tests: every argument list, paths after `--`, no argument unintentionally starts with `-`.
 
-### [ ] T03 Parser: `logParser.ts`, `diffTreeParser.ts`, `refParser.ts`
+### [x] T03 Parser: `logParser.ts`, `diffTreeParser.ts`, `refParser.ts`
 
 - Parse the `-z`/`%x1f` outputs as per DESIGN into `Commit[]`, `FileChange[]`, `Ref[]`.
 - Edge cases: empty output, subject with special characters/Unicode, commit without parents, octopus merge, `HEAD -> main`, `tag: v1`, detached HEAD, rename `R087`, paths with spaces, tabs and umlauts.
