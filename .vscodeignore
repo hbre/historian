@@ -1,0 +1,27 @@
+# Nur dist/, package.json, README und LICENSE gehören ins .vsix
+.github/**
+.vscode/**
+.vscode-test/**
+.claude/**
+src/**
+test/**
+out/**
+docs/**
+coverage/**
+node_modules/**
+**/*.map
+**/*.ts
+.editorconfig
+.gitattributes
+.gitignore
+.mdformat.toml
+.yamlfix.toml
+.pre-commit-config.yaml
+.prettierrc.json
+.prettierignore
+.vscode-test.mjs
+esbuild.mjs
+eslint.config.mjs
+vitest.config.ts
+tsconfig.json
+CLAUDE.md

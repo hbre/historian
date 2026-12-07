@@ -110,6 +110,19 @@ export interface GraphRow {
   lines: GraphLine[];         // Liniensegmente in dieser Zeile
 }
 export interface GraphLine { fromLane: number; toLane: number; color: number; kind: 'top' | 'bottom' }
+
+// Felder entsprechen dem show-Format der Tabelle „Git-Aufrufe“ (T01 ergänzt)
+export interface CommitDetails {
+  hash: string;
+  parents: string[];
+  author: string;
+  authorEmail: string;
+  authorDate: number;    // Unix-Sekunden
+  committer: string;
+  committerEmail: string;
+  committerDate: number; // Unix-Sekunden
+  body: string;          // vollständige Message (%B)
+}
 ```
 
 ## Git-Aufrufe (`src/core/gitArgs.ts`)
@@ -212,7 +225,9 @@ Bekanntes Risiko: Ein URI-Aufruf geht an das zuletzt fokussierte Fenster. Wenn d
 | `historian.defaultDiff`      | `internal` \| `external` | `internal`               |
 | `historian.externalDiffTool` | string                   | `""` (Git-Konfiguration) |
 | `historian.openInNewWindow`  | boolean                  | `false`                  |
-| `historian.pageSize`         | number                   | `500`                    |
+| `historian.pageSize`         | integer                  | `500`                    |
+
+Keybinding: `historian.showLog` liegt auf `Cmd+Alt+L` (macOS) bzw. `Ctrl+Alt+L` mit `when: !findWidgetVisible && !inSearchEditor`. Auf macOS belegt VS Code dieselbe Taste für „Suchen in Auswahl“ (Find-Widget) und die Kontextzeilen im Search Editor; dort behält die eingebaute Funktion Vorrang.
 
 ## Sicherheit
 

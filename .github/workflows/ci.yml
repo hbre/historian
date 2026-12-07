@@ -16,7 +16,39 @@ jobs:
         with:
           python-version: "3.x"
 
+      # Die lokalen Hooks (prettier, eslint) brauchen node_modules
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
       - name: Run pre-commit
         run: |-
           pip install pre-commit
           pre-commit run --all-files --show-diff-on-failure
+
+  build-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run lint
+
+      - run: npm run build
+
+      - run: npm run test:coverage

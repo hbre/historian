@@ -1,0 +1,11 @@
+dist/
+out/
+coverage/
+node_modules/
+.vscode-test/
+package-lock.json
+# Markdown formatiert mdformat (pre-commit)
+*.md
+# YAML formatiert yamlfix (pre-commit)
+*.yml
+*.yaml

@@ -1,0 +1,125 @@
+{
+  "name": "historian",
+  "displayName": "Historian",
+  "description": "Git-Log im Stil von TortoiseGit: Commit-Graph, Dateiliste und Diffs (intern oder extern).",
+  "version": "0.0.1",
+  "publisher": "hbre",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onUri"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "historian.showLog",
+        "title": "Show Log",
+        "category": "Historian"
+      },
+      {
+        "command": "historian.showFileLog",
+        "title": "Show Log",
+        "category": "Historian"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "historian.showLog",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l",
+        "when": "!findWidgetVisible && !inSearchEditor"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "historian.showFileLog",
+          "when": "resourceScheme == file",
+          "group": "historian"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "historian.showFileLog",
+          "when": "resourceScheme == file",
+          "group": "historian"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "historian.showFileLog",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Historian",
+      "properties": {
+        "historian.defaultDiff": {
+          "type": "string",
+          "enum": [
+            "internal",
+            "external"
+          ],
+          "enumDescriptions": [
+            "Interner Diff von VS Code (vscode.diff)",
+            "Externes Diff-Tool über git difftool"
+          ],
+          "default": "internal",
+          "description": "Diff-Tool, das beim Doppelklick auf eine Datei verwendet wird."
+        },
+        "historian.externalDiffTool": {
+          "type": "string",
+          "default": "",
+          "description": "Name des Tools für git difftool --tool=<name>. Leer = diff.tool aus der Git-Konfiguration."
+        },
+        "historian.openInNewWindow": {
+          "type": "boolean",
+          "default": false,
+          "description": "Log-Ansicht nach dem Öffnen in ein eigenes Fenster verschieben."
+        },
+        "historian.pageSize": {
+          "type": "integer",
+          "default": 500,
+          "minimum": 1,
+          "description": "Anzahl der Commits, die pro Block geladen werden."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . && tsc --noEmit",
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:integration": "vscode-test",
+    "package": "vsce package --no-rewrite-relative-links --allow-missing-repository --skip-license",
+    "vscode:prepublish": "npm run typecheck && node esbuild.mjs --production"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "~1.95.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -25,7 +25,7 @@ ______________________________________________________________________
 
 ## Welle 0: Fundament
 
-### [ ] T01 Projektgerüst
+### [x] T01 Projektgerüst
 
 **Ziel:** Leeres, aber vollständig baubares und testbares Extension-Projekt.
 
