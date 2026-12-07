@@ -173,17 +173,25 @@ Empty tree for the root commit: `4b825dc642cb6eb9a060e54bf8d69288fbee4904`, or `
 
 Incremental algorithm, so that reloaded blocks continue the state:
 
-- State: `lanes: (string | null)[]`; each lane expects a specific commit hash as its next commit.
-- For each commit in topological order:
-  1. Lane = first lane that expects this hash; otherwise the first free lane (new branch head).
-  2. All further lanes that expect the same hash converge into this lane (merge lines upward) and become free.
-  3. The first parent takes over the lane of the commit; further parents get an existing lane that already expects this parent, otherwise a free lane (branch-off lines downward).
-  4. Root commit: the lane becomes free.
-- Colors: one new color index per lane occupancy (rotating, 8 to 12 colors from the theme).
-- Output per commit: one `GraphRow` with all line segments that pass through the row.
-- API: `createLayout(): LayoutState`, `layoutBlock(state, commits): GraphRow[]` (pure functions; state is returned or copied).
+- Zustand: `lanes: (string | null)[]`, jede Lane erwartet einen bestimmten Commit-Hash als nächsten.
+- Für jeden Commit in topologischer Reihenfolge:
+  1. Lane = erste Lane, die diesen Hash erwartet; sonst erste freie Lane (neuer Branch-Kopf).
+  2. Alle weiteren Lanes, die denselben Hash erwarten, laufen in diese Lane zusammen (Merge-Linien nach oben) und werden frei.
+  3. Erster Parent übernimmt die Lane des Commits; weitere Parents bekommen eine bestehende Lane, die diesen Parent schon erwartet, sonst eine freie Lane (Abzweig-Linien nach unten).
+  4. Root-Commit: Lane wird frei.
+- Farben: pro Lane-Belegung ein neuer Farbindex (rotierend, 8 bis 12 Farben aus dem Theme).
+- Ausgabe pro Commit eine `GraphRow` mit allen Liniensegmenten, die durch die Zeile laufen.
+- API: `createLayout(): LayoutState`, `layoutBlock(state, commits): { state, rows }` (reine Funktion; der Eingangs-State wird nicht verändert, der neue State setzt den nächsten Block fort), `laneCount(rows)` für die SVG-Breite.
 
-Rendering in the webview: one small inline SVG per visible row (width = `maxLane * 14px`). With a virtualized list, only about 50 rows are in the DOM at a time, which is fast enough. Canvas only if T13 shows problems.
+Umsetzung (T04):
+
+- `COLOR_COUNT = 10`.
+- Zeilensemantik: `top` = Segment von der Oberkante (x = `fromLane`) zur Zeilenmitte (x = `toLane`), `bottom` = von der Mitte (x = `fromLane`) zur Unterkante (x = `toLane`). Eine durchlaufende Lane erzeugt `top i→i` und `bottom i→i`. Damit lässt sich jede Zeile isoliert zeichnen.
+- Farben: `top` hat die Farbe seiner `fromLane` (Belegung oberhalb), `bottom` die Farbe seiner `toLane` (Belegung unterhalb), `GraphRow.color` die der Commit-Lane.
+- Der erste Parent übernimmt die Commit-Lane auch dann, wenn eine andere Lane ihn schon erwartet; beide Lanes laufen erst beim Parent zusammen.
+- Keine Kompaktierung: Neue Belegungen nehmen die kleinste freie Lane, freie Lanes am rechten Rand werden abgeschnitten. Parents, die nie erscheinen (`--max-count`, Pfadfilter), halten ihre Lane, solange der State fortgeschrieben wird.
+
+Rendering in der Webview: pro sichtbarer Zeile ein kleines Inline-SVG (Breite = `laneCount(rows) * 14px`). Bei virtualisierter Liste sind nur etwa 50 Zeilen gleichzeitig im DOM, das ist schnell genug. Canvas nur, falls T13 Probleme zeigt.
 
 ## Message protocol (`src/shared/protocol.ts`)
 

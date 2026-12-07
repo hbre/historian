@@ -59,7 +59,7 @@ ______________________________________________________________________
 - Edge cases: empty output, subject with special characters/Unicode, commit without parents, octopus merge, `HEAD -> main`, `tag: v1`, detached HEAD, rename `R087`, paths with spaces, tabs and umlauts.
 - Tests with recorded outputs from the fixture repo in `test/fixtures/*.txt` (created once with real Git and checked in).
 
-### [ ] T04 `graphLayout.ts`
+### [x] T04 `graphLayout.ts`
 
 - Incremental algorithm as per DESIGN, pure functions.
 - Tests: linear, branch + merge, two parallel branches, octopus, multiple roots, branch head without children in the middle, continuation across block boundaries (result of 2 × 250 identical to 1 × 500).
