@@ -20,7 +20,7 @@ VS Code extension that replicates the log dialog of TortoiseGit (commit graph, f
 
 - `src/core/` never imports `vscode`; everything there is testable with Vitest.
 - Git only via `execFile`/`spawn` with argument arrays, never via a shell. Paths after `--`.
-- Read-only Git commands, plus the write operations listed in DESIGN.md under "Write operations" (commit via the SCM view, `pull --ff-only`, `push` to the upstream). Write operations run only from an explicit user action in the extension, never from `bin/tgit`, and never in an untrusted workspace. Never use `reset`, `rebase`, `merge`, `stash`, `checkout`, `add`, force push or any other history-changing command.
+- Only read-only Git commands. Commit, fetch, pull and push are done by the user in VS Code's own Git UI, which `tgit commit` and `tgit sync` open. Historian code never runs them.
 - Documentation, comments and commit messages are in English; code identifiers are in English.
 
 ## Commands

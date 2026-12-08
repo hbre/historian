@@ -116,9 +116,9 @@ Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 
 ______________________________________________________________________
 
-## Wave 2b: Write actions (`bin/tgit`, `src/core/`, `src/vscode/`)
+## Wave 2b: Commit and sync entry points (`bin/tgit`, `src/core/`, `src/vscode/`)
 
-Rules and design: SPEC F6, DESIGN "Write operations". Dependencies: T15 is independent (only needs T07); T16 needs T08; T17 needs T06, T08 and T16.
+Rules and design: SPEC F6, DESIGN "Commit and sync". Historian runs no write command; both routes only open VS Code's Source Control view. Dependencies: T15 is independent (only needs T07); T16 needs T08.
 
 ### [ ] T15 `bin/tgit` subcommands `commit` and `sync`
 
@@ -132,16 +132,8 @@ Rules and design: SPEC F6, DESIGN "Write operations". Dependencies: T15 is indep
 
 - `core/launchRequest.ts`: `parseLaunchUri` reads the route (`log`, `commit`, `sync`) and returns `{ action, repo, path? }`. `log` behaves as before. `commit` and `sync` must not carry a `path`. `buildLaunchUri` gets the route argument.
 - Tests in `test/unit/launchRequest.test.ts` extended for the routes, encoding and invalid routes.
-- `uriHandler` and `launchService` (T08): `commit` opens the repo as in F1.3 and focuses `workbench.view.scm`. No Git call. `sync` is handed to the flow of T17.
-- Done when: unit tests are green, and a manual check (T14 checklist) shows that `tgit commit` focuses the Source Control view.
-
-### [ ] T17 Sync flow
-
-- `GitService` (T06 extended) gets `currentBranch`, `upstreamOf`, `aheadBehind`, `pullFastForward`, `pushTo(remote, mergeRef)`. The calls follow DESIGN "Write operations", with `GIT_TERMINAL_PROMPT=0` and a timeout of 120 s.
-- `src/core/syncPlan.ts`: pure function `planSync(facts, trusted)` that returns either a plan (pull yes/no, push yes/no, counts) or a refusal (detached HEAD, no upstream, untrusted workspace). Tests with Vitest, coverage per N4.
-- Confirmation: modal dialog with the plan (SPEC F6.3). Cancel runs nothing. Errors (non-fast-forward pull, rejected push, failed authentication) are shown as messages. Nothing is retried with force.
-- Integration test (T06 style, real Git) with a local bare remote from the fixture script: fast-forward pull, push, and refused non-fast-forward pull.
-- Done when: all tests and `pre-commit run --all-files` are green, and the SPEC F6 criteria are checked in T14.
+- `uriHandler` and `launchService` (T08): `commit` and `sync` open the repo as in F1.3 and focus `workbench.view.scm`. No Git call.
+- Done when: unit tests are green, and a manual check (T14 checklist) shows that `tgit commit` and `tgit sync` focus the Source Control view.
 
 ______________________________________________________________________
 
