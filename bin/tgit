@@ -1,0 +1,173 @@
+#!/bin/sh
+# tgit: opens the log of a Git repo in VS Code via the URI handler of the Historian extension.
+#
+# Usage:
+#   tgit log [path]   open the log of the repo (or only of the path) in VS Code
+#   tgit --help       show help
+#
+# Read-only Git commands only: exclusively `git rev-parse`. The URI is opened with `open` (macOS)
+# or `xdg-open` (other systems). No Python needed.
+# See docs/SPEC.md (F1.4) and docs/DESIGN.md (start flow).
+set -eu
+
+# Publisher from package.json (field "publisher"). Part of the URI interface.
+PUBLISHER=hbre
+
+usage() {
+  cat <<EOF
+Usage: tgit <command> [arguments]
+
+Commands:
+  log [path]   Open the log of the Git repo in the current directory in VS Code.
+               With a path, only the history of this file or folder.
+  --help       Show this help.
+EOF
+}
+
+# die <message> [exit-code]: print an error to stderr and exit.
+die() {
+  printf 'tgit: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+# is_unreserved <byte-decimal>: true for bytes that stay unencoded.
+# Matches encodeURIComponent (A-Z a-z 0-9 - _ . ! ~ * ' ( )).
+is_unreserved() {
+  if [ "$1" -ge 48 ] && [ "$1" -le 57 ]; then return 0; fi
+  if [ "$1" -ge 65 ] && [ "$1" -le 90 ]; then return 0; fi
+  if [ "$1" -ge 97 ] && [ "$1" -le 122 ]; then return 0; fi
+  case "$1" in
+  33 | 39 | 40 | 41 | 42 | 45 | 46 | 95 | 126) return 0 ;;
+  esac
+  return 1
+}
+
+# uri_encode <text>: encodes each byte once (UTF-8 bytes, space → %20, & → %26).
+uri_encode() {
+  _enc=''
+  for _byte in $(printf '%s' "$1" | od -An -v -tu1); do
+    if is_unreserved "$_byte"; then
+      _enc="$_enc$(printf '%b' "\\0$(printf '%o' "$_byte")")"
+    else
+      _enc="$_enc$(printf '%%%02X' "$_byte")"
+    fi
+  done
+  printf '%s' "$_enc"
+}
+
+# normalize_rel <path>: brings a relative path into normal form (without "." and ".."),
+# purely lexically. Returns 1 if the path leaves the repo.
+normalize_rel() {
+  _stack=''
+  _old_ifs=$IFS
+  IFS=/
+  set -f
+  for _seg in $1; do
+    case "$_seg" in
+    '' | .) ;;
+    ..)
+      case "$_stack" in
+      '')
+        IFS=$_old_ifs
+        set +f
+        return 1
+        ;;
+      */*) _stack=${_stack%/*} ;;
+      *) _stack='' ;;
+      esac
+      ;;
+    *)
+      if [ -n "$_stack" ]; then
+        _stack="$_stack/$_seg"
+      else
+        _stack=$_seg
+      fi
+      ;;
+    esac
+  done
+  IFS=$_old_ifs
+  set +f
+  printf '%s' "$_stack"
+}
+
+# cmd_log [--] [path]: determines repo and path and opens the URI.
+cmd_log() {
+  _end_opts=0
+  if [ "${1:-}" = "--" ]; then
+    _end_opts=1
+    shift
+  fi
+  if [ "$#" -gt 1 ]; then
+    die "log: at most one path allowed" 2
+  fi
+  _arg=''
+  if [ "$#" -eq 1 ]; then
+    _arg=$1
+    if [ "$_end_opts" -eq 0 ]; then
+      case "$_arg" in
+      -?*) die "log: unknown option: $_arg (help: tgit --help)" 2 ;;
+      esac
+    fi
+  fi
+
+  if ! _root=$(git rev-parse --show-toplevel 2>/dev/null); then
+    die "no Git repository in the current directory (or git is not installed)."
+  fi
+
+  case "$_arg" in
+  '')
+    _rel=''
+    ;;
+  /*)
+    case "$_arg" in
+    "$_root") _rel='' ;;
+    "$_root"/*) _rel=${_arg#"$_root"/} ;;
+    *) die "path is not inside the repo: $_arg" ;;
+    esac
+    ;;
+  *)
+    # Relative to the current directory: prepend its position in the repo.
+    if ! _prefix=$(git rev-parse --show-prefix 2>/dev/null); then
+      die "no Git repository in the current directory."
+    fi
+    _rel=$_prefix$_arg
+    ;;
+  esac
+
+  if ! _rel=$(normalize_rel "$_rel"); then
+    die "path is outside the repo: $_arg"
+  fi
+
+  _uri="vscode://$PUBLISHER.historian/log?repo=$(uri_encode "$(uri_encode "$_root")")&path=$(uri_encode "$(uri_encode "$_rel")")"
+
+  _opener=xdg-open
+  case "$(uname -s)" in
+  Darwin) _opener=open ;;
+  esac
+  if ! command -v "$_opener" >/dev/null 2>&1; then
+    die "$_opener not found; opening the URI is not possible on this system."
+  fi
+  if ! "$_opener" "$_uri"; then
+    die "$_opener could not open the URI: $_uri"
+  fi
+}
+
+if [ "$#" -eq 0 ]; then
+  usage >&2
+  exit 2
+fi
+
+case "$1" in
+log)
+  shift
+  cmd_log "$@"
+  ;;
+-h | --help | help)
+  usage
+  ;;
+*)
+  printf 'tgit: unknown command: %s\n\n' "$1" >&2
+  usage >&2
+  exit 2
+  ;;
+esac

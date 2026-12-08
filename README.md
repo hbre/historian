@@ -4,6 +4,25 @@ A simple git log tree viewer for VS Code, inspired by the TortoiseGit log dialog
 
 Status: in development. Requirements and architecture are described in [docs/SPEC.md](docs/SPEC.md), [docs/DESIGN.md](docs/DESIGN.md) and [docs/TASKS.md](docs/TASKS.md).
 
+## Start from the terminal: `tgit`
+
+`bin/tgit` is a POSIX shell script without further dependencies. It determines the Git repo of the current directory and opens the log in VS Code via the URI handler of the extension. On macOS it uses `open`, otherwise `xdg-open`.
+
+Installation via symlink from the repo root:
+
+```bash
+mkdir -p ~/.local/bin
+ln -sf "$PWD/bin/tgit" ~/.local/bin/tgit
+```
+
+`~/.local/bin` must be in your `PATH`. Then:
+
+```bash
+tgit log                 # open the log of the repo
+tgit log src/core        # only the history of this folder
+tgit --help              # show help
+```
+
 ## Development
 
 Prerequisites: Node.js (LTS), Git, [pre-commit](https://pre-commit.com).

@@ -258,6 +258,13 @@ Implementation (T05):
 - `takePending` returns `{ request?, discard }`: expired or invalid entries are discarded; valid ones for another window remain until they expire. A request only matches if a workspace folder equals the repo or lies inside it, not if it merely contains the repo (otherwise a window with a parent folder such as `~` would pick up the request meant for the new window).
 - Symlinks are not resolved in `core`. The caller passes real paths (`fs.realpathSync.native`) for the repo and the workspace folders, both for `workspaceContains` in the UriHandler and when storing and in `takePending`, because `tgit` supplies the real path; otherwise a repo opened via a symlink would open a second window.
 
+Implementation (T07, `bin/tgit`):
+
+- The repo root comes from `git rev-parse --show-toplevel`. A relative path argument is prefixed with `git rev-parse --show-prefix` (the position of the current directory in the repo) and then normalized lexically (`.` and `..`). This way the script needs no symlink resolution. A path that leaves the repo is rejected. An absolute path must lie below the root.
+- `path` is always passed; if it is empty, it means the whole repo. The parser accepts this.
+- Encoding in `bin/tgit` runs via `od -tu1` and `printf`, byte by byte, with the same unreserved characters as `encodeURIComponent`. The tests compare the result with `encodeURIComponent(encodeURIComponent(...))`.
+- Apart from `git rev-parse`, the script calls no Git command.
+
 Known risk: a URI call goes to the most recently focused window. If the repo is not open there, a new window is created; if the folder is already open in *another* window, VS Code focuses that window (openFolder with an existing window). The request is then not picked up automatically there, because the extension is already active. Solution: additionally check `takePending` on `vscode.window.onDidChangeWindowState` (focused). Implemented in T08 and tested manually in T14.
 
 ## Settings
@@ -288,4 +295,5 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 - **Unit (Vitest, target ≥ 80 %)**: `logParser`, `diffTreeParser`, `refParser`, `graphLayout` (snapshot cases: linear, branch + merge, octopus, multiple roots, block boundaries), `launchRequest`, `gitArgs`.
 - **Fixtures**: `test/fixtures/make-repo.sh` creates deterministic test repos (fixed data via `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`).
 - **Integration (@vscode/test-electron)**: activation, command opens panel, `GitService` against fixture repo, ContentProvider delivers content.
+- **Shell (`bin/tgit`, T07)**: deviation from the original plan: the tests are a Vitest file `test/unit/tgit.test.ts`, not a bats suite. They run the script via `sh` and replace `open` and `xdg-open` via PATH with stubs that only log the URI. This way they run in CI with `npm test`, without additional tools.
 - **Manual (T14)**: checklist from the acceptance criteria of the SPEC.
