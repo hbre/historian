@@ -12,12 +12,13 @@ Reference: [SPEC.md](SPEC.md), [DESIGN.md](DESIGN.md).
 
 ## Status
 
-| Wave             | Tasks     | Parallel?        | Model implementation | Session            |
-| ---------------- | --------- | ---------------- | -------------------- | ------------------ |
-| 0 Foundation     | T01       | no               | Sonnet               | 1 (planning + T01) |
-| 1 Core logic     | T02 – T05 | yes, 4 subagents | Haiku/Sonnet         | 2                  |
-| 2 Extension + UI | T06 – T11 | partially        | Sonnet               | 3                  |
-| 3 Acceptance     | T12 – T14 | no               | Sonnet + manual      | 4                  |
+| Wave             | Tasks     | Parallel?          | Model implementation | Session            |
+| ---------------- | --------- | ------------------ | -------------------- | ------------------ |
+| 0 Foundation     | T01       | no                 | Sonnet               | 1 (planning + T01) |
+| 1 Core logic     | T02 – T05 | yes, 4 subagents   | Haiku/Sonnet         | 2                  |
+| 2 Extension + UI | T06 – T11 | partially          | Sonnet               | 3                  |
+| 2b Write actions | T15 – T17 | T15 yes, T16 → T17 | Sonnet               | 5                  |
+| 3 Acceptance     | T12 – T14 | no                 | Sonnet + manual      | 6                  |
 
 Review gates: R0 after T01, R1 after wave 1, R2 after wave 2, R3 final acceptance (each Opus).
 
@@ -112,6 +113,35 @@ Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 - `DiffService` (internal + external), `GitContentProvider` (`historian-git:`), "Open file in this version".
 
 **Review R2** after T06 to T11.
+
+______________________________________________________________________
+
+## Wave 2b: Write actions (`bin/tgit`, `src/core/`, `src/vscode/`)
+
+Rules and design: SPEC F6, DESIGN "Write operations". Dependencies: T15 is independent (only needs T07); T16 needs T08; T17 needs T06, T08 and T16.
+
+### [ ] T15 `bin/tgit` subcommands `commit` and `sync`
+
+- Add `commit` and `sync` to `bin/tgit`. Both take no path argument (exit code 2 with a message if one is given) and send only `repo=<root>` to the routes `commit` and `sync`, values encoded twice as for `log`.
+- Still only `git rev-parse` as the Git command. Help text and error messages updated.
+- Tests in `test/unit/tgit.test.ts` extended: routes, encoding, rejected path argument, outside-repo error.
+- README: usage for `tgit commit` and `tgit sync`.
+- Done when: `shellcheck`, `npm test` and `pre-commit run --all-files` are green.
+
+### [ ] T16 URI routes `commit` and `sync`
+
+- `core/launchRequest.ts`: `parseLaunchUri` reads the route (`log`, `commit`, `sync`) and returns `{ action, repo, path? }`. `log` behaves as before. `commit` and `sync` must not carry a `path`. `buildLaunchUri` gets the route argument.
+- Tests in `test/unit/launchRequest.test.ts` extended for the routes, encoding and invalid routes.
+- `uriHandler` and `launchService` (T08): `commit` opens the repo as in F1.3 and focuses `workbench.view.scm`. No Git call. `sync` is handed to the flow of T17.
+- Done when: unit tests are green, and a manual check (T14 checklist) shows that `tgit commit` focuses the Source Control view.
+
+### [ ] T17 Sync flow
+
+- `GitService` (T06 extended) gets `currentBranch`, `upstreamOf`, `aheadBehind`, `pullFastForward`, `pushTo(remote, mergeRef)`. The calls follow DESIGN "Write operations", with `GIT_TERMINAL_PROMPT=0` and a timeout of 120 s.
+- `src/core/syncPlan.ts`: pure function `planSync(facts, trusted)` that returns either a plan (pull yes/no, push yes/no, counts) or a refusal (detached HEAD, no upstream, untrusted workspace). Tests with Vitest, coverage per N4.
+- Confirmation: modal dialog with the plan (SPEC F6.3). Cancel runs nothing. Errors (non-fast-forward pull, rejected push, failed authentication) are shown as messages. Nothing is retried with force.
+- Integration test (T06 style, real Git) with a local bare remote from the fixture script: fast-forward pull, push, and refused non-fast-forward pull.
+- Done when: all tests and `pre-commit run --all-files` are green, and the SPEC F6 criteria are checked in T14.
 
 ______________________________________________________________________
 

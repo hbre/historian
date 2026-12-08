@@ -169,6 +169,33 @@ Field separator `%n` (line break), record separator `\0` via `-z`. No field befo
 
 Empty tree for the root commit: `4b825dc642cb6eb9a060e54bf8d69288fbee4904`, or `git hash-object -t tree /dev/null`; `diff-tree --root` covers the file list, and for the diff content the left side is delivered empty.
 
+## Write operations (`src/core/syncPlan.ts`, `src/vscode/gitService.ts`)
+
+Historian has two write paths. Both run only after an explicit user action in the extension, never from `bin/tgit`, and never in an untrusted workspace (`capabilities.untrustedWorkspaces`).
+
+**Commit** runs no Git command in Historian. The URI route `commit` opens the repo and focuses the Source Control view (`workbench.view.scm`). VS Code's built-in Git extension performs the commit.
+
+**Sync** (`tgit sync`, URI route `sync`) runs these steps in order. It stops at the first failure.
+
+| Step             | Arguments                                                          | Writes? |
+| ---------------- | ------------------------------------------------------------------ | ------- |
+| Current branch   | `symbolic-ref --short -q HEAD` (empty = detached → refuse)         | no      |
+| Upstream         | `rev-parse --abbrev-ref --symbolic-full-name @{u}` (none → refuse) | no      |
+| Remote and merge | `config --get branch.<b>.remote`, `config --get branch.<b>.merge`  | no      |
+| Ahead/behind     | `rev-list --left-right --count HEAD...@{u}`                        | no      |
+| Confirmation     | modal dialog with branch, upstream, behind and ahead counts        | –       |
+| Pull (if behind) | `pull --ff-only`                                                   | yes     |
+| Push (if ahead)  | `push <remote> HEAD:<merge-ref>`                                   | yes     |
+
+Rules:
+
+- The pull is fast-forward only. If it is not possible, the sync stops with an error; there is no merge, no rebase and no `--no-ff` fallback.
+- The push names the remote and the ref explicitly, so no `push.default` setting can push other branches. Never `--force`, `--force-with-lease`, `--mirror`, `--delete` or `--tags`.
+- All write calls run with `GIT_TERMINAL_PROMPT=0` and a timeout of 120 s. They are started through `execFile` without a shell, like all other calls.
+- `syncPlan` in `core` builds the plan from the read-only results (pull yes/no, push yes/no, counts, refusal reasons). It is pure logic and is tested with Vitest.
+- Hooks: `pull` and `push` can run repository hooks (`post-merge`, `pre-push`). This is the reason for the untrusted-workspace rule above.
+- Historian never runs `add`, `commit`, `reset`, `rebase`, `merge` (other than the fast-forward pull), `stash`, `checkout`, `branch`, `tag`, or any force operation.
+
 ## Graph layout (`src/core/graphLayout.ts`)
 
 Incremental algorithm, so that reloaded blocks continue the state:
@@ -237,6 +264,14 @@ tgit log [path]
   └─ root = git rev-parse --show-toplevel; rel = path relative to root
   └─ open "vscode://<publisher>.historian/log?repo=<root>&path=<rel>"   (values encoded twice)
 
+tgit commit
+  └─ root = git rev-parse --show-toplevel
+  └─ open "vscode://<publisher>.historian/commit?repo=<root>"          (value encoded twice, no path)
+
+tgit sync
+  └─ root = git rev-parse --show-toplevel
+  └─ open "vscode://<publisher>.historian/sync?repo=<root>"           (value encoded twice, no path)
+
 UriHandler.handleUri(uri)
   └─ req = parseLaunchUri(uri.query)                 (core/launchRequest.ts, validated)
   └─ if workspaceContains(realpath(folders), realpath(req.repo)) → PanelManager.show(req)
@@ -264,6 +299,8 @@ Implementation (T07, `bin/tgit`):
 - `path` is always passed; if it is empty, it means the whole repo. The parser accepts this.
 - Encoding in `bin/tgit` runs via `od -tu1` and `printf`, byte by byte, with the same unreserved characters as `encodeURIComponent`. The tests compare the result with `encodeURIComponent(encodeURIComponent(...))`.
 - Apart from `git rev-parse`, the script calls no Git command.
+- The `commit` and `sync` routes (T15) use only `rev-parse` and the URI, like `log`. A `path` argument is an error for both.
+- `parseLaunchUri` (T16) reads the route (`log`, `commit` or `sync`) from the path. `commit` focuses the SCM view after the repo is opened. `sync` does not open a panel; it starts the sync flow of T17, and only after its confirmation are write calls made.
 
 Known risk: a URI call goes to the most recently focused window. If the repo is not open there, a new window is created; if the folder is already open in *another* window, VS Code focuses that window (openFolder with an existing window). The request is then not picked up automatically there, because the extension is already active. Solution: additionally check `takePending` on `vscode.window.onDidChangeWindowState` (focused). Implemented in T08 and tested manually in T14.
 
@@ -283,6 +320,8 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 - `execFile`/`spawn` with argument arrays, never a shell. Refs and paths from the webview are validated against known hashes or the most recently delivered file list before they go to Git. Paths are passed after `--`.
 - Webview: CSP `default-src 'none'; script-src 'nonce-…'; style-src ${webview.cspSource} 'unsafe-inline'`, `localResourceRoots` only `dist/webview`.
 - URI handler: `repo` must be an absolute path that exists and is a Git repo; `path` must not lead outside the repo.
+- A URI can start a sync, so the `sync` route never performs a pull or push on its own. The modal confirmation (SPEC F6.3) is mandatory and cannot be skipped by a URI parameter. Any link can open the sync dialog, but nothing is sent or pulled without the user clicking confirm.
+- Write operations run only in trusted workspaces (SPEC F6.5), and sync is refused for a detached HEAD or a missing upstream.
 
 ## Notes for wave 2
 
