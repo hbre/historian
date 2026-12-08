@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { parseRefs } from '../../src/core/refParser';
 
 describe('parseRefs', () => {
-  it('liefert für eine leere Dekoration keine Refs', () => {
+  it('returns no refs for an empty decoration', () => {
     expect(parseRefs('')).toEqual([]);
     expect(parseRefs('  ')).toEqual([]);
   });
 
-  it('bildet HEAD -> main auf den aktuellen Branch ohne eigenen head-Ref ab', () => {
+  it('maps HEAD -> main to the current branch without its own head ref', () => {
     expect(parseRefs('HEAD -> main')).toEqual([{ kind: 'branch', name: 'main', isCurrent: true }]);
   });
 
-  it('erkennt detached HEAD', () => {
+  it('detects detached HEAD', () => {
     expect(parseRefs('HEAD')).toEqual([{ kind: 'head', name: 'HEAD', isCurrent: true }]);
     expect(parseRefs('HEAD, origin/main, origin/HEAD')).toEqual([
       { kind: 'head', name: 'HEAD', isCurrent: true },
@@ -20,7 +20,7 @@ describe('parseRefs', () => {
     ]);
   });
 
-  it('zerlegt eine gemischte Dekoration in Git-Reihenfolge', () => {
+  it('splits a mixed decoration in Git order', () => {
     expect(parseRefs('HEAD -> main, tag: v1.0, origin/main, feature')).toEqual([
       { kind: 'branch', name: 'main', isCurrent: true },
       { kind: 'tag', name: 'v1.0' },
@@ -29,16 +29,16 @@ describe('parseRefs', () => {
     ]);
   });
 
-  it('erkennt Tags', () => {
+  it('detects tags', () => {
     expect(parseRefs('tag: v1')).toEqual([{ kind: 'tag', name: 'v1' }]);
     expect(parseRefs('tag: release/2024-01')).toEqual([{ kind: 'tag', name: 'release/2024-01' }]);
   });
 
-  it('erkennt den Stash', () => {
+  it('detects the stash', () => {
     expect(parseRefs('refs/stash')).toEqual([{ kind: 'stash', name: 'stash' }]);
   });
 
-  it('unterscheidet bei Kurznamen lokale Branches mit / von Remote-Branches über die Remote-Liste', () => {
+  it('distinguishes local branches with / from remote branches via the remote list for short names', () => {
     expect(parseRefs('feature/x, origin/main, upstream/dev')).toEqual([
       { kind: 'branch', name: 'feature/x' },
       { kind: 'remote', name: 'origin/main' },
@@ -49,11 +49,11 @@ describe('parseRefs', () => {
       { kind: 'remote', name: 'origin/main' },
       { kind: 'remote', name: 'upstream/dev' },
     ]);
-    // Ein Branch, der nur so heißt wie ein Remote (ohne /), bleibt lokal.
+    // A branch that is named like a remote (without /) stays local.
     expect(parseRefs('origin')).toEqual([{ kind: 'branch', name: 'origin' }]);
   });
 
-  it('ordnet volle Refnamen (--decorate=full) eindeutig zu', () => {
+  it('assigns full ref names (--decorate=full) unambiguously', () => {
     expect(
       parseRefs(
         'HEAD -> refs/heads/main, tag: refs/tags/v1.0, refs/remotes/upstream/dev, refs/heads/origin/x, refs/stash',
@@ -67,13 +67,13 @@ describe('parseRefs', () => {
     ]);
   });
 
-  it('überspringt unbekannte Einträge', () => {
+  it('skips unknown entries', () => {
     expect(
       parseRefs('grafted, replaced, refs/bisect/bad, tag: refs/notes/x, HEAD -> refs/odd/y, main'),
     ).toEqual([{ kind: 'branch', name: 'main' }]);
   });
 
-  it('verträgt Unicode in Refnamen', () => {
+  it('handles Unicode in ref names', () => {
     expect(parseRefs('tag: v1-ü, größe')).toEqual([
       { kind: 'tag', name: 'v1-ü' },
       { kind: 'branch', name: 'größe' },

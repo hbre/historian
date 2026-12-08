@@ -1,96 +1,96 @@
 /**
- * Start-Aufträge für die Log-Ansicht (SPEC F1.3, DESIGN „Start-Ablauf (URI und tgit)“).
+ * Start requests for the log view (SPEC F1.3, DESIGN "Start flow (URI and tgit)").
  *
- * Reine Logik ohne `vscode` und ohne Dateisystem: Parsen und Bauen der URI
- * `vscode://<extId>/log?repo=<abs>&path=<rel>`, Abgleich mit den Workspace-Ordnern
- * und Auswertung eines zwischengespeicherten Auftrags aus `globalState`.
- * Ob das Repo existiert und ein Git-Repo ist, prüft erst der VS-Code-Layer.
+ * Pure logic without `vscode` and without the file system: parsing and building the URI
+ * `vscode://<extId>/log?repo=<abs>&path=<rel>`, matching against the workspace folders,
+ * and evaluating a cached request from `globalState`.
+ * Whether the repo exists and is a Git repo is checked only by the VS Code layer.
  */
 
-/** Ein Auftrag, die Log-Ansicht für ein Repo (und optional einen Pfad darin) zu öffnen. */
+/** A request to open the log view for a repo (and optionally a path within it). */
 export interface LaunchRequest {
-  /** Absoluter Pfad zum Repo (POSIX `/…`, Windows `C:\…`/`C:/…` oder UNC `\\server\share…`). */
+  /** Absolute path to the repo (POSIX `/…`, Windows `C:\…`/`C:/…` or UNC `\\server\share…`). */
   repo: string;
   /**
-   * Pfad relativ zum Repo mit `/` als Trenner, normalisiert (ohne `.`/`..`-Segmente).
-   * `undefined` bzw. weggelassen bedeutet: ganzes Repo.
+   * Path relative to the repo with `/` as separator, normalized (without `.`/`..` segments).
+   * `undefined` or omitted means: whole repo.
    */
   path?: string;
 }
 
-/** Ein in `globalState` abgelegter Auftrag; `createdAt` in Millisekunden seit Epoche. */
+/** A request stored in `globalState`; `createdAt` in milliseconds since epoch. */
 export type PendingLaunch = LaunchRequest & { createdAt: number };
 
 /**
- * Maximales Alter eines Auftrags in Millisekunden. Ein Auftrag mit einem Alter von genau
- * 60 000 ms ist noch gültig, ab 60 001 ms gilt er als abgelaufen.
+ * Maximum age of a request in milliseconds. A request aged exactly
+ * 60,000 ms is still valid; from 60,001 ms on it counts as expired.
  */
 export const PENDING_MAX_AGE_MS = 60_000;
 
 /**
- * Toleranz für Uhrversatz in Millisekunden: Ein Auftrag, dessen `createdAt` mehr als
- * 5 000 ms in der Zukunft liegt, gilt als ungültig und wird verworfen.
+ * Tolerance for clock skew in milliseconds: a request whose `createdAt` lies more than
+ * 5,000 ms in the future counts as invalid and is discarded.
  */
 export const PENDING_MAX_CLOCK_SKEW_MS = 5_000;
 
-/** Schlüssel in `globalState`, unter dem der Aufrufer den Auftrag ablegt. */
+/** Key in `globalState` under which the caller stores the request. */
 export const PENDING_STATE_KEY = 'historian.pending';
 
-/** Ergebnis von {@link takePending}. */
+/** Result of {@link takePending}. */
 export interface TakePendingResult {
-  /** Der auszuführende Auftrag, falls einer vorliegt und zu diesem Fenster passt. */
+  /** The request to execute, if there is one and it matches this window. */
   request?: LaunchRequest;
   /**
-   * `true`: Der Aufrufer soll den Eintrag aus `globalState` löschen (er wurde zurückgegeben
-   * oder ist abgelaufen bzw. ungültig). `false`: Eintrag stehen lassen (es gibt keinen oder
-   * er gehört zu einem anderen Fenster, das ihn noch abholen soll).
+   * `true`: the caller should delete the entry from `globalState` (it was returned or is
+   * expired or invalid). `false`: leave the entry (there is none, or it belongs to another
+   * window that should still pick it up).
    */
   discard: boolean;
 }
 
 const NUL = '\u0000';
 
-/** Windows-Laufwerkspfad mit Trenner nach dem Doppelpunkt, z. B. `C:\` oder `c:/`. */
+/** Windows drive path with a separator after the colon, e.g. `C:\` or `c:/`. */
 const WINDOWS_DRIVE_ABSOLUTE = /^[A-Za-z]:[\\/]/;
-/** Beginnt mit einem Laufwerksbuchstaben (auch laufwerksrelativ wie `C:foo`). */
+/** Starts with a drive letter (also drive-relative such as `C:foo`). */
 const WINDOWS_DRIVE_PREFIX = /^[A-Za-z]:/;
 /**
- * UNC-Pfad `\\server\share…` (danach auch mit `/`). Er muss mit zwei Backslashes beginnen:
- * `//host/dir` ist ein gültiger POSIX-Pfad und wird deshalb wie jeder POSIX-Pfad behandelt
- * (Groß-/Kleinschreibung zählt, `\` ist kein Trenner).
+ * UNC path `\\server\share…` (followed by `/` as well). It must start with two backslashes:
+ * `//host/dir` is a valid POSIX path and is therefore treated like any POSIX path
+ * (case-sensitive, `\` is not a separator).
  */
 const UNC_PATH = /^\\{2}[^\\/]+[\\/]+[^\\/]+/;
 
-/** Prüft, ob `p` ein absoluter Pfad ist (POSIX, Windows-Laufwerk oder UNC). */
+/** Checks whether `p` is an absolute path (POSIX, Windows drive or UNC). */
 function isAbsolutePath(p: string): boolean {
   return p.startsWith('/') || WINDOWS_DRIVE_ABSOLUTE.test(p) || UNC_PATH.test(p);
 }
 
-/** `true` für Windows-Pfade (Laufwerk oder UNC); dort sind `\` und `/` gleichwertige Trenner. */
+/** `true` for Windows paths (drive or UNC); there `\` and `/` are equivalent separators. */
 function isWindowsPath(p: string): boolean {
   return WINDOWS_DRIVE_PREFIX.test(p) || UNC_PATH.test(p);
 }
 
-/** Validiert den Repo-Pfad; liefert ihn unverändert oder einen Fehler. */
+/** Validates the repo path; returns it unchanged or an error. */
 function validateRepo(repo: string | undefined): string | Error {
   if (repo === undefined || repo === '') {
-    return new Error('Der Parameter „repo“ fehlt in der Start-URI.');
+    return new Error('The parameter "repo" is missing in the start URI.');
   }
   if (repo.includes(NUL)) {
-    return new Error('Der Repo-Pfad enthält ein unzulässiges NUL-Zeichen.');
+    return new Error('The repo path contains an invalid NUL character.');
   }
   if (!isAbsolutePath(repo)) {
-    return new Error(`Der Repo-Pfad „${repo}“ ist kein absoluter Pfad.`);
+    return new Error(`The repo path "${repo}" is not an absolute path.`);
   }
   return repo;
 }
 
 /**
- * Validiert und normalisiert den relativen Pfad. Leere und `.`-Segmente entfallen, `..` wird
- * aufgelöst. Ergibt sich kein Segment, ist das Ergebnis `undefined` (ganzes Repo).
+ * Validates and normalizes the relative path. Empty and `.` segments are dropped, `..` is
+ * resolved. If no segment remains, the result is `undefined` (whole repo).
  *
- * Backslashes gelten nur bei einem Windows-Repo (`windows = true`) als Trenner; auf POSIX ist
- * `\` ein legales Zeichen im Dateinamen (`a\b.txt` bleibt erhalten).
+ * Backslashes count as separators only for a Windows repo (`windows = true`); on POSIX `\`
+ * is a legal character in a file name (`a\b.txt` is kept).
  */
 function normalizeRelativePath(
   path: string | undefined,
@@ -100,14 +100,14 @@ function normalizeRelativePath(
     return undefined;
   }
   if (path.includes(NUL)) {
-    return new Error('Der Pfad enthält ein unzulässiges NUL-Zeichen.');
+    return new Error('The path contains an invalid NUL character.');
   }
-  // Laufwerksbuchstaben nur bei Windows-Repos: Auf POSIX ist `a:b.txt` ein legaler Dateiname.
+  // Drive letters only for Windows repos: on POSIX `a:b.txt` is a legal file name.
   if (
     path.startsWith('/') ||
     (windows && (path.startsWith('\\') || WINDOWS_DRIVE_PREFIX.test(path)))
   ) {
-    return new Error(`Der Pfad „${path}“ muss relativ zum Repo sein.`);
+    return new Error(`The path "${path}" must be relative to the repo.`);
   }
   const segments: string[] = [];
   for (const segment of path.split(windows ? /[\\/]/ : '/')) {
@@ -116,7 +116,7 @@ function normalizeRelativePath(
     }
     if (segment === '..') {
       if (segments.length === 0) {
-        return new Error(`Der Pfad „${path}“ führt aus dem Repo heraus.`);
+        return new Error(`The path "${path}" leads outside the repo.`);
       }
       segments.pop();
       continue;
@@ -126,7 +126,7 @@ function normalizeRelativePath(
   return segments.length === 0 ? undefined : segments.join('/');
 }
 
-/** Validiert Repo und Pfad gemeinsam und baut daraus einen {@link LaunchRequest}. */
+/** Validates repo and path together and builds a {@link LaunchRequest} from them. */
 function makeRequest(repo: string | undefined, path: string | undefined): LaunchRequest | Error {
   const validRepo = validateRepo(repo);
   if (validRepo instanceof Error) {
@@ -141,33 +141,32 @@ function makeRequest(repo: string | undefined, path: string | undefined): Launch
     : { repo: validRepo, path: normalizedPath };
 }
 
-/** Dekodiert eine Komponente per Percent-Decoding; `+` bleibt ein Plus. */
+/** Decodes a component via percent-decoding; `+` stays a plus. */
 function decodeComponent(raw: string): string | Error {
   try {
     return decodeURIComponent(raw);
   } catch {
-    return new Error(`Die Start-URI enthält eine ungültige Kodierung: „${raw}“.`);
+    return new Error(`The start URI contains an invalid encoding: "${raw}".`);
   }
 }
 
 /**
- * Parst den Query-String einer Start-URI (`repo=…&path=…`, ein führendes `?` wird toleriert)
- * und validiert ihn.
+ * Parses the query string of a start URI (`repo=…&path=…`, a leading `?` is tolerated)
+ * and validates it.
  *
- * Vertrag: Der Aufrufer übergibt `vscode.Uri.query`, also die von VS Code **einmal
- * dekodierte** Query (VS Code dekodiert die Query einer eingehenden URI vollständig;
- * `uri.toString()` kodiert anders neu und ist daher ungeeignet). Damit ein `&` oder `=` im
- * Pfad danach noch eindeutig ist, kodieren {@link buildLaunchUri} und `tgit` jeden Wert
- * **zweifach** (`encodeURIComponent(encodeURIComponent(v))`).
+ * Contract: the caller passes `vscode.Uri.query`, i.e. the query **decoded once** by VS Code
+ * (VS Code decodes the query of an incoming URI completely; `uri.toString()` re-encodes
+ * differently and is therefore unsuitable). So that an `&` or `=` in the path remains
+ * unambiguous, {@link buildLaunchUri} and `tgit` encode each value **twice**
+ * (`encodeURIComponent(encodeURIComponent(v))`).
  *
- * Dekodierung hier: Aufteilen an `&` und am ersten `=`, danach pro Schlüssel und Wert einmal
- * reines Percent-Decoding nach RFC 3986 (`decodeURIComponent`). Ein `+` wird **nicht** als
- * Leerzeichen gedeutet (anders als bei `URLSearchParams`/Formular-Kodierung), weil die URI
- * kein Formular ist und `+` in Dateinamen legal vorkommt. Unbekannte Parameter werden
- * ignoriert, doppelte `repo`/`path` sind ein Fehler.
+ * Decoding here: split at `&` and at the first `=`, then per key and value one pass of plain
+ * percent-decoding per RFC 3986 (`decodeURIComponent`). A `+` is **not** read as a space
+ * (unlike `URLSearchParams`/form encoding), because the URI is not a form and `+` is a legal
+ * character in file names. Unknown parameters are ignored; duplicate `repo`/`path` is an error.
  *
- * Fehler werden als `Error` mit deutscher Meldung zurückgegeben, nicht geworfen.
- * Die Existenz des Repos wird hier nicht geprüft.
+ * Errors are returned as an `Error` with an English message, not thrown.
+ * The existence of the repo is not checked here.
  */
 export function parseLaunchUri(query: string): LaunchRequest | Error {
   const text = query.startsWith('?') ? query.slice(1) : query;
@@ -187,7 +186,7 @@ export function parseLaunchUri(query: string): LaunchRequest | Error {
       continue;
     }
     if (values.has(key)) {
-      return new Error(`Der Parameter „${key}“ kommt in der Start-URI mehrfach vor.`);
+      return new Error(`The parameter "${key}" occurs more than once in the start URI.`);
     }
     const value = decodeComponent(rawValue);
     if (value instanceof Error) {
@@ -198,17 +197,16 @@ export function parseLaunchUri(query: string): LaunchRequest | Error {
   return makeRequest(values.get('repo'), values.get('path'));
 }
 
-/** Zweifache Kodierung eines Query-Werts (siehe {@link parseLaunchUri}). */
+/** Double encoding of a query value (see {@link parseLaunchUri}). */
 function encodeTwice(value: string): string {
   return encodeURIComponent(encodeURIComponent(value));
 }
 
 /**
- * Baut die Start-URI `vscode://<extId>/log?repo=<enc>&path=<enc>` (Gegenstück zu
- * {@link parseLaunchUri}). Jeder Wert wird **zweifach** mit `encodeURIComponent` kodiert
- * (Leerzeichen → `%2520`, `&` → `%2526`), weil VS Code die Query beim Empfang einmal
- * dekodiert und `parseLaunchUri` danach selbst noch einmal dekodiert. `path` entfällt, wenn
- * er nicht gesetzt oder leer ist.
+ * Builds the start URI `vscode://<extId>/log?repo=<enc>&path=<enc>` (counterpart to
+ * {@link parseLaunchUri}). Each value is encoded **twice** with `encodeURIComponent`
+ * (space → `%2520`, `&` → `%2526`), because VS Code decodes the query once on receipt and
+ * `parseLaunchUri` then decodes once more itself. `path` is omitted if it is not set or empty.
  */
 export function buildLaunchUri(extId: string, req: LaunchRequest): string {
   let uri = `vscode://${extId}/log?repo=${encodeTwice(req.repo)}`;
@@ -219,9 +217,9 @@ export function buildLaunchUri(extId: string, req: LaunchRequest): string {
 }
 
 /**
- * Bringt einen absoluten Pfad in eine vergleichbare Form: Windows-Pfade (Laufwerk oder UNC)
- * mit `/` als Trenner und in Kleinbuchstaben, POSIX-Pfade unverändert (Groß-/Kleinschreibung
- * zählt). Abschließende Trenner entfallen, außer beim Wurzelverzeichnis.
+ * Brings an absolute path into a comparable form: Windows paths (drive or UNC) with `/` as
+ * separator and in lowercase, POSIX paths unchanged (case-sensitive). Trailing separators are
+ * removed, except for the root directory.
  */
 function comparableKey(p: string): string {
   let key = isWindowsPath(p) ? p.replace(/\\/g, '/').toLowerCase() : p;
@@ -231,7 +229,7 @@ function comparableKey(p: string): string {
   return key;
 }
 
-/** `true`, wenn `inner` gleich `outer` ist oder darin liegt (ohne Präfix-Falle). */
+/** `true` if `inner` equals `outer` or lies inside it (without the prefix trap). */
 function isSameOrInside(inner: string, outer: string): boolean {
   if (inner === outer) {
     return true;
@@ -241,25 +239,25 @@ function isSameOrInside(inner: string, outer: string): boolean {
 }
 
 /**
- * Prüft, ob das Repo im aktuellen Fenster „offen“ ist (SPEC F1.3); für den direkten Weg im
- * UriHandler (Auftrag sofort im aktuellen Fenster ausführen).
+ * Checks whether the repo is "open" in the current window (SPEC F1.3); for the direct path
+ * in the UriHandler (execute the request immediately in the current window).
  *
- * Gewählte Semantik: `true`, wenn mindestens ein Workspace-Ordner
- * - gleich dem Repo ist,
- * - innerhalb des Repos liegt (ein Unterordner des Repos ist geöffnet) oder
- * - das Repo enthält (ein Elternordner mit mehreren Repos ist geöffnet).
+ * Chosen semantics: `true` if at least one workspace folder
+ * - equals the repo,
+ * - lies inside the repo (a subfolder of the repo is open), or
+ * - contains the repo (a parent folder with several repos is open).
  *
- * Vergleich: abschließende Trenner werden ignoriert; Windows-Pfade (Laufwerk oder UNC)
- * werden ohne Beachtung der Groß-/Kleinschreibung und mit `\` und `/` als gleichwertigen
- * Trennern verglichen. POSIX-Pfade werden exakt verglichen (auch auf macOS, dessen
- * Dateisystem meist case-insensitiv ist). Es wird nur ganzsegmentig verglichen:
- * `/a/repo` enthält nicht `/a/repo2`. Symlinks werden nicht aufgelöst.
+ * Comparison: trailing separators are ignored; Windows paths (drive or UNC) are compared
+ * without regard to case and with `\` and `/` as equivalent separators. POSIX paths are
+ * compared exactly (also on macOS, whose file system is usually case-insensitive). The
+ * comparison is by whole path segments only: `/a/repo` does not contain `/a/repo2`.
+ * Symlinks are not resolved.
  *
- * Pflicht des Aufrufers: Repo und Workspace-Ordner als reale Pfade übergeben
- * (`fs.realpathSync.native`), wie bei {@link takePending}. `tgit` liefert über
- * `git rev-parse --show-toplevel` immer den aufgelösten Pfad; ist das Repo im Fenster über
- * einen Symlink geöffnet (z. B. `/tmp` → `/private/tmp` auf macOS), fände der Vergleich es
- * sonst nicht, und es öffnete sich ein zweites Fenster für dasselbe Repo.
+ * Caller obligation: pass the repo and workspace folders as real paths
+ * (`fs.realpathSync.native`), as with {@link takePending}. `tgit` always supplies the resolved
+ * path via `git rev-parse --show-toplevel`; if the repo is open in the window via a symlink
+ * (e.g. `/tmp` → `/private/tmp` on macOS), the comparison would otherwise not find it, and a
+ * second window would open for the same repo.
  */
 export function workspaceContains(folders: readonly string[], repo: string): boolean {
   const repoKey = comparableKey(repo);
@@ -270,10 +268,10 @@ export function workspaceContains(folders: readonly string[], repo: string): boo
 }
 
 /**
- * Strengere Variante von {@link workspaceContains} für {@link takePending}: `true` nur, wenn
- * ein Workspace-Ordner gleich dem Repo ist oder im Repo liegt. Ein Elternordner (z. B. `~`)
- * zählt nicht, sonst würde ein älteres Fenster den Auftrag abholen, der für das neu geöffnete
- * Repo-Fenster bestimmt ist.
+ * Stricter variant of {@link workspaceContains} for {@link takePending}: `true` only if a
+ * workspace folder equals the repo or lies inside it. A parent folder (e.g. `~`) does not
+ * count; otherwise an older window would pick up the request meant for the newly opened
+ * repo window.
  */
 function workspaceIsRepo(folders: readonly string[], repo: string): boolean {
   const repoKey = comparableKey(repo);
@@ -281,27 +279,27 @@ function workspaceIsRepo(folders: readonly string[], repo: string): boolean {
 }
 
 /**
- * Wertet einen zwischengespeicherten Auftrag aus `globalState` aus (rein funktional).
+ * Evaluates a cached request from `globalState` (purely functional).
  *
- * `stored` ist untypisiert und wird vollständig validiert (Form, `repo`/`path` wie in
- * {@link parseLaunchUri}, `createdAt` als endliche Zahl).
+ * `stored` is untyped and is fully validated (shape, `repo`/`path` as in
+ * {@link parseLaunchUri}, `createdAt` as a finite number).
  *
- * Der Aufrufer übergibt für das Repo (beim Ablegen des Auftrags) und die Workspace-Ordner
- * reale Pfade (`fs.realpathSync.native`), weil `tgit` den echten Pfad liefert und hier
- * keine Symlinks aufgelöst werden.
+ * For the repo (when the request was stored) and the workspace folders, the caller passes
+ * real paths (`fs.realpathSync.native`), because `tgit` supplies the real path and no
+ * symlinks are resolved here.
  *
- * Rückgabe und Pflicht des Aufrufers:
- * - Kein Eintrag (`undefined`/`null`) → `{ discard: false }`.
- * - Ungültige Form, abgelaufen (Alter > {@link PENDING_MAX_AGE_MS}) oder mehr als
- *   {@link PENDING_MAX_CLOCK_SKEW_MS} in der Zukunft → `{ discard: true }` ohne Auftrag.
- * - Gültig, aber kein Workspace-Ordner ist gleich dem Repo oder liegt darin (ein Ordner, der
- *   das Repo nur enthält, zählt hier nicht, anders als bei {@link workspaceContains})
- *   → `{ discard: false }`: Der Auftrag gehört vermutlich zu einem anderen Fenster und
- *   bleibt bis zu seinem Ablauf stehen.
- * - Gültig und passend → `{ request, discard: true }`.
+ * Return value and caller obligation:
+ * - No entry (`undefined`/`null`) → `{ discard: false }`.
+ * - Invalid shape, expired (age > {@link PENDING_MAX_AGE_MS}) or more than
+ *   {@link PENDING_MAX_CLOCK_SKEW_MS} in the future → `{ discard: true }` without a request.
+ * - Valid, but no workspace folder equals the repo or lies inside it (a folder that merely
+ *   contains the repo does not count here, unlike {@link workspaceContains})
+ *   → `{ discard: false }`: the request presumably belongs to another window and stays
+ *   until it expires.
+ * - Valid and matching → `{ request, discard: true }`.
  *
- * Der Aufrufer löscht den Eintrag immer, wenn `discard` `true` ist, und zwar bevor er den
- * Auftrag ausführt, damit er nicht doppelt ausgeführt wird.
+ * The caller always deletes the entry when `discard` is `true`, and does so before executing
+ * the request, so that it is not executed twice.
  */
 export function takePending(
   stored: unknown,

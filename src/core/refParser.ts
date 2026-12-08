@@ -1,19 +1,19 @@
-// Parser für die Ref-Dekoration `%D` aus `git log` (siehe docs/DESIGN.md, Datenmodell).
+// Parser for the ref decoration `%D` from `git log` (see docs/DESIGN.md, data model).
 //
-// Entscheidungen:
-// - `HEAD -> main` (HEAD zeigt auf einen Branch) ergibt nur `{ kind: 'branch', name: 'main',
-//   isCurrent: true }` und KEINEN eigenen `head`-Ref. Ein `head`-Ref (`name: 'HEAD'`,
-//   `isCurrent: true`) entsteht nur bei detached HEAD (`HEAD` allein). So gilt für den
-//   Renderer: Ein Ref mit `kind === 'head'` bedeutet „HEAD ist detached“, ein Branch mit
-//   `isCurrent` ist der aktuelle Branch; jeder Ref entspricht genau einem Badge.
-// - Lokale und Remote-Branches: Mit `--decorate=full` liefert `%D` volle Namen
-//   (`refs/heads/…`, `refs/remotes/…`, `refs/tags/…`); diese werden eindeutig zugeordnet.
-//   gitArgs.logBlock setzt `--decorate=full`. Nur als Rückfall für Kurznamen ist
-//   `feature/x` nur über die Liste bekannter Remotes von `origin/main` zu unterscheiden
-//   (`remotes`, Standard `['origin']`): Ein Name `<remote>/<rest>` gilt als Remote-Branch.
-// - Unbekannte Einträge (z. B. `grafted`, `replaced`, `refs/bisect/…`, `refs/notes/…`) werden
-//   übersprungen, nicht als Fehler gemeldet: Die Dekoration ist reine Zusatzinformation.
-// - Namen werden immer in Kurzform zurückgegeben (`main`, `origin/main`, `v1.0`, `stash`).
+// Decisions:
+// - `HEAD -> main` (HEAD points to a branch) yields only `{ kind: 'branch', name: 'main',
+//   isCurrent: true }` and NO separate `head` ref. A `head` ref (`name: 'HEAD'`,
+//   `isCurrent: true`) only arises with a detached HEAD (`HEAD` alone). So for the
+//   renderer: a ref with `kind === 'head'` means "HEAD is detached", a branch with
+//   `isCurrent` is the current branch; every ref corresponds to exactly one badge.
+// - Local and remote branches: with `--decorate=full`, `%D` yields full names
+//   (`refs/heads/…`, `refs/remotes/…`, `refs/tags/…`); these are assigned unambiguously.
+//   gitArgs.logBlock sets `--decorate=full`. Only as a fallback for short names is
+//   `feature/x` distinguishable from `origin/main` via the list of known remotes
+//   (`remotes`, default `['origin']`): a name `<remote>/<rest>` counts as a remote branch.
+// - Unknown entries (e.g. `grafted`, `replaced`, `refs/bisect/…`, `refs/notes/…`) are skipped,
+//   not reported as errors: the decoration is pure additional information.
+// - Names are always returned in short form (`main`, `origin/main`, `v1.0`, `stash`).
 
 import type { Ref } from '../shared/types';
 
@@ -21,7 +21,7 @@ const HEAD_ARROW = 'HEAD -> ';
 const TAG_PREFIX = 'tag: ';
 const IGNORED = new Set(['grafted', 'replaced']);
 
-/** Ordnet einen vollen Refnamen (`refs/...`) zu; `undefined` für unbekannte Namensräume. */
+/** Assigns a full ref name (`refs/...`); `undefined` for unknown namespaces. */
 function fromFullName(name: string): Ref | undefined {
   if (name.startsWith('refs/heads/')) {
     return { kind: 'branch', name: name.slice('refs/heads/'.length) };
@@ -38,7 +38,7 @@ function fromFullName(name: string): Ref | undefined {
   return undefined;
 }
 
-/** Ordnet einen Branch-Namen (voll oder kurz) als lokalen oder Remote-Branch zu. */
+/** Assigns a branch name (full or short) as a local or remote branch. */
 function classifyBranch(name: string, remotes: readonly string[]): Ref | undefined {
   if (name.startsWith('refs/')) {
     return fromFullName(name);
@@ -71,10 +71,10 @@ function parseEntry(entry: string, remotes: readonly string[]): Ref | undefined 
 }
 
 /**
- * Zerlegt die `%D`-Dekoration eines Commits in Refs, in der Reihenfolge von Git.
+ * Splits the `%D` decoration of a commit into refs, in Git's order.
  *
- * @param decoration z. B. `HEAD -> main, tag: v1.0, origin/main, feature`; leer → `[]`
- * @param remotes bekannte Remote-Namen (nur für Kurznamen relevant), Standard `['origin']`
+ * @param decoration e.g. `HEAD -> main, tag: v1.0, origin/main, feature`; empty → `[]`
+ * @param remotes known remote names (only relevant for short names), default `['origin']`
  */
 export function parseRefs(decoration: string, remotes: readonly string[] = ['origin']): Ref[] {
   const refs: Ref[] = [];

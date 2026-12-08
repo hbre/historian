@@ -8,7 +8,7 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/core/**', 'src/shared/**'],
       reporter: ['text', 'lcov'],
-      // SPEC N4: ≥ 80 % für die reine Logik in src/core.
+      // SPEC N4: ≥ 80 % coverage for the pure logic in src/core.
       thresholds: {
         'src/core/**': {
           lines: 80,

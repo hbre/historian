@@ -1,25 +1,25 @@
-// Argumentlisten für alle Git-Aufrufe (Tabelle „Git-Aufrufe“ in docs/DESIGN.md).
-// Jede Funktion liefert die vollständige Liste für `execFile('git', args)`, inklusive
-// der globalen Präfixe vor dem Unterbefehl. Keine Shell, keine VS-Code-Abhängigkeit.
+// Argument lists for all Git calls (table "Git calls" in docs/DESIGN.md).
+// Each function returns the complete list for `execFile('git', args)`, including
+// the global prefixes before the subcommand. No shell, no VS Code dependency.
 
 /**
- * Hash des leeren Baums (`git hash-object -t tree /dev/null`), linke Seite beim Root-Commit.
- * Gilt nur für SHA-1-Repos; für SHA-256-Repos ermittelt der GitService den Wert per
- * `git hash-object -t tree /dev/null` (siehe DESIGN „Hinweise für Welle 2“).
+ * Hash of the empty tree (`git hash-object -t tree /dev/null`), left side for the root commit.
+ * Only valid for SHA-1 repos; for SHA-256 repos the GitService determines the value via
+ * `git hash-object -t tree /dev/null` (see DESIGN "Notes for wave 2").
  */
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
-/** Pseudo-Revision für das Arbeitsverzeichnis; wird nie als Revision an Git übergeben. */
+/** Pseudo-revision for the working tree; never passed to Git as a revision. */
 export const WORKTREE = 'WORKTREE';
 
 /**
- * Globale Optionen vor jedem Unterbefehl:
- * - `--literal-pathspecs`: Pfade nach `--` sind wörtlich (kein Glob, keine `:(magic)`-Präfixe),
- *   `[ab].txt` trifft also nicht `a.txt`. Gilt über die Umgebung auch für Unterprozesse
+ * Global options before every subcommand:
+ * - `--literal-pathspecs`: paths after `--` are literal (no glob, no `:(magic)` prefixes),
+ *   so `[ab].txt` does not match `a.txt`. Via the environment this also applies to subprocesses
  *   (`difftool` → `diff`).
- * - `core.quotepath=off`: Pfade unverändert (UTF-8).
- * - `color.ui=never`: keine Farbcodes.
- * - `core.fsmonitor=false`: kein Start eines konfigurierten fsmonitor-Hooks aus der Repo-Konfiguration.
+ * - `core.quotepath=off`: paths unchanged (UTF-8).
+ * - `color.ui=never`: no color codes.
+ * - `core.fsmonitor=false`: no start of a fsmonitor hook configured in the repo configuration.
  */
 export const GLOBAL_PREFIX: readonly string[] = [
   '--literal-pathspecs',
@@ -31,21 +31,21 @@ export const GLOBAL_PREFIX: readonly string[] = [
   'core.fsmonitor=false',
 ];
 
-/** Standard-Blockgröße beim Laden des Logs. */
+/** Default block size when loading the log. */
 export const DEFAULT_MAX_COUNT = 500;
 
 /**
- * Feldtrenner im `--format`: Zeilenumbruch (`%n`); Datensätze trennt `-z` mit `\0`.
- * Keines der Felder vor dem letzten kann ein `\n` enthalten (Hashes, Zeitstempel, Ident-Felder
- * aus Kopfzeilen des Commit-Objekts, `%D`, `%s`). Andere Steuerzeichen wie `\x1f` können in
- * Autor-Namen und E-Mails vorkommen und eignen sich daher nicht als Trenner.
+ * Field separator in `--format`: line break (`%n`); records are separated by `-z` with `\0`.
+ * None of the fields before the last one can contain a `\n` (hashes, timestamps, ident fields
+ * from the header lines of the commit object, `%D`, `%s`). Other control characters such as `\x1f`
+ * can occur in author names and emails and are therefore unsuitable as separators.
  */
 const SEP = '%n';
 
-/** Format des Logs: Hash, Parents, Autor, E-Mail, Autor-Datum, Refs, Subject. */
+/** Log format: hash, parents, author, email, author date, refs, subject. */
 export const LOG_FORMAT = ['%H', '%P', '%an', '%ae', '%at', '%D', '%s'].join(SEP);
 
-/** Format der Commit-Details: passend zu `CommitDetails` in src/shared/types.ts. */
+/** Commit details format: matches `CommitDetails` in src/shared/types.ts. */
 export const DETAILS_FORMAT = ['%H', '%P', '%an', '%ae', '%at', '%cn', '%ce', '%ct', '%B'].join(
   SEP,
 );
@@ -55,119 +55,119 @@ function git(...args: string[]): string[] {
 }
 
 /**
- * Prüft eine Revision (Hash, Ref, `<sha>^1`, `EMPTY_TREE`) gegen Option-Injection.
- * Leere Werte, ein führendes `-` und NUL-Zeichen sind verboten. `WORKTREE` ist hier
- * ebenfalls verboten, weil es keine echte Revision ist.
+ * Checks a revision (hash, ref, `<sha>^1`, `EMPTY_TREE`) against option injection.
+ * Empty values, a leading `-` and NUL characters are forbidden. `WORKTREE` is also forbidden
+ * here, because it is not a real revision.
  */
 function assertRevision(rev: string, what = 'Revision'): string {
   if (rev.length === 0) {
-    throw new Error(`${what} darf nicht leer sein`);
+    throw new Error(`${what} must not be empty`);
   }
   if (rev.startsWith('-')) {
-    throw new Error(`${what} darf nicht mit "-" beginnen: ${rev}`);
+    throw new Error(`${what} must not start with "-": ${rev}`);
   }
   if (rev.includes('\0')) {
-    throw new Error(`${what} enthält ein NUL-Zeichen`);
+    throw new Error(`${what} contains a NUL character`);
   }
   if (rev === WORKTREE) {
-    throw new Error(`${what} darf nicht ${WORKTREE} sein`);
+    throw new Error(`${what} must not be ${WORKTREE}`);
   }
   return rev;
 }
 
-/** Prüft einen Pfad (relativ zum Repo-Root). Pfade stehen immer nach `--`. */
+/** Checks a path (relative to the repo root). Paths always come after `--`. */
 function assertPath(path: string): string {
   if (path.length === 0) {
-    throw new Error('Pfad darf nicht leer sein');
+    throw new Error('Path must not be empty');
   }
   if (path.includes('\0')) {
-    throw new Error('Pfad enthält ein NUL-Zeichen');
+    throw new Error('Path contains a NUL character');
   }
   return path;
 }
 
 function assertCount(value: number, name: string, min: number): number {
   if (!Number.isInteger(value) || value < min) {
-    throw new Error(`${name} muss eine ganze Zahl ≥ ${min} sein: ${value}`);
+    throw new Error(`${name} must be an integer ≥ ${min}: ${value}`);
   }
   return value;
 }
 
-/** `--tool=<t>` als ein Argument; leerer oder fehlender Wert → Git-Konfiguration. */
+/** `--tool=<t>` as one argument; empty or missing value → Git configuration. */
 function toolArgs(tool: string | undefined): string[] {
   if (tool === undefined || tool.length === 0) {
     return [];
   }
   if (tool.includes('\0')) {
-    throw new Error('Diff-Tool enthält ein NUL-Zeichen');
+    throw new Error('Diff tool contains a NUL character');
   }
   return [`--tool=${tool}`];
 }
 
 /**
- * Linke Seite des Diffs eines einzelnen Commits.
+ * Left side of the diff of a single commit.
  *
- * Entscheidung: Für Merge- und Nicht-Merge-Commits ist das Ergebnis `<sha>^1`; bei einem
- * Merge wird also wie bei `filesOfCommit` gegen den ersten Parent verglichen. `isMerge`
- * bleibt Teil der Signatur (TASKS T02) und dient der Plausibilitätsprüfung. Für Commits
- * ohne Parent (Root, auch zweiter Root eines orphan-Branches) existiert `<sha>^1` nicht;
- * deshalb gibt es den Parameter `hasParent`, der dann `EMPTY_TREE` liefert. So kann der
- * Aufrufer das Ergebnis direkt als `left` (Protokoll) bzw. für `git show`/`difftool` nutzen.
+ * Decision: for merge and non-merge commits the result is `<sha>^1`; for a merge the comparison
+ * is thus against the first parent, as in `filesOfCommit`. `isMerge` remains part of the
+ * signature (TASKS T02) and serves as a plausibility check. For commits without a parent
+ * (root, also the second root of an orphan branch) `<sha>^1` does not exist; therefore there is
+ * the parameter `hasParent`, which then returns `EMPTY_TREE`. This way the caller can use the
+ * result directly as `left` (protocol) or for `git show`/`difftool`.
  *
- * @param sha Hash des Commits
- * @param isMerge Commit hat mindestens zwei Parents
- * @param hasParent `false` für Root-Commits (Standard `true`)
+ * @param sha hash of the commit
+ * @param isMerge commit has at least two parents
+ * @param hasParent `false` for root commits (default `true`)
  */
 export function parentOf(sha: string, isMerge: boolean, hasParent = true): string {
   assertRevision(sha, 'Hash');
   if (!hasParent) {
     if (isMerge) {
-      throw new Error('Ein Merge-Commit hat immer Parents');
+      throw new Error('A merge commit always has parents');
     }
     return EMPTY_TREE;
   }
   return `${sha}^1`;
 }
 
-/** Repo-Root: `rev-parse --show-toplevel`. */
+/** Repo root: `rev-parse --show-toplevel`. */
 export function revParseToplevel(): string[] {
   return git('rev-parse', '--show-toplevel');
 }
 
 export interface LogBlockOptions {
-  /** `--all` statt `HEAD`. */
+  /** `--all` instead of `HEAD`. */
   allBranches: boolean;
-  /** Anzahl übersprungener Commits (`--skip`), Standard 0. */
+  /** Number of skipped commits (`--skip`), default 0. */
   skip?: number;
-  /** Blockgröße (`--max-count`), Standard 500. */
+  /** Block size (`--max-count`), default 500. */
   maxCount?: number;
-  /** Nur Commits, die diesen Pfad betreffen (nach `--`). */
+  /** Only commits that touch this path (after `--`). */
   path?: string;
-  /** Suche in der Message (`--grep=<q>`, fester Text, Groß/Klein egal). Nicht mit `author`. */
+  /** Search in the message (`--grep=<q>`, fixed text, case-insensitive). Not with `author`. */
   grep?: string;
-  /** Suche nach Autor (`--author=<q>`, fester Text, Groß/Klein egal). Nicht mit `grep`. */
+  /** Search by author (`--author=<q>`, fixed text, case-insensitive). Not with `grep`. */
   author?: string;
 }
 
 /**
- * Log-Block: `log --exclude=refs/notes/* --exclude=refs/prefetch/* --all|HEAD --topo-order --parents --no-show-signature
+ * Log block: `log --exclude=refs/notes/* --exclude=refs/prefetch/* --all|HEAD --topo-order --parents --no-show-signature
  * --decorate=full -z --format=… --skip=<n> --max-count=<m> [--regexp-ignore-case --fixed-strings
  * --grep=<q>|--author=<q>] -- [<path>]`.
  *
- * - `--exclude=refs/notes/* --exclude=refs/prefetch/*` direkt vor `--all`: Notes-Commits und die
- *   von `git maintenance` (prefetch) angelegten Refs gehören nicht in die Historie; sonst erschienen
- *   noch nicht gefetchte Remote-Commits als Branch-Köpfe ohne Badge.
- * - `--parents`: `%P` liefert die umgeschriebenen Parents (bei Pfadfilter nur Commits, die
- *   ebenfalls in der Ausgabe stehen); ohne die Option entstünde im Datei-Log pro Commit eine
- *   neue Graph-Lane.
- * - `--no-show-signature`: `log.showSignature` aus der Konfiguration würde das Format stören.
- * - `--decorate=full` sorgt für volle Refnamen in `%D` (`refs/heads/…`, `refs/remotes/…`), damit
- *   lokale Branches mit `/` eindeutig von Remote-Branches unterscheidbar sind.
+ * - `--exclude=refs/notes/* --exclude=refs/prefetch/*` directly before `--all`: notes commits and the
+ *   refs created by `git maintenance` (prefetch) do not belong in the history; otherwise not yet
+ *   fetched remote commits would appear as branch heads without a badge.
+ * - `--parents`: `%P` yields the rewritten parents (with a path filter only commits that
+ *   also appear in the output); without the option, the file log would create a new graph
+ *   lane for every commit.
+ * - `--no-show-signature`: `log.showSignature` from the configuration would disturb the format.
+ * - `--decorate=full` ensures full ref names in `%D` (`refs/heads/…`, `refs/remotes/…`), so that
+ *   local branches with `/` are clearly distinguishable from remote branches.
  *
- * Suche: Git verknüpft `--grep` und `--author` mit UND; deshalb ist höchstens eines von beiden
- * erlaubt (beide gesetzt → Error). Der Suchbegriff steht als `--grep=<q>` bzw. `--author=<q>` in
- * einem Argument und wird daher nie als eigene Option gelesen; `--fixed-strings` und
- * `--regexp-ignore-case` wirken auf beide.
+ * Search: Git combines `--grep` and `--author` with AND; therefore at most one of them is
+ * allowed (both set → error). The search term is passed as `--grep=<q>` or `--author=<q>` in
+ * a single argument and is therefore never read as a separate option; `--fixed-strings` and
+ * `--regexp-ignore-case` apply to both.
  */
 export function logBlock(options: LogBlockOptions): string[] {
   const skip = assertCount(options.skip ?? 0, 'skip', 0);
@@ -176,7 +176,7 @@ export function logBlock(options: LogBlockOptions): string[] {
   const author =
     options.author !== undefined && options.author.length > 0 ? options.author : undefined;
   if (grep !== undefined && author !== undefined) {
-    throw new Error('Suche: nur grep oder author, nicht beides (Git verknüpft sie mit UND)');
+    throw new Error('Search: only grep or author, not both (Git combines them with AND)');
   }
   const args = git(
     'log',
@@ -205,8 +205,8 @@ export function logBlock(options: LogBlockOptions): string[] {
 }
 
 /**
- * Dateien eines Commits: `diff-tree -r -z --name-status -M --root --no-commit-id <sha>`,
- * bei einem Merge gegen den ersten Parent (`<sha>^1 <sha>`).
+ * Files of a commit: `diff-tree -r -z --name-status -M --root --no-commit-id <sha>`,
+ * for a merge against the first parent (`<sha>^1 <sha>`).
  */
 export function filesOfCommit(sha: string, isMerge: boolean): string[] {
   assertRevision(sha, 'Hash');
@@ -224,17 +224,17 @@ export function filesOfCommit(sha: string, isMerge: boolean): string[] {
   );
 }
 
-/** Dateien zwischen zwei Revisionen: `diff -z --name-status -M <a> <b>`. */
+/** Files between two revisions: `diff -z --name-status -M <a> <b>`. */
 export function filesBetween(a: string, b: string): string[] {
   return git('diff', '-z', '--name-status', '-M', assertRevision(a), assertRevision(b), '--');
 }
 
-/** Dateien zwischen Revision und Arbeitsverzeichnis: `diff -z --name-status -M <sha>`. */
+/** Files between a revision and the working tree: `diff -z --name-status -M <sha>`. */
 export function filesVsWorktree(sha: string): string[] {
   return git('diff', '-z', '--name-status', '-M', assertRevision(sha), '--');
 }
 
-/** Commit-Details: `show -s --no-show-signature -z --format=… <sha>`. */
+/** Commit details: `show -s --no-show-signature -z --format=… <sha>`. */
 export function commitDetails(sha: string): string[] {
   return git(
     'show',
@@ -248,31 +248,31 @@ export function commitDetails(sha: string): string[] {
 }
 
 /**
- * Dateiinhalt in einer Revision: `show <rev>:<path>`. Der Pfad ist relativ zum Repo-Root
- * (Git löst `<rev>:<path>` ohne `./` immer gegen den Root auf). Das abschließende `--`
- * erzwingt, dass `<rev>:<path>` als Objekt und nicht als Dateiname gelesen wird.
+ * File content at a revision: `show <rev>:<path>`. The path is relative to the repo root
+ * (Git always resolves `<rev>:<path>` without `./` against the root). The trailing `--`
+ * enforces that `<rev>:<path>` is read as an object and not as a file name.
  */
 export function showFile(rev: string, path: string): string[] {
   return git('show', `${assertRevision(rev)}:${assertPath(path)}`, '--');
 }
 
-/** Konfiguriertes Diff-Tool: `config --get diff.tool` (Exit-Code 1, wenn nicht gesetzt). */
+/** Configured diff tool: `config --get diff.tool` (exit code 1 if not set). */
 export function configuredDiffTool(): string[] {
   return git('config', '--get', 'diff.tool');
 }
 
 export interface DifftoolFileOptions {
-  /** Name für `--tool=<t>`; leer oder fehlend → Git-Konfiguration. */
+  /** Name for `--tool=<t>`; empty or missing → Git configuration. */
   tool?: string;
-  /** Alter Pfad bei Umbenennung/Kopie (`FileChange.oldPath`). */
+  /** Old path on rename/copy (`FileChange.oldPath`). */
   oldPath?: string;
 }
 
 /**
- * Externer Datei-Diff: `difftool --no-prompt [-M] [--tool=<t>] <a> <b> -- [<oldPath>] <path>`.
- * Ist `b` gleich `WORKTREE`, entfällt die rechte Revision (`difftool <a> -- <path>`).
- * Bei Umbenennung (`oldPath` gesetzt und verschieden von `path`) stehen `-M` und beide Pfade
- * in der Liste; nur so zeigt das Tool links den alten und rechts den neuen Inhalt.
+ * External file diff: `difftool --no-prompt [-M] [--tool=<t>] <a> <b> -- [<oldPath>] <path>`.
+ * If `b` equals `WORKTREE`, the right revision is omitted (`difftool <a> -- <path>`).
+ * On rename (`oldPath` set and different from `path`), `-M` and both paths are in the list;
+ * only then does the tool show the old content on the left and the new content on the right.
  */
 export function difftoolFile(
   a: string,
@@ -296,8 +296,8 @@ export function difftoolFile(
 }
 
 /**
- * Externer Verzeichnis-Diff: `difftool --dir-diff --no-prompt [--tool=<t>] <a> <b>`.
- * Ist `b` gleich `WORKTREE`, entfällt die rechte Revision (Vergleich mit dem Arbeitsverzeichnis).
+ * External directory diff: `difftool --dir-diff --no-prompt [--tool=<t>] <a> <b>`.
+ * If `b` equals `WORKTREE`, the right revision is omitted (comparison with the working tree).
  */
 export function difftoolDir(a: string, b: string, tool?: string): string[] {
   const revs = b === WORKTREE ? [assertRevision(a)] : [assertRevision(a), assertRevision(b)];

@@ -1,19 +1,19 @@
 #!/bin/sh
-# Zeichnet echte Git-Ausgaben für die Parser-Tests auf (T03).
+# Records real Git outputs for the parser tests (T03).
 #
-# Aufruf: test/fixtures/record.sh [zielverzeichnis]
-#   Standardziel: test/fixtures/git/ neben diesem Skript.
+# Usage: test/fixtures/record.sh [target-directory]
+#   Default target: test/fixtures/git/ next to this script.
 #
-# Ablauf: make-repo.sh erzeugt das Fixture-Repo in einem Temp-Verzeichnis. Danach
-# werden die Git-Aufrufe ausgeführt und ihre Ausgaben byte-genau als *.txt gespeichert.
-# Für Fälle, die das Fixture-Repo nicht enthält (Umbenennung mit Ähnlichkeit < 100 %,
-# Typänderung, mehrzeilige Message, detached HEAD), wird in demselben Temp-Repo ein
-# zusätzlicher Branch `extra` angelegt; make-repo.sh selbst bleibt unverändert.
+# Procedure: make-repo.sh creates the fixture repo in a temp directory. Then the Git calls
+# are executed and their outputs saved byte-exact as *.txt.
+# For cases the fixture repo does not contain (rename with similarity < 100 %, type change,
+# multi-line message, detached HEAD), an additional branch `extra` is created in the same temp
+# repo; make-repo.sh itself remains unchanged.
 #
-# WICHTIG: Die Argumente sind hier von Hand nachgebaut und müssen mit
-# src/core/gitArgs.ts übereinstimmen (GLOBAL_PREFIX, LOG_FORMAT, DETAILS_FORMAT,
-# logBlock, filesOfCommit, filesBetween, commitDetails). Ändert sich dort etwas,
-# dieses Skript anpassen und neu ausführen.
+# IMPORTANT: The arguments here are rebuilt by hand and must match
+# src/core/gitArgs.ts (GLOBAL_PREFIX, LOG_FORMAT, DETAILS_FORMAT,
+# logBlock, filesOfCommit, filesBetween, commitDetails). If something changes there,
+# adapt this script and run it again.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +26,7 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 repo=$tmp/repo
 "$here/make-repo.sh" "$repo" >/dev/null
 
-# Dieselbe isolierte Umgebung wie make-repo.sh.
+# Same isolated environment as make-repo.sh.
 GIT_CONFIG_GLOBAL=/dev/null
 GIT_CONFIG_NOSYSTEM=1
 GIT_AUTHOR_NAME='Ada Lovelace'
@@ -41,7 +41,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY 2>/dev/null || t
 
 cd "$repo"
 
-# Entspricht GLOBAL_PREFIX, LOG_FORMAT und DETAILS_FORMAT in gitArgs.ts.
+# Corresponds to GLOBAL_PREFIX, LOG_FORMAT and DETAILS_FORMAT in gitArgs.ts.
 LOG_FORMAT='%H%n%P%n%an%n%ae%n%at%n%D%n%s'
 DETAILS_FORMAT='%H%n%P%n%an%n%ae%n%at%n%cn%n%ce%n%ct%n%B'
 
@@ -54,7 +54,7 @@ rev() {
   git rev-parse --verify -q "$1^{commit}"
 }
 
-# Hilfsbefehle für die Zusatz-Commits (nicht Teil der aufgezeichneten Aufrufe).
+# Helper commands for the additional commits (not part of the recorded calls).
 now=1800000000
 g() {
   git -c commit.gpgsign=false -c core.autocrlf=false "$@"
@@ -69,7 +69,7 @@ commit() {
 }
 
 # --- Log (logBlock) ---------------------------------------------------------
-# Zweites Argument: `all` → `--exclude=refs/notes/* --exclude=refs/prefetch/* --all`, `head` → `HEAD`.
+# Second argument: `all` → `--exclude=refs/notes/* --exclude=refs/prefetch/* --all`, `head` → `HEAD`.
 log_block() {
   file=$1
   scope=$2
@@ -87,9 +87,9 @@ log_block log-all.txt all --skip=0 --max-count=500 --
 log_block log-head.txt head --skip=0 --max-count=500 --
 log_block log-head-block.txt head --skip=3 --max-count=4 --
 log_block log-path.txt head --skip=0 --max-count=500 -- README.md
-log_block log-path-empty.txt head --skip=0 --max-count=500 -- gibt-es-nicht.txt
+log_block log-path-empty.txt head --skip=0 --max-count=500 -- does-not-exist.txt
 
-# --- Dateien eines Commits (filesOfCommit) ----------------------------------
+# --- Files of a commit (filesOfCommit) --------------------------------------
 files_of_commit() {
   file=$1
   shift
@@ -112,50 +112,50 @@ files_of_commit diff-tree-rename.txt "$rename"
 files_of_commit diff-tree-delete.txt "$delete"
 files_of_commit diff-tree-binary.txt "$binary"
 
-# --- Zwei Commits (filesBetween) --------------------------------------------
+# --- Two commits (filesBetween) ---------------------------------------------
 gp diff -z --name-status -M "$(rev v0.1)" "$(rev main)" -- >"$out/diff-between.txt"
 
-# --- Commit-Details (commitDetails) -----------------------------------------
+# --- Commit details (commitDetails) -----------------------------------------
 gp show -s --no-show-signature -z "--format=$DETAILS_FORMAT" "$(rev main)" -- >"$out/show-details.txt"
 gp show -s --no-show-signature -z "--format=$DETAILS_FORMAT" "$merge" -- >"$out/show-details-merge.txt"
 gp show -s --no-show-signature -z "--format=$DETAILS_FORMAT" "$root" -- >"$out/show-details-root.txt"
 
-# --- Zusatz-Commits auf Branch `extra` --------------------------------------
+# --- Additional commits on branch `extra` -----------------------------------
 g checkout -q -b extra main
 
 i=1
 : >lang.txt
 while [ "$i" -le 20 ]; do
-  printf 'Zeile %s mit etwas Inhalt\n' "$i" >>lang.txt
+  printf 'line %s with some content\n' "$i" >>lang.txt
   i=$((i + 1))
 done
-commit -m 'Extra: lange Datei'
+commit -m 'Extra: long file'
 
-mkdir -p 'Neuer Ordner'
-sed 's/^Zeile 7 .*/Zeile 7 geändert/; s/^Zeile 15 .*/Zeile 15 geändert/' lang.txt \
-  >'Neuer Ordner/längere Datei.txt'
+mkdir -p 'New folder'
+sed 's/^line 7 .*/line 7 changed/; s/^line 15 .*/line 15 changed/' lang.txt \
+  >'New folder/longer file.txt'
 rm lang.txt
-commit -m 'Extra: Umbenennung mit Änderung'
+commit -m 'Extra: rename with change'
 similar=$(rev HEAD)
 
 rm logo.bin
 ln -s README.md logo.bin
-commit -m 'Extra: Typänderung'
+commit -m 'Extra: type change'
 typechange=$(rev HEAD)
 
-printf 'mehr\n' >>README.md
-commit -m 'Extra: Betreff mit Ümlaut' -m 'Erster Absatz
-über zwei Zeilen.' -m '- Punkt eins
-- Punkt „zwei“ ✓'
+printf 'more\n' >>README.md
+commit -m 'Extra: subject with umlaut' -m 'First paragraph
+spans two lines.' -m '- point one
+- point „two“ ✓'
 multiline=$(rev HEAD)
 
 files_of_commit diff-tree-similar.txt "$similar"
 files_of_commit diff-tree-typechange.txt "$typechange"
 gp show -s --no-show-signature -z "--format=$DETAILS_FORMAT" "$multiline" -- >"$out/show-details-multiline.txt"
 
-# Detached HEAD auf einem älteren Commit von main.
+# Detached HEAD on an older commit of main.
 g checkout -q --detach main~2
 log_block log-detached.txt all --skip=0 --max-count=500 --
 
-echo "Aufgezeichnet nach $out:"
+echo "Recorded to $out:"
 ls "$out"

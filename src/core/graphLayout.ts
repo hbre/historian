@@ -1,54 +1,53 @@
-// Inkrementelle Lane-Zuweisung für den Commit-Graphen (siehe docs/DESIGN.md, „Graph-Layout“).
+// Incremental lane assignment for the commit graph (see docs/DESIGN.md, "Graph layout").
 //
-// Semantik der Ausgabe (verbindlich für den Renderer in der Webview):
+// Output semantics (binding for the renderer in the webview):
 //
-// Jede `GraphRow` beschreibt genau eine Zeile der Commit-Liste und lässt sich isoliert zeichnen.
-// Eine Zeile hat drei waagerechte Bezugslinien: Oberkante, Mitte (Höhe des Commit-Punkts) und
-// Unterkante. Lane `n` liegt auf der x-Position `n` (Spaltenindex, 0 = links).
+// Each `GraphRow` describes exactly one row of the commit list and can be drawn in isolation.
+// A row has three horizontal reference lines: top edge, middle (height of the commit dot) and
+// bottom edge. Lane `n` lies at x position `n` (column index, 0 = left).
 //
-// - `kind: 'top'`: Segment von der Oberkante (x = `fromLane`) zur Mitte (x = `toLane`).
-// - `kind: 'bottom'`: Segment von der Mitte (x = `fromLane`) zur Unterkante (x = `toLane`).
-// - Eine durchlaufende Lane `i` (erwartet nicht diesen Commit) erzeugt zwei Segmente:
-//   `top i→i` und `bottom i→i`.
-// - Lanes, die diesen Commit erwarten, erzeugen je ein `top i→lane` (Zusammenlauf in den Punkt).
-// - Zu jedem Parent gibt es ein `bottom lane→j`, wobei `j` die Lane ist, die den Parent danach
-//   erwartet (erster Parent: `j = lane`). Ein Root-Commit hat kein `bottom`-Segment aus dem Punkt.
-// - Ein Branch-Kopf (Commit, den keine Lane erwartet) hat kein `top`-Segment in seiner Lane.
+// - `kind: 'top'`: segment from the top edge (x = `fromLane`) to the middle (x = `toLane`).
+// - `kind: 'bottom'`: segment from the middle (x = `fromLane`) to the bottom edge (x = `toLane`).
+// - A passing lane `i` (not expecting this commit) produces two segments:
+//   `top i→i` and `bottom i→i`.
+// - Lanes that expect this commit each produce a `top i→lane` (merging into the dot).
+// - Each parent gets a `bottom lane→j`, where `j` is the lane that expects the parent afterwards
+//   (first parent: `j = lane`). A root commit has no `bottom` segment from the dot.
+// - A branch head (commit that no lane expects) has no `top` segment in its lane.
 //
-// Reihenfolge in `lines`: alle `top`-Segmente nach `fromLane` aufsteigend, dann die `bottom`-
-// Segmente zu den Parents in Parent-Reihenfolge, dann die durchlaufenden `bottom`-Segmente nach
-// Lane aufsteigend. Doppelte Parents erzeugen kein zweites Segment.
+// Order in `lines`: all `top` segments by ascending `fromLane`, then the `bottom` segments to the
+// parents in parent order, then the passing `bottom` segments by ascending lane. Duplicate parents
+// do not produce a second segment.
 //
-// Damit passen Zeilen nahtlos aneinander: Jedes `bottom …→j` einer Zeile hat in der nächsten Zeile
-// ein `top j→…`, weil Lane `j` dort noch belegt ist.
+// This way rows join seamlessly: each `bottom …→j` of a row has a `top j→…` in the next row,
+// because lane `j` is still occupied there.
 //
-// Farben: Jede neue Belegung einer Lane bekommt den nächsten Farbindex (rotierend modulo
-// `COLOR_COUNT`); die Lane behält ihn, solange sie dieselbe Kette von Commits verfolgt (der erste
-// Parent erbt die Lane und damit die Farbe). Ein `top`-Segment hat die Farbe der Lane, aus der es
-// kommt (`fromLane`, Belegung oberhalb der Zeile), ein `bottom`-Segment die Farbe der Lane, in die
-// es führt (`toLane`, Belegung unterhalb der Zeile). `GraphRow.color` ist die Farbe der Commit-Lane.
+// Colors: each new occupancy of a lane gets the next color index (rotating modulo
+// `COLOR_COUNT`); the lane keeps it as long as it follows the same chain of commits (the first
+// parent inherits the lane and thus the color). A `top` segment has the color of the lane it comes
+// from (`fromLane`, occupancy above the row), a `bottom` segment the color of the lane it leads
+// into (`toLane`, occupancy below the row). `GraphRow.color` is the color of the commit lane.
 //
-// Lanes werden nicht kompaktiert: Frei gewordene Lanes behalten ihre Position und werden von der
-// nächsten neuen Belegung (kleinster freier Index) wiederverwendet; nur freie Lanes am rechten Rand
-// werden abgeschnitten. Alle Segmente sind daher senkrecht, außer Zusammenläufen (`top`) und
-// Abzweigungen (`bottom`) direkt am Commit-Punkt.
+// Lanes are not compacted: freed lanes keep their position and are reused by the next new
+// occupancy (smallest free index); only free lanes at the right edge are cut off. Therefore all
+// segments are vertical, except merges (`top`) and branch-offs (`bottom`) directly at the commit dot.
 //
-// Parents, die nie in der Ausgabe erscheinen (z. B. durch `--max-count` oder einen Pfadfilter),
-// halten ihre Lane belegt, solange der Zustand fortgeschrieben wird; die Linie läuft dann bis zum
-// Ende der geladenen Liste. Das ist gewollt: Ein späterer Block kann den Parent noch liefern.
+// Parents that never appear in the output (e.g. because of `--max-count` or a path filter)
+// keep their lane occupied as long as the state is continued; the line then runs until the end
+// of the loaded list. This is intended: a later block may still deliver the parent.
 
 import type { Commit, GraphLine, GraphRow } from '../shared/types';
 
-/** Anzahl der unterscheidbaren Farbindizes; der Renderer bildet `0..COLOR_COUNT-1` auf Theme-Farben ab. */
+/** Number of distinguishable color indices; the renderer maps `0..COLOR_COUNT-1` to theme colors. */
 export const COLOR_COUNT = 10;
 
-/** Minimal benötigte Commit-Felder für das Layout. */
+/** Minimal commit fields required for the layout. */
 export type LayoutCommit = Pick<Commit, 'hash' | 'parents'>;
 
 /**
- * Unveränderlicher Layout-Zustand zwischen zwei Blöcken.
- * `lanes[i]` ist der Hash, den Lane `i` als nächsten Commit erwartet (`null` = frei),
- * `colors[i]` der Farbindex der aktuellen Belegung, `nextColor` der nächste zu vergebende Index.
+ * Immutable layout state between two blocks.
+ * `lanes[i]` is the hash that lane `i` expects as its next commit (`null` = free),
+ * `colors[i]` the color index of the current occupancy, `nextColor` the next index to assign.
  */
 export interface LayoutState {
   readonly lanes: readonly (string | null)[];
@@ -56,21 +55,21 @@ export interface LayoutState {
   readonly nextColor: number;
 }
 
-/** Ergebnis von {@link layoutBlock}: fortgeschriebener Zustand und eine Zeile pro Commit. */
+/** Result of {@link layoutBlock}: continued state and one row per commit. */
 export interface LayoutResult {
   state: LayoutState;
   rows: GraphRow[];
 }
 
-/** Leerer Anfangszustand (keine Lane belegt). */
+/** Empty initial state (no lane occupied). */
 export function createLayout(): LayoutState {
   return { lanes: [], colors: [], nextColor: 0 };
 }
 
 /**
- * Berechnet die Zeilen für einen Block von Commits in topologischer Reihenfolge (Kinder vor
- * Parents, wie `git log --topo-order`) und setzt dabei den Zustand fort. Reine Funktion: `state`
- * wird nicht verändert; der Zustand wird einmal pro Block kopiert (Laufzeit O(n · Lanes)).
+ * Computes the rows for a block of commits in topological order (children before
+ * parents, as `git log --topo-order`) and continues the state in the process. Pure function:
+ * `state` is not modified; the state is copied once per block (runtime O(n · lanes)).
  */
 export function layoutBlock(state: LayoutState, commits: readonly LayoutCommit[]): LayoutResult {
   const lanes = state.lanes.slice();
@@ -78,7 +77,7 @@ export function layoutBlock(state: LayoutState, commits: readonly LayoutCommit[]
   let nextColor = state.nextColor;
   const rows: GraphRow[] = new Array<GraphRow>(commits.length);
 
-  /** Belegt die erste freie Lane (oder eine neue am Ende) mit `hash` und neuer Farbe. */
+  /** Occupies the first free lane (or a new one at the end) with `hash` and a new color. */
   const allocate = (hash: string): number => {
     let idx = lanes.indexOf(null);
     if (idx < 0) {
@@ -97,11 +96,11 @@ export function layoutBlock(state: LayoutState, commits: readonly LayoutCommit[]
     const hash = commit.hash;
     const lines: GraphLine[] = [];
 
-    // 1. Lane des Commits: erste Lane, die ihn erwartet.
+    // 1. Lane of the commit: first lane that expects it.
     let lane = lanes.indexOf(hash);
 
-    // top-Segmente aus der Belegung oberhalb der Zeile: erwartende Lanes laufen in `lane`
-    // zusammen, alle anderen belegten Lanes laufen senkrecht durch.
+    // top segments from the occupancy above the row: expecting lanes merge into `lane`,
+    // all other occupied lanes pass vertically through.
     for (let i = 0; i < lanes.length; i++) {
       const expected = lanes[i];
       if (expected === null) continue;
@@ -110,18 +109,18 @@ export function layoutBlock(state: LayoutState, commits: readonly LayoutCommit[]
     }
 
     if (lane < 0) {
-      // Branch-Kopf: niemand erwartet den Commit, also neue Belegung ohne top-Segment.
+      // Branch head: nobody expects the commit, so a new occupancy without a top segment.
       lane = allocate(hash);
     } else {
-      // 2. Weitere Lanes, die denselben Commit erwartet haben, werden frei.
+      // 2. Further lanes that expected the same commit become free.
       for (let i = lane + 1; i < lanes.length; i++) {
         if (lanes[i] === hash) lanes[i] = null;
       }
     }
     const commitColor = colors[lane] as number;
 
-    // 3./4. Parents: der erste übernimmt die Lane, weitere bekommen eine bestehende Lane, die den
-    // Parent schon erwartet, sonst eine neue. Ohne Parents (Root) wird die Lane frei.
+    // 3./4. Parents: the first takes over the lane, further ones get an existing lane that already
+    // expects the parent, otherwise a new one. Without parents (root) the lane becomes free.
     const parents = commit.parents;
     let allocated: number[] | undefined;
     let targets: number[] | undefined;
@@ -137,7 +136,7 @@ export function layoutBlock(state: LayoutState, commits: readonly LayoutCommit[]
           target = allocate(parent);
           (allocated ??= []).push(target);
         }
-        if (target === lane || targets?.includes(target)) continue; // doppelter Parent
+        if (target === lane || targets?.includes(target)) continue; // duplicate parent
         (targets ??= []).push(target);
         lines.push({
           fromLane: lane,
@@ -148,13 +147,13 @@ export function layoutBlock(state: LayoutState, commits: readonly LayoutCommit[]
       }
     }
 
-    // bottom-Segmente der durchlaufenden Lanes (ohne Commit-Lane und neu abgezweigte Lanes).
+    // bottom segments of the passing lanes (without the commit lane and newly branched lanes).
     for (let i = 0; i < lanes.length; i++) {
       if (i === lane || lanes[i] === null || allocated?.includes(i)) continue;
       lines.push({ fromLane: i, toLane: i, color: colors[i] as number, kind: 'bottom' });
     }
 
-    // Freie Lanes am rechten Rand abschneiden.
+    // Cut off free lanes at the right edge.
     while (lanes.length > 0 && lanes[lanes.length - 1] === null) {
       lanes.pop();
       colors.pop();
@@ -167,8 +166,8 @@ export function layoutBlock(state: LayoutState, commits: readonly LayoutCommit[]
 }
 
 /**
- * Anzahl der Lanes, die die Zeilen belegen (größter Lane-Index + 1, 0 bei leerer Liste).
- * Breite des SVG = `laneCount(rows) * Spaltenbreite`.
+ * Number of lanes the rows occupy (largest lane index + 1, 0 for an empty list).
+ * Width of the SVG = `laneCount(rows) * column width`.
  */
 export function laneCount(rows: readonly GraphRow[]): number {
   let max = -1;

@@ -3,35 +3,35 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseCommitDetails, parseLog } from '../../src/core/logParser';
 
-/** Liest eine mit test/fixtures/record.sh aufgezeichnete Git-Ausgabe. */
+/** Reads a Git output recorded with test/fixtures/record.sh. */
 function fixture(name: string): string {
   return readFileSync(resolve(__dirname, '../fixtures/git', name), 'utf8');
 }
 
-// Deterministische Hashes aus test/fixtures/make-repo.sh.
+// Deterministic hashes from test/fixtures/make-repo.sh.
 const H = {
-  docsTip: 'd3da6a01a008d080b30064f271480d43017bc31d',
-  docsRoot: '0c3b52ca3391ab54d0340a173a17e029121779af',
-  main: '4f06a6b3d703cd3533a0bc7b77234cde3f982928',
-  octopus: '826a38094908c9fac060fd2c0788c1af9291ad99',
-  octoB: '9ffcecb9b5390d5ddc71e5ed7e8cbc59b2870e6d',
-  octoA: '8912271ffbfd9172226c9f99f4d6b851fcd83a5f',
-  binary: 'b6b0f47874a17eae6a775679f586f3734ba585a1',
-  remove: 'f09bb4036f82a9954cfc71324fd3e83ba6430de5',
-  rename: 'f0a23eea799bd2d6e1f14fc19d3dadae87ea9503',
-  merge: 'ee812f3dee28ff8d01c35e30652cc28203fd4f8d',
-  feature2: 'c209d910eadc5fa984000c04d310824eb4923d80',
-  feature1: '798cebbf6dac3daa258404e11341b51a7fdd9f0c',
-  readme: '835820d4135b00c5d07ca704f0bf905b071e285d',
-  special: 'e0102757be1c2d4dbe5471086f2ba7ec8eb6e496',
-  second: '6319bddbf06a0393d012286bba4f22acf12fba12',
-  root: 'baae4d1c90c227999464fd12c8f2faed052b8f7e',
+  docsTip: 'd53ae926e0ddd62d68f1b62b080a3828964bfc7d',
+  docsRoot: 'aa47140dca1e5e7b200b2d332a8411f70ab2cf87',
+  main: '2392007c89a3c8fd487d702437236f2eb8264fbd',
+  octopus: 'd7e745f455801ee231d572286d6338348a827a12',
+  octoB: '47f3dc382c5f979a6eb753b640a5f63f500adf0a',
+  octoA: '588604071c8e14785e8a7816c52976f509e2ad49',
+  binary: 'f94479027d5257f06114305fed4a501e95975c18',
+  remove: 'aea176c56df6d702fcbfa8e7d2136ba9dcf55321',
+  rename: '56eb1039d9234d6060ea7f485702fb2ae930849b',
+  merge: 'e72248bb5ee3ef2b11bd3bc1ab7e31ffb0170b0f',
+  feature2: '81937219171c2bb4eb7127c7baddf4b9605ec806',
+  feature1: '7d0f367185bd7907010f3c6b6caf89ae6001cf04',
+  readme: '7023a6f259b2da5da28b732ffdcac625788d105d',
+  special: 'bca88a2271f817b96e427bef36266c200f35e9a6',
+  second: '013282807aaf4e6090bafe777932e4105aa49dbd',
+  root: '642ebab5720cc88fc246abc30d9c48e9c701a63f',
 } as const;
 
-const UNICODE_SUBJECT = 'Ümläute „Zitat“ <tag> & 100% | ✓ 🎉 ; [x] \\ ende';
+const UNICODE_SUBJECT = 'Umlauts „quote“ <tag> & 100% | ✓ 🎉 ; [x] \\ end';
 
-describe('parseLog mit aufgezeichneten Ausgaben', () => {
-  it('log --all: alle Commits in topologischer Reihenfolge', () => {
+describe('parseLog with recorded outputs', () => {
+  it('log --all: all commits in topological order', () => {
     const commits = parseLog(fixture('log-all.txt'));
     expect(commits.map((c) => c.hash)).toEqual([
       H.docsTip,
@@ -53,7 +53,7 @@ describe('parseLog mit aufgezeichneten Ausgaben', () => {
     ]);
   });
 
-  it('log --all: Felder, Unicode-Subject und HEAD -> main', () => {
+  it('log --all: fields, Unicode subject and HEAD -> main', () => {
     const commits = parseLog(fixture('log-all.txt'));
     expect(commits[2]).toEqual({
       hash: H.main,
@@ -66,7 +66,7 @@ describe('parseLog mit aufgezeichneten Ausgaben', () => {
     });
   });
 
-  it('log --all: Octopus-Merge, Merge, Root-Commits, Refs', () => {
+  it('log --all: octopus merge, merge, root commits, refs', () => {
     const byHash = new Map(parseLog(fixture('log-all.txt')).map((c) => [c.hash, c]));
     expect(byHash.get(H.octopus)?.parents).toEqual([H.binary, H.octoA, H.octoB]);
     expect(byHash.get(H.octopus)?.refs).toEqual([{ kind: 'remote', name: 'origin/main' }]);
@@ -79,13 +79,13 @@ describe('parseLog mit aufgezeichneten Ausgaben', () => {
     expect(byHash.get(H.feature2)).toMatchObject({
       author: 'Grace Hopper',
       authorEmail: 'grace@example.com',
-      subject: 'Feature: erweitert',
+      subject: 'Feature: extended',
       refs: [{ kind: 'branch', name: 'feature' }],
     });
     expect(byHash.get(H.binary)?.refs).toEqual([]);
   });
 
-  it('log HEAD, Block mit --skip/--max-count und Pfad', () => {
+  it('log HEAD, block with --skip/--max-count and path', () => {
     const head = parseLog(fixture('log-head.txt'));
     expect(head).toHaveLength(14);
     expect(head[0]?.hash).toBe(H.main);
@@ -101,7 +101,7 @@ describe('parseLog mit aufgezeichneten Ausgaben', () => {
       H.readme,
       H.root,
     ]);
-    // `--parents`: umgeschriebene Parents verweisen nur auf Commits des Datei-Logs.
+    // `--parents`: rewritten parents refer only to commits of the file log.
     expect(parseLog(fixture('log-path.txt')).map((c) => c.parents)).toEqual([
       [H.readme],
       [H.root],
@@ -114,7 +114,7 @@ describe('parseLog mit aufgezeichneten Ausgaben', () => {
     const commits = parseLog(fixture('log-detached.txt'));
     const head = commits.find((c) => c.hash === H.binary);
     expect(head?.refs).toEqual([{ kind: 'head', name: 'HEAD', isCurrent: true }]);
-    // main ist nicht mehr der aktuelle Branch.
+    // main is no longer the current branch.
     expect(commits.find((c) => c.hash === H.main)?.refs).toEqual([
       { kind: 'branch', name: 'main' },
     ]);
@@ -122,18 +122,18 @@ describe('parseLog mit aufgezeichneten Ausgaben', () => {
   });
 });
 
-describe('parseLog mit Inline-Ausgaben', () => {
+describe('parseLog with inline outputs', () => {
   const A = 'a'.repeat(40);
   const B = 'b'.repeat(40);
   const C = 'c'.repeat(40);
   const rec = (...fields: string[]): string => fields.join('\n') + '\0';
 
-  it('leere Ausgabe', () => {
+  it('empty output', () => {
     expect(parseLog('')).toEqual([]);
     expect(parseLog('\n')).toEqual([]);
   });
 
-  it('mit und ohne abschließendes NUL, mit angehängtem Zeilenumbruch', () => {
+  it('with and without trailing NUL, with an appended line break', () => {
     const one = rec(A, '', 'X', 'x@y', '1', '', 's');
     const expected = [
       {
@@ -151,7 +151,7 @@ describe('parseLog mit Inline-Ausgaben', () => {
     expect(parseLog(one + '\n')).toEqual(expected);
   });
 
-  it('Octopus, Refs, leeres Subject und Subject mit Unit Separator', () => {
+  it('octopus, refs, empty subject and subject with unit separator', () => {
     const out =
       rec(A, `${B} ${C} ${B}`, 'Ä', 'a@b', '42', 'HEAD -> main, tag: v1', 'x\x1fy') +
       rec(B, '', 'B', 'b@b', '0', 'HEAD', '');
@@ -180,7 +180,7 @@ describe('parseLog mit Inline-Ausgaben', () => {
     ]);
   });
 
-  it('Steuerzeichen \\x1f in Autor und E-Mail verschieben keine Felder', () => {
+  it('control characters \\x1f in author and email do not shift fields', () => {
     const out =
       rec(A, '', 'Evil\x1fName', 'e\x1f@x', '7', '', 's') + rec(B, '', 'B', 'b@b', '0', '', 't');
     expect(parseLog(out).map((c) => [c.author, c.authorEmail, c.authorDate, c.subject])).toEqual([
@@ -189,7 +189,7 @@ describe('parseLog mit Inline-Ausgaben', () => {
     ]);
   });
 
-  it('gibt die Remote-Liste an parseRefs weiter', () => {
+  it('passes the remote list on to parseRefs', () => {
     const out = rec(A, '', 'X', 'x@y', '1', 'upstream/main', 's');
     expect(parseLog(out)[0]?.refs).toEqual([{ kind: 'branch', name: 'upstream/main' }]);
     expect(parseLog(out, ['upstream'])[0]?.refs).toEqual([
@@ -197,29 +197,29 @@ describe('parseLog mit Inline-Ausgaben', () => {
     ]);
   });
 
-  it('akzeptiert SHA-256-Hashes', () => {
+  it('accepts SHA-256 hashes', () => {
     const h = 'f'.repeat(64);
     expect(parseLog(rec(h, h, 'X', 'x@y', '1', '', 's'))[0]?.parents).toEqual([h]);
   });
 
-  it('wirft bei fehlerhaften Datensätzen', () => {
+  it('throws on malformed records', () => {
     expect(() => parseLog(rec(A, '', 'X', 'x@y', '1', ''))).toThrow(
-      'Log-Datensatz 1: 7 Felder erwartet, aber 6 gefunden',
+      'Log record 1: expected 7 fields, but found 6',
     );
-    expect(() => parseLog(rec(A, '', 'X', 'x@y', '1', '', 's') + 'kaputt\0')).toThrow(
-      'Log-Datensatz 2',
+    expect(() => parseLog(rec(A, '', 'X', 'x@y', '1', '', 's') + 'broken\0')).toThrow(
+      'Log record 2',
     );
-    expect(() => parseLog(rec('xyz', '', 'X', 'x@y', '1', '', 's'))).toThrow('ungültiger Hash');
-    expect(() => parseLog(rec(A, 'zz', 'X', 'x@y', '1', '', 's'))).toThrow('ungültiger Hash');
-    expect(() => parseLog(rec(A, '', 'X', 'x@y', '-1', '', 's'))).toThrow('ungültiger Zeitstempel');
+    expect(() => parseLog(rec('xyz', '', 'X', 'x@y', '1', '', 's'))).toThrow('invalid hash');
+    expect(() => parseLog(rec(A, 'zz', 'X', 'x@y', '1', '', 's'))).toThrow('invalid hash');
+    expect(() => parseLog(rec(A, '', 'X', 'x@y', '-1', '', 's'))).toThrow('invalid timestamp');
     expect(() => parseLog(rec(A.toUpperCase(), '', 'X', 'x@y', '1', '', 's'))).toThrow(
-      'ungültiger Hash',
+      'invalid hash',
     );
   });
 });
 
 describe('parseCommitDetails', () => {
-  it('Commit mit Unicode-Subject', () => {
+  it('commit with Unicode subject', () => {
     expect(parseCommitDetails(fixture('show-details.txt'))).toEqual({
       hash: H.main,
       parents: [H.octopus],
@@ -233,7 +233,7 @@ describe('parseCommitDetails', () => {
     });
   });
 
-  it('Merge-Commit und Root-Commit', () => {
+  it('merge commit and root commit', () => {
     expect(parseCommitDetails(fixture('show-details-merge.txt'))).toMatchObject({
       hash: H.merge,
       parents: [H.readme, H.feature2],
@@ -246,10 +246,10 @@ describe('parseCommitDetails', () => {
     });
   });
 
-  it('mehrzeilige Message: Absätze bleiben erhalten, Zeilenumbruch am Ende entfällt', () => {
+  it('multi-line message: paragraphs are preserved, trailing line break is removed', () => {
     expect(parseCommitDetails(fixture('show-details-multiline.txt'))).toEqual({
-      hash: 'b86dbf27374db2167078e9092cae2ca60c6a9363',
-      parents: ['c13e8de903f0e212317ac73802cba5eed50208f4'],
+      hash: '9418b1c21497479f5e82613377c8f5cd7b0628ab',
+      parents: ['508f6e9dec78ea4775a2207d3df965f7ade1714d'],
       author: 'Ada Lovelace',
       authorEmail: 'ada@example.com',
       authorDate: 1800000240,
@@ -257,8 +257,8 @@ describe('parseCommitDetails', () => {
       committerEmail: 'ada@example.com',
       committerDate: 1800000240,
       body:
-        'Extra: Betreff mit Ümlaut\n\nErster Absatz\nüber zwei Zeilen.\n\n' +
-        '- Punkt eins\n- Punkt „zwei“ ✓',
+        'Extra: subject with umlaut\n\nFirst paragraph\nspans two lines.\n\n' +
+        '- point one\n- point „two“ ✓',
     });
   });
 
@@ -266,30 +266,28 @@ describe('parseCommitDetails', () => {
   const details = (body: string): string =>
     [A, '', 'X', 'x@y', '1', 'C', 'c@y', '2', body].join('\n');
 
-  it('Endbehandlung: mit/ohne NUL, Zeilenumbrüche am Ende, \\x1f im Body', () => {
+  it('final handling: with/without NUL, trailing line breaks, \\x1f in body', () => {
     expect(parseCommitDetails(details('s\n') + '\0').body).toBe('s');
     expect(parseCommitDetails(details('s\n\n')).body).toBe('s');
     expect(parseCommitDetails(details('s\r\n') + '\0\n').body).toBe('s');
-    expect(parseCommitDetails(details('  eingerückt\na\x1fb\n') + '\0')).toMatchObject({
+    expect(parseCommitDetails(details('  indented\na\x1fb\n') + '\0')).toMatchObject({
       committer: 'C',
       committerEmail: 'c@y',
       committerDate: 2,
-      body: '  eingerückt\na\x1fb',
+      body: '  indented\na\x1fb',
     });
     expect(parseCommitDetails(details('') + '\0').body).toBe('');
   });
 
-  it('wirft bei leerer oder fehlerhafter Ausgabe', () => {
-    expect(() => parseCommitDetails('')).toThrow('Commit-Details: leere Ausgabe');
-    expect(() => parseCommitDetails('\0')).toThrow('leere Ausgabe');
+  it('throws on empty or malformed output', () => {
+    expect(() => parseCommitDetails('')).toThrow('Commit details: empty output');
+    expect(() => parseCommitDetails('\0')).toThrow('empty output');
     expect(() => parseCommitDetails(details('a') + '\0' + details('b') + '\0')).toThrow(
-      'genau ein Datensatz',
+      'exactly one record',
     );
-    expect(() => parseCommitDetails([A, '', 'X'].join('\n'))).toThrow(
-      '9 Felder erwartet, aber 3 gefunden',
-    );
+    expect(() => parseCommitDetails([A, '', 'X'].join('\n'))).toThrow('9 fields, but found 3');
     expect(() =>
-      parseCommitDetails([A, '', 'X', 'x@y', '1', 'C', 'c@y', 'gestern', 'b'].join('\n')),
-    ).toThrow('ungültiger Zeitstempel');
+      parseCommitDetails([A, '', 'X', 'x@y', '1', 'C', 'c@y', 'yesterday', 'b'].join('\n')),
+    ).toThrow('invalid timestamp');
   });
 });

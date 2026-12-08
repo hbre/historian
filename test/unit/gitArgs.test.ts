@@ -35,13 +35,13 @@ const P = [
   'core.fsmonitor=false',
 ];
 
-/** Alle Argumente nach dem Präfix, die mit `-` beginnen, müssen bekannte Optionen sein. */
+/** All arguments after the prefix that start with `-` must be known options. */
 function argsAfterPrefix(args: string[]): string[] {
   expect(args.slice(0, P.length)).toEqual(P);
   return args.slice(P.length);
 }
 
-/** Argumente nach `--` (Pfade). */
+/** Arguments after `--` (paths). */
 function pathsOf(args: string[]): string[] {
   const i = args.indexOf('--');
   expect(i).toBeGreaterThan(-1);
@@ -50,8 +50,8 @@ function pathsOf(args: string[]): string[] {
 
 const BAD_REVS = ['', '-', '--output=/tmp/x', '-p', 'a\0b', WORKTREE];
 
-describe('Konstanten', () => {
-  it('EMPTY_TREE, WORKTREE und Präfix', () => {
+describe('constants', () => {
+  it('EMPTY_TREE, WORKTREE and prefix', () => {
     expect(EMPTY_TREE).toBe('4b825dc642cb6eb9a060e54bf8d69288fbee4904');
     expect(WORKTREE).toBe('WORKTREE');
     expect(GLOBAL_PREFIX).toEqual(P);
@@ -62,29 +62,29 @@ describe('Konstanten', () => {
 });
 
 describe('parentOf', () => {
-  it('liefert den ersten Parent für Merge und Nicht-Merge', () => {
+  it('returns the first parent for merge and non-merge', () => {
     expect(parentOf(SHA, false)).toBe(`${SHA}^1`);
     expect(parentOf(SHA, true)).toBe(`${SHA}^1`);
   });
-  it('liefert EMPTY_TREE für Root-Commits', () => {
+  it('returns EMPTY_TREE for root commits', () => {
     expect(parentOf(SHA, false, false)).toBe(EMPTY_TREE);
   });
-  it('lehnt Merge ohne Parent ab', () => {
+  it('rejects a merge without parent', () => {
     expect(() => parentOf(SHA, true, false)).toThrow();
   });
-  it.each(BAD_REVS)('wirft bei ungültigem Hash %j', (rev) => {
+  it.each(BAD_REVS)('throws on invalid hash %j', (rev) => {
     expect(() => parentOf(rev, false)).toThrow();
   });
 });
 
 describe('revParseToplevel', () => {
-  it('baut rev-parse --show-toplevel', () => {
+  it('builds rev-parse --show-toplevel', () => {
     expect(revParseToplevel()).toEqual([...P, 'rev-parse', '--show-toplevel']);
   });
 });
 
 describe('logBlock', () => {
-  it('HEAD mit Standardwerten', () => {
+  it('HEAD with default values', () => {
     expect(logBlock({ allBranches: false })).toEqual([
       ...P,
       'log',
@@ -100,7 +100,7 @@ describe('logBlock', () => {
       '--',
     ]);
   });
-  it('--all mit skip, maxCount und Pfad nach --', () => {
+  it('--all with skip, maxCount and path after --', () => {
     const args = logBlock({ allBranches: true, skip: 1000, maxCount: 250, path: '-weird dir/x' });
     expect(args).toEqual([
       ...P,
@@ -121,7 +121,7 @@ describe('logBlock', () => {
     ]);
     expect(pathsOf(args)).toEqual(['-weird dir/x']);
   });
-  it('Suche als ein Argument, fester Text, Groß/Klein egal', () => {
+  it('search as one argument, fixed text, case-insensitive', () => {
     const args = logBlock({ allBranches: false, grep: '--all' });
     expect(args.slice(-4)).toEqual([
       '--regexp-ignore-case',
@@ -131,7 +131,7 @@ describe('logBlock', () => {
     ]);
     expect(args).not.toContain('--all');
   });
-  it('Autorsuche mit --fixed-strings', () => {
+  it('author search with --fixed-strings', () => {
     const a = logBlock({ allBranches: false, author: '-x Ada' });
     expect(a.slice(-4)).toEqual([
       '--regexp-ignore-case',
@@ -141,16 +141,16 @@ describe('logBlock', () => {
     ]);
     expect(a.some((x) => x.startsWith('--grep'))).toBe(false);
   });
-  it('grep und author zusammen sind ein Fehler (Git verknüpft mit UND)', () => {
-    expect(() => logBlock({ allBranches: false, grep: 'fix', author: 'Ada' })).toThrow(/UND/);
+  it('grep and author together are an error (Git combines them with AND)', () => {
+    expect(() => logBlock({ allBranches: false, grep: 'fix', author: 'Ada' })).toThrow(/AND/);
   });
-  it('leere Suchbegriffe werden ignoriert', () => {
+  it('empty search terms are ignored', () => {
     const args = logBlock({ allBranches: false, grep: '', author: '' });
     expect(args).not.toContain('--regexp-ignore-case');
     expect(args).not.toContain('--fixed-strings');
     expect(logBlock({ allBranches: false, grep: '', author: 'Ada' })).toContain('--author=Ada');
   });
-  it('setzt immer --parents und --no-show-signature, --exclude nur vor --all', () => {
+  it('always sets --parents and --no-show-signature, --exclude only before --all', () => {
     for (const allBranches of [false, true]) {
       const args = logBlock({ allBranches, path: 'a.txt', grep: 'x' });
       expect(args).toContain('--parents');
@@ -169,13 +169,13 @@ describe('logBlock', () => {
     { maxCount: Number.NaN },
     { path: '' },
     { path: 'a\0b' },
-  ])('wirft bei ungültigen Optionen %j', (opts) => {
+  ])('throws on invalid options %j', (opts) => {
     expect(() => logBlock({ allBranches: false, ...opts })).toThrow();
   });
 });
 
 describe('filesOfCommit', () => {
-  it('Nicht-Merge: nur der Commit', () => {
+  it('non-merge: only the commit', () => {
     expect(filesOfCommit(SHA, false)).toEqual([
       ...P,
       'diff-tree',
@@ -189,18 +189,18 @@ describe('filesOfCommit', () => {
       '--',
     ]);
   });
-  it('Merge: erster Parent gegen den Commit', () => {
+  it('merge: first parent against the commit', () => {
     const args = filesOfCommit(SHA, true);
     expect(args.slice(-3)).toEqual([`${SHA}^1`, SHA, '--']);
   });
-  it.each(BAD_REVS)('wirft bei %j', (rev) => {
+  it.each(BAD_REVS)('throws on %j', (rev) => {
     expect(() => filesOfCommit(rev, false)).toThrow();
     expect(() => filesOfCommit(rev, true)).toThrow();
   });
 });
 
 describe('filesBetween / filesVsWorktree', () => {
-  it('zwei Revisionen', () => {
+  it('two revisions', () => {
     expect(filesBetween(SHA, EMPTY_TREE)).toEqual([
       ...P,
       'diff',
@@ -212,10 +212,10 @@ describe('filesBetween / filesVsWorktree', () => {
       '--',
     ]);
   });
-  it('Revision gegen Arbeitsverzeichnis', () => {
+  it('revision against working tree', () => {
     expect(filesVsWorktree(SHA)).toEqual([...P, 'diff', '-z', '--name-status', '-M', SHA, '--']);
   });
-  it.each(BAD_REVS)('wirft bei %j', (rev) => {
+  it.each(BAD_REVS)('throws on %j', (rev) => {
     expect(() => filesBetween(rev, SHA)).toThrow();
     expect(() => filesBetween(SHA, rev)).toThrow();
     expect(() => filesVsWorktree(rev)).toThrow();
@@ -235,7 +235,7 @@ describe('commitDetails / showFile / configuredDiffTool', () => {
       '--',
     ]);
   });
-  it('showFile mit <rev>:<path>', () => {
+  it('showFile with <rev>:<path>', () => {
     expect(showFile(`${SHA}^1`, 'dir/Grüße mit\tTab.txt')).toEqual([
       ...P,
       'show',
@@ -243,11 +243,11 @@ describe('commitDetails / showFile / configuredDiffTool', () => {
       '--',
     ]);
   });
-  it.each(BAD_REVS)('showFile/commitDetails werfen bei %j', (rev) => {
+  it.each(BAD_REVS)('showFile/commitDetails throw on %j', (rev) => {
     expect(() => showFile(rev, 'a.txt')).toThrow();
     expect(() => commitDetails(rev)).toThrow();
   });
-  it('showFile wirft bei leerem Pfad', () => {
+  it('showFile throws on empty path', () => {
     expect(() => showFile(SHA, '')).toThrow();
   });
   it('configuredDiffTool', () => {
@@ -256,7 +256,7 @@ describe('commitDetails / showFile / configuredDiffTool', () => {
 });
 
 describe('difftool', () => {
-  it('Datei-Diff zwischen zwei Revisionen ohne Tool', () => {
+  it('file diff between two revisions without tool', () => {
     expect(difftoolFile(`${SHA}^1`, SHA, 'a b.txt')).toEqual([
       ...P,
       'difftool',
@@ -267,7 +267,7 @@ describe('difftool', () => {
       'a b.txt',
     ]);
   });
-  it('Datei-Diff mit Tool und gegen WORKTREE', () => {
+  it('file diff with tool and against WORKTREE', () => {
     expect(difftoolFile(SHA, WORKTREE, '-x.txt', { tool: 'bc' })).toEqual([
       ...P,
       'difftool',
@@ -278,10 +278,10 @@ describe('difftool', () => {
       '-x.txt',
     ]);
   });
-  it('leeres Tool bedeutet Git-Konfiguration', () => {
+  it('empty tool means Git configuration', () => {
     expect(difftoolFile(SHA, SHA2, 'a', { tool: '' })).not.toContain('--tool=');
   });
-  it('Umbenennung: -M und alter + neuer Pfad nach --', () => {
+  it('rename: -M and old + new path after --', () => {
     expect(difftoolFile(`${SHA}^1`, SHA, 'neu.txt', { tool: 'bc', oldPath: '-alt.txt' })).toEqual([
       ...P,
       'difftool',
@@ -305,7 +305,7 @@ describe('difftool', () => {
       'neu.txt',
     ]);
   });
-  it('oldPath gleich path ist keine Umbenennung', () => {
+  it('oldPath equal to path is not a rename', () => {
     expect(difftoolFile(SHA, SHA2, 'a', { oldPath: 'a' })).toEqual([
       ...P,
       'difftool',
@@ -316,7 +316,7 @@ describe('difftool', () => {
       'a',
     ]);
   });
-  it('Verzeichnis-Diff', () => {
+  it('directory diff', () => {
     expect(difftoolDir(EMPTY_TREE, SHA, 'meld')).toEqual([
       ...P,
       'difftool',
@@ -336,16 +336,16 @@ describe('difftool', () => {
       '--',
     ]);
   });
-  it.each(BAD_REVS)('wirft bei %j', (rev) => {
+  it.each(BAD_REVS)('throws on %j', (rev) => {
     expect(() => difftoolFile(rev, SHA, 'a')).toThrow();
     expect(() => difftoolFile(SHA, rev === WORKTREE ? '-x' : rev, 'a')).toThrow();
     expect(() => difftoolDir(rev, SHA)).toThrow();
     expect(() => difftoolDir(SHA, rev === WORKTREE ? '-x' : rev)).toThrow();
   });
-  it('WORKTREE links ist ungültig', () => {
+  it('WORKTREE on the left is invalid', () => {
     expect(() => difftoolFile(WORKTREE, SHA, 'a')).toThrow();
   });
-  it('wirft bei leerem Pfad und NUL im Tool', () => {
+  it('throws on empty path and NUL in tool', () => {
     expect(() => difftoolFile(SHA, SHA2, '')).toThrow();
     expect(() => difftoolFile(SHA, SHA2, 'a', { oldPath: '' })).toThrow();
     expect(() => difftoolFile(SHA, SHA2, 'a', { tool: 'a\0b' })).toThrow();
@@ -353,8 +353,8 @@ describe('difftool', () => {
   });
 });
 
-describe('Option-Injection', () => {
-  it('vor -- beginnen nur bekannte Optionen mit -', () => {
+describe('option injection', () => {
+  it('before --, only known options start with -', () => {
     const all = [
       revParseToplevel(),
       logBlock({ allBranches: true, grep: '-x', path: '-p' }),
@@ -375,15 +375,15 @@ describe('Option-Injection', () => {
       const options = (end === -1 ? rest : rest.slice(0, end)).filter((a) => a.startsWith('-'));
       for (const opt of options) {
         expect(opt).toMatch(known);
-        // Werte in `--x=<v>` sind Teil eines Arguments; es gibt keine freistehenden Werte mit `-`.
+        // Values in `--x=<v>` are part of one argument; there are no standalone values starting with `-`.
       }
-      // Revisionen und Unterbefehl beginnen nie mit `-`.
+      // Revisions and the subcommand never start with `-`.
       expect(rest[0]?.startsWith('-')).toBe(false);
     }
   });
 });
 
-// Integration gegen echtes Git: Fixture-Repo ist deterministisch, Argumente sind ausführbar.
+// Integration against real Git: the fixture repo is deterministic, the arguments are executable.
 const hasGit = (() => {
   try {
     execFileSync('git', ['--version'], { stdio: 'ignore' });
@@ -405,7 +405,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
       env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
     });
 
-  it('erzeugt identische Hashes und ausführbare Argumente', { timeout: 30_000 }, () => {
+  it('creates identical hashes and executable arguments', { timeout: 30_000 }, () => {
     const r1 = join(base, 'r1');
     const r2 = join(base, 'r2');
     execFileSync(script, [r1]);
@@ -430,13 +430,13 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
     expect(run(r1, filesOfCommit(roots[0]![0]!, false)).length).toBeGreaterThan(0);
     expect(run(r1, filesBetween(EMPTY_TREE, head))).toContain('Grüße.txt');
     expect(run(r1, filesVsWorktree(head))).toBe('');
-    expect(run(r1, commitDetails(head))).toContain('Ümläute');
-    expect(run(r1, showFile(parentOf(head, false), 'tab\tname.txt'))).toBe('Tabulator\n');
+    expect(run(r1, commitDetails(head))).toContain('Umlauts');
+    expect(run(r1, showFile(parentOf(head, false), 'tab\tname.txt'))).toBe('tab\n');
     expect(run(r1, logBlock({ allBranches: false, author: 'GRACE' })).split('\0')).toHaveLength(3);
     expect(run(r1, ['diff-tree', '-M', '--name-status', '-r', 'HEAD~4'])).toMatch(/^R100/m);
   });
 
-  /** Hashes und Parents aller Datensätze einer Log-Ausgabe. */
+  /** Hashes and parents of all records of a log output. */
   const parseHashes = (log: string): { hash: string; parents: string[] }[] =>
     log
       .split('\0')
@@ -463,7 +463,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
     });
   };
 
-  it('Pfadfilter: %P verweist nur auf Commits derselben Ausgabe', { timeout: 30_000 }, () => {
+  it('path filter: %P refers only to commits of the same output', { timeout: 30_000 }, () => {
     const r = join(base, 'parents');
     execFileSync(script, [r]);
     for (const [allBranches, path] of [
@@ -482,34 +482,34 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
     }
   });
 
-  it('Pfade sind wörtlich: [ab].txt trifft nicht a.txt', { timeout: 30_000 }, () => {
+  it('paths are literal: [ab].txt does not match a.txt', { timeout: 30_000 }, () => {
     const r = join(base, 'literal');
     execFileSync(script, [r]);
     writeFileSync(join(r, 'a.txt'), 'a\n');
-    commitAll(r, 'nur a.txt');
+    commitAll(r, 'only a.txt');
     writeFileSync(join(r, '[ab].txt'), 'ab\n');
-    commitAll(r, 'nur [ab].txt');
+    commitAll(r, 'only [ab].txt');
     const subjects = (path: string): string[] =>
       run(r, logBlock({ allBranches: false, path }))
         .split('\0')
         .filter((x) => x.length > 0)
         .map((x) => x.split('\n')[6] ?? '');
-    expect(subjects('[ab].txt')).toEqual(['nur [ab].txt']);
-    expect(subjects('a.txt')).toEqual(['nur a.txt']);
+    expect(subjects('[ab].txt')).toEqual(['only [ab].txt']);
+    expect(subjects('a.txt')).toEqual(['only a.txt']);
     expect(subjects('*.txt')).toEqual([]);
   });
 
-  it('--all nimmt keine Notes-Commits mit', { timeout: 30_000 }, () => {
+  it('--all does not include notes commits', { timeout: 30_000 }, () => {
     const r = join(base, 'notes');
     execFileSync(script, [r]);
-    execFileSync('git', ['notes', 'add', '-m', 'Notiz', 'HEAD'], { cwd: r, env: commitEnv });
+    execFileSync('git', ['notes', 'add', '-m', 'note', 'HEAD'], { cwd: r, env: commitEnv });
     const notesCommit = run(r, ['rev-parse', 'refs/notes/commits']).trim();
     const commits = parseHashes(run(r, logBlock({ allBranches: true })));
     expect(commits).toHaveLength(16);
     expect(commits.some((c) => c.hash === notesCommit)).toBe(false);
   });
 
-  it('--all nimmt keine Prefetch-Refs von git maintenance mit', { timeout: 30_000 }, () => {
+  it('--all does not include prefetch refs from git maintenance', { timeout: 30_000 }, () => {
     const r = join(base, 'prefetch');
     execFileSync(script, [r]);
     const tree = run(r, ['rev-parse', 'HEAD^{tree}']).trim();
@@ -524,10 +524,10 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
     expect(commits.some((c) => c.hash === prefetched)).toBe(false);
   });
 
-  it('Suche mit festen Zeichenketten', { timeout: 30_000 }, () => {
+  it('search with fixed strings', { timeout: 30_000 }, () => {
     const r = join(base, 'search');
     execFileSync(script, [r]);
-    // `[x]` wäre als Regex eine Zeichenklasse und träfe jedes „x“.
+    // `[x]` would be a character class as a regex and would match every "x".
     const hits = parseHashes(run(r, logBlock({ allBranches: true, grep: '[X]' })));
     expect(hits).toHaveLength(1);
     expect(parseHashes(run(r, logBlock({ allBranches: true, author: 'grace' }))).length).toBe(
@@ -535,7 +535,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
     );
   });
 
-  it('difftool bei Umbenennung zeigt alten und neuen Inhalt', { timeout: 30_000 }, () => {
+  it('difftool on rename shows old and new content', { timeout: 30_000 }, () => {
     const r = join(base, 'difftool');
     execFileSync(script, [r]);
     const rename = run(r, ['rev-parse', 'main~4']).trim();
