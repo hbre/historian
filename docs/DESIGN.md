@@ -1,6 +1,6 @@
 # DESIGN: Historian (MVP)
 
-Reference: [SPEC.md](SPEC.md). This document defines architecture, modules, interfaces and data formats. Deviations during implementation are recorded here.
+Reference: [SPEC.md](SPEC.md). This document defines architecture, modules, interfaces and data formats. Deviations during implementation are noted here.
 
 ## Technology
 
@@ -23,8 +23,8 @@ Reference: [SPEC.md](SPEC.md). This document defines architecture, modules, inte
  ────────                ──────────────────────                       ───────────────
  bin/tgit ──open URI──▶  UriHandler ─┐
                          Commands ───┼─▶ LaunchService ─▶ PanelManager ─▶ LogPanel ◀──postMessage──▶ main.ts
-                         Activation ─┘   (globalState                │               │                         ├─ CommitList (virtualized)
-                                          requests)                  │               │                         ├─ GraphRenderer
+                         Activation ─┘   (globalState             │               │                         ├─ CommitList (virtualized)
+                                          requests)                 │               │                         ├─ GraphRenderer
                                                              │               ▼                         ├─ DetailView / FileList
                                                              │          GitService ──execFile──▶ git    └─ ContextMenus
                                                              │               │
@@ -36,7 +36,7 @@ Reference: [SPEC.md](SPEC.md). This document defines architecture, modules, inte
 Principles:
 
 - **Pure logic without `vscode` import** (`src/core/`): parsers, graph layout, URI parsing, request logic, command-line construction. These parts are fully testable with Vitest.
-- **VS Code adapter** (`src/vscode/`): thin layers that connect `core` with the VS Code API.
+- **VS Code adapter** (`src/vscode/`): thin layers that connect `core` to the VS Code API.
 - **Webview** (`src/webview/`): its own bundle, knows only the message protocol (`src/shared/protocol.ts`).
 
 ## Directory structure
@@ -54,7 +54,7 @@ src/
     diffTreeParser.ts        parser for --name-status -z output
     refParser.ts             parser for %D / for-each-ref
     graphLayout.ts           lane assignment (incremental)
-    launchRequest.ts         URI parsing, request, expiry, workspace matching
+    launchRequest.ts         URI parsing, pending request, expiry, workspace matching
     exec.ts                  Runner interface + error classes (without Node-specifics)
   vscode/
     gitService.ts            Runner implementation (execFile), repo detection
@@ -75,7 +75,7 @@ src/
     styles.css
 test/
   unit/                      Vitest, *.test.ts
-  fixtures/                  recorded git outputs + script to create test repos
+  fixtures/                  recorded git output + script to create test repos
   integration/               @vscode/test-electron
 docs/
 ```
@@ -127,22 +127,45 @@ export interface CommitDetails {
 
 ## Git calls (`src/core/gitArgs.ts`)
 
-All calls run without a shell, with `-c core.quotepath=off -c color.ui=never` and the equivalent of `--no-pager` (`execFile` provides no TTY anyway).
+All calls run without a shell, with the global prefix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false` before the subcommand, and the equivalent of `--no-pager` (`execFile` provides no TTY anyway).
 
-| Purpose                 | Arguments                                                                                                                                   |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Repo root               | `rev-parse --show-toplevel`                                                                                                                 |
-| Log block               | `log --all\|<HEAD> --topo-order --date-order? -z --format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s --skip=<n> --max-count=500 [-- <path>]` |
-| Files of a commit       | `diff-tree -r -z --name-status -M --root --no-commit-id <sha>` (merge: `<sha>^1 <sha>`)                                                     |
-| Two commits             | `diff -z --name-status -M <a> <b>`                                                                                                          |
-| Commit ↔ working tree   | `diff -z --name-status -M <sha>` (plus untracked files, not in the MVP)                                                                     |
-| Commit details          | `show -s -z --format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B <sha>`                                                        |
-| File content            | `show <sha>:<path>`                                                                                                                         |
-| Determine diff tool     | `config --get diff.tool`                                                                                                                    |
-| External file diff      | `difftool --no-prompt [--tool=<t>] <a> <b> -- <path>`                                                                                       |
-| External directory diff | `difftool --dir-diff --no-prompt [--tool=<t>] <a> <b>`                                                                                      |
+| Purpose                 | Arguments                                                                                                                                                                                                                                                                                                      |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Repo root               | `rev-parse --show-toplevel`                                                                                                                                                                                                                                                                                    |
+| Log block               | `log --exclude=refs/notes/* --exclude=refs/prefetch/* --all\|HEAD --topo-order --parents --no-show-signature --decorate=full -z --format=%H%n%P%n%an%n%ae%n%at%n%D%n%s --skip=<n> --max-count=500 [--regexp-ignore-case --fixed-strings --grep=<q>\|--author=<q>] -- [<path>]` (`--exclude` only with `--all`) |
+| Files of a commit       | `diff-tree -r -z --name-status -M --root --no-commit-id <sha> --` (merge: `<sha>^1 <sha>`)                                                                                                                                                                                                                     |
+| Two commits             | `diff -z --name-status -M <a> <b> --`                                                                                                                                                                                                                                                                          |
+| Commit ↔ working tree   | `diff -z --name-status -M <sha> --` (plus untracked files, not in the MVP)                                                                                                                                                                                                                                     |
+| Commit details          | `show -s --no-show-signature -z --format=%H%n%P%n%an%n%ae%n%at%n%cn%n%ce%n%ct%n%B <sha> --`                                                                                                                                                                                                                    |
+| File content            | `show <sha>:<path> --`                                                                                                                                                                                                                                                                                         |
+| Determine diff tool     | `config --get diff.tool`                                                                                                                                                                                                                                                                                       |
+| External file diff      | `difftool --no-prompt [-M] [--tool=<t>] <a> [<b>] -- [<alt>] <path>` (`-M` and `<alt>` only on rename)                                                                                                                                                                                                         |
+| External directory diff | `difftool --dir-diff --no-prompt [--tool=<t>] <a> [<b>] --`                                                                                                                                                                                                                                                    |
 
-Field separator `%x1f` (unit separator), record separator `\0` via `-z`. `--skip` is slow for very large repos; alternative (later): stream with `git log` without `--max-count`, read output line by line and pause as needed. For the MVP, `--skip` with blocks of 500 is sufficient, measured in T13.
+Implementation (T02):
+
+- Every function returns the complete argument list including `GLOBAL_PREFIX` (`--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false`). `--literal-pathspecs` makes paths literal (`[ab].txt` does not match `a.txt`, no `:(magic)` prefixes) and, via the environment, also applies to subprocesses of `difftool`; `core.fsmonitor=false` prevents a fsmonitor hook configured in the repo from starting.
+- `log` always sets `--parents`: with a path filter, `%P` would otherwise show the real instead of the rewritten parents, and the file log would create a new graph lane per commit. With `--parents`, `%P` refers only to commits in the same output (or is empty).
+- `--no-show-signature` for `log` and `show -s`, so that `log.showSignature` from the configuration does not disturb the format.
+- `--exclude=refs/notes/* --exclude=refs/prefetch/*` directly before `--all`, otherwise notes commits and the not yet fetched remote commits created by `git maintenance` (prefetch) appear as branch heads without a badge in the history.
+- After the revisions, `--` always follows, even without a path, so that Git never reads a revision as a file of the same name. Revisions that are empty, start with `-`, contain NUL, or equal `WORKTREE` are rejected with an error.
+- `--date-order` is dropped: it excludes `--topo-order`, and the topology is mandatory for the graph.
+- Search (`--grep`, `--author`) as a single argument with `=`, always with `--regexp-ignore-case --fixed-strings` (applies to both). Git combines `--grep` and `--author` with AND; `logBlock` therefore accepts at most one of the two (both set → error).
+- Search semantics for the host (implemented in T06/T09): input `author:<q>` → `--author=<q>`, otherwise `--grep=<q>`. A hash prefix (4–40 hex characters) is additionally searched as a revision.
+- `difftoolFile(a, b, path, { tool?, oldPath? })`: on rename (`oldPath` set and different), `-M` and `-- <alt> <new>` are in the list; only then does the tool show the old content on the left and the new content on the right.
+- `WORKTREE` as the right side omits the right revision for `difftool` (file and directory).
+- `parentOf(sha, isMerge, hasParent = true)` returns `<sha>^1`; for root commits (`hasParent = false`) it returns `EMPTY_TREE`.
+- `test/fixtures/make-repo.sh <target>` creates the deterministic test repo (isolated Git configuration, fixed timestamps).
+
+Parser (T03):
+
+- `parseLog(output, remotes = ['origin'])`, `parseCommitDetails(output)`, `parseRefs(decoration, remotes)`, `parseNameStatus(output)`.
+- `log` sets `--decorate=full`, so that `%D` yields full ref names (`refs/heads/…`, `refs/remotes/…`, `tag: refs/tags/…`). This way local branches with `/` can be told apart from remote branches without `git remote`. Short names are only resolved as a fallback via `remotes`. Short names are always what is returned.
+- HEAD: `HEAD -> main` yields only the branch `main` with `isCurrent: true`; a ref of `kind: 'head'` arises only with a detached HEAD. Each ref is exactly one badge.
+- Deviating records (field count, hash, timestamp, unknown status) throw an `Error` instead of silently delivering an incomplete history. Unknown decorations (`grafted`, `refs/notes/…`) are skipped.
+- `test/fixtures/record.sh` records the real outputs to `test/fixtures/git/*.txt` (byte-exact, excluded in `.gitattributes` and pre-commit). If the arguments in `gitArgs.ts` change, adapt the script and run it again.
+
+Field separator `%n` (line break), record separator `\0` via `-z`. No field before the last one can contain `\n` (ident fields come from header lines of the commit object; `%s` joins subject lines with spaces). `%x1f` was unsuitable because author names and emails may contain control characters such as `\x1f`, and a single such commit made the whole log unreadable (review R1). `--skip` is slow for very large repos; alternative (later): stream with `git log` without `--max-count`, read output line by line and pause as needed. For the MVP, `--skip` with blocks of 500 is sufficient, measured in T13.
 
 Empty tree for the root commit: `4b825dc642cb6eb9a060e54bf8d69288fbee4904`, or `git hash-object -t tree /dev/null`; `diff-tree --root` covers the file list, and for the diff content the left side is delivered empty.
 
@@ -155,12 +178,21 @@ Incremental algorithm, so that reloaded blocks continue the state:
   1. Lane = first lane that expects this hash; otherwise the first free lane (new branch head).
   2. All further lanes that expect the same hash converge into this lane (merge lines upward) and become free.
   3. The first parent takes over the lane of the commit; further parents get an existing lane that already expects this parent, otherwise a free lane (branch-off lines downward).
-  4. Root commit: the lane becomes free.
-- Colors: one new color index per lane occupancy (rotating, 8 to 12 colors from the theme).
-- Output per commit: one `GraphRow` with all line segments that pass through the row.
-- API: `createLayout(): LayoutState`, `layoutBlock(state, commits): GraphRow[]` (pure functions; state is returned or copied).
+  4. Root commit: lane becomes free.
+- Colors: one new color index per lane assignment (rotating, 8 to 12 colors from the theme).
+- Output per commit: one `GraphRow` with all line segments that run through the row.
+- API: `createLayout(): LayoutState`, `layoutBlock(state, commits): { state, rows }` (pure function; the input state is not modified, the new state continues the next block), `laneCount(rows)` for the SVG width.
 
-Rendering in the webview: one small inline SVG per visible row (width = `maxLane * 14px`). With a virtualized list, only about 50 rows are in the DOM at a time, which is fast enough. Canvas only if T13 shows problems.
+Implementation (T04):
+
+- `COLOR_COUNT = 10`.
+- The benchmark (100,000 commits < 500 ms) checks the time limit only locally; in CI (`CI` set, with coverage) only the time is printed, so that shared runners do not randomly turn the run red.
+- Line semantics: `top` = segment from the top edge (x = `fromLane`) to the middle of the row (x = `toLane`), `bottom` = from the middle (x = `fromLane`) to the bottom edge (x = `toLane`). A lane that passes through produces `top i→i` and `bottom i→i`. This way each row can be drawn in isolation.
+- Colors: `top` has the color of its `fromLane` (occupancy above), `bottom` the color of its `toLane` (occupancy below), `GraphRow.color` that of the commit lane.
+- The first parent takes over the commit lane even if another lane already expects it; both lanes only meet at the parent.
+- No compaction: new occupancies take the smallest free lane; free lanes at the right edge are cut off. Parents that never appear (`--max-count`, path filter) keep their lane as long as the state is continued.
+
+Rendering in the webview: one small inline SVG per visible row (width = `laneCount(rows) * 14px`). With a virtualized list, only about 50 rows are in the DOM at a time, which is fast enough. Canvas only if T13 shows problems.
 
 ## Message protocol (`src/shared/protocol.ts`)
 
@@ -191,7 +223,7 @@ type ToWebview =
   | { type: 'error'; message: string };
 ```
 
-`left`/`right` are revisions (`<sha>`, `<sha>^1`, `EMPTY_TREE` or `WORKTREE`). In the MVP, search runs on the host via `git log --grep/--author` or a hash prefix and replaces the list (new layout).
+`left`/`right` are revisions (`<sha>`, `<sha>^1`, `EMPTY_TREE` or `WORKTREE`). In the MVP, search runs on the host and replaces the list: input `author:<q>` → `git log --author=<q>`, otherwise `--grep=<q>` (never both, Git combines them with AND; fixed text, case-insensitive); a hash prefix (4–40 hex characters) is additionally searched as a revision. In search mode the graph is hidden (`rows` empty, no lanes), because `--grep`/`--author` do not rewrite the parents, and the lines would otherwise lead nowhere.
 
 ## Diffs
 
@@ -203,18 +235,28 @@ type ToWebview =
 ```
 tgit log [path]
   └─ root = git rev-parse --show-toplevel; rel = path relative to root
-  └─ open "vscode://<publisher>.historian/log?repo=<root>&path=<rel>"
+  └─ open "vscode://<publisher>.historian/log?repo=<root>&path=<rel>"   (values encoded twice)
 
 UriHandler.handleUri(uri)
-  └─ req = parseLaunchUri(uri)                       (core/launchRequest.ts, validated)
-  └─ if workspaceContains(req.repo) → PanelManager.show(req)
+  └─ req = parseLaunchUri(uri.query)                 (core/launchRequest.ts, validated)
+  └─ if workspaceContains(realpath(folders), realpath(req.repo)) → PanelManager.show(req)
      else → globalState.update('historian.pending', {...req, createdAt})
             → vscode.openFolder(repo, { forceNewWindow: true })
 
 activate() (onStartupFinished and onUri)
-  └─ pending = takePending(globalState, now, workspaceFolders)   (core, max. 60 s old, must match the workspace)
-  └─ if pending → PanelManager.show(pending)
+  └─ { request, discard } = takePending(globalState.get(...), now, workspaceFolders)
+         (core, max. 60 s old, max. 5 s in the future, workspace folder = repo or inside the repo)
+  └─ if discard → delete globalState entry (before executing)
+  └─ if request → PanelManager.show(request)
 ```
+
+Implementation (T05):
+
+- VS Code decodes the query of an incoming URI completely (`vscode.Uri.query` is decoded; `uri.toString()` encodes differently when re-encoding). Contract: the UriHandler calls `parseLaunchUri(uri.query)`. So that an `&` or `=` in the path remains unambiguous, `buildLaunchUri` and `tgit` (T07) encode each value **twice** (`encodeURIComponent(encodeURIComponent(v))`, space → `%2520`). `parseLaunchUri` splits at `&` and at the first `=`, then decodes once with `decodeURIComponent`; `+` stays a plus.
+- `repo` must be absolute (`/…`, `C:\…`, `C:/…`, UNC `\\server\share`); `path` is normalized (`..` resolved, empty or `.` → whole repo) and must not be absolute or lead outside the repo. Backslash and drive prefix (`C:`) count as separators or absolute only for a Windows repo (drive or UNC); on POSIX, `\` and `x:` are legal characters in file names (`a\b.txt` and `a:b.txt` are kept). Only a path starting with `\\` counts as UNC; `//host/dir` is a POSIX path.
+- `workspaceContains(folders, repo)` (direct path in the UriHandler): true if a workspace folder equals the repo, lies inside it, or contains it; comparison by whole path segments, Windows paths case-insensitive.
+- `takePending` returns `{ request?, discard }`: expired or invalid entries are discarded; valid ones for another window remain until they expire. A request only matches if a workspace folder equals the repo or lies inside it, not if it merely contains the repo (otherwise a window with a parent folder such as `~` would pick up the request meant for the new window).
+- Symlinks are not resolved in `core`. The caller passes real paths (`fs.realpathSync.native`) for the repo and the workspace folders, both for `workspaceContains` in the UriHandler and when storing and in `takePending`, because `tgit` supplies the real path; otherwise a repo opened via a symlink would open a second window.
 
 Known risk: a URI call goes to the most recently focused window. If the repo is not open there, a new window is created; if the folder is already open in *another* window, VS Code focuses that window (openFolder with an existing window). The request is then not picked up automatically there, because the extension is already active. Solution: additionally check `takePending` on `vscode.window.onDidChangeWindowState` (focused). Implemented in T08 and tested manually in T14.
 
@@ -234,6 +276,12 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 - `execFile`/`spawn` with argument arrays, never a shell. Refs and paths from the webview are validated against known hashes or the most recently delivered file list before they go to Git. Paths are passed after `--`.
 - Webview: CSP `default-src 'none'; script-src 'nonce-…'; style-src ${webview.cspSource} 'unsafe-inline'`, `localResourceRoots` only `dist/webview`.
 - URI handler: `repo` must be an absolute path that exists and is a Git repo; `path` must not lead outside the repo.
+
+## Notes for wave 2
+
+- `EMPTY_TREE` is the SHA-1 value. For SHA-256 repos, the GitService determines the empty tree via `git hash-object -t tree /dev/null` (once per repo) and uses that instead of the constant.
+- Repo configuration can execute code: `difftool.<tool>.cmd`, clean/smudge filters (e.g. for `filesVsWorktree`, which reads the working tree), among others. Therefore respect Workspace Trust (`capabilities.untrustedWorkspaces` in the manifest; in untrusted workspaces, at least block the external diff and the comparison with the working tree).
+- `show <rev>:<path>` returns the raw blob without `core.autocrlf` and without filters. On Windows, the internal diff against the working tree can therefore show every line as changed (CRLF vs. LF). Accepted for the MVP.
 
 ## Test strategy
 

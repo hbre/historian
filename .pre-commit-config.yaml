@@ -1,5 +1,5 @@
 # Verify snapshots (*.verified.*, *.received.*) must stay byte-exact
-exclude: ^\.claude/|^(node_modules|out|dist|\.vscode-test)/|\.(verified|received)\.|package-lock\.json$
+exclude: ^\.claude/|^test/fixtures/git/|^(node_modules|out|dist|\.vscode-test)/|\.(verified|received)\.|package-lock\.json$
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks

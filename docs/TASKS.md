@@ -46,26 +46,26 @@ ______________________________________________________________________
 
 ## Wave 1: Core logic (`src/core/`, no VS Code dependency, parallel)
 
-### [ ] T02 `gitArgs.ts` + fixture repo script
+### [x] T02 `gitArgs.ts` + fixture repo script
 
 - Functions for all rows of the table "Git calls" in DESIGN, returning `string[]`.
 - Constant `EMPTY_TREE`, pseudo-revision `WORKTREE`, function `parentOf(sha, isMerge)`.
 - `test/fixtures/make-repo.sh <target>`: deterministically creates a repo with linear history, feature branch + merge, tag, rename, deletion, binary file, a second root (orphan) and a remote ref (via `update-ref refs/remotes/origin/main`).
 - Tests: every argument list, paths after `--`, no argument unintentionally starts with `-`.
 
-### [ ] T03 Parser: `logParser.ts`, `diffTreeParser.ts`, `refParser.ts`
+### [x] T03 Parser: `logParser.ts`, `diffTreeParser.ts`, `refParser.ts`
 
 - Parse the `-z`/`%x1f` outputs as per DESIGN into `Commit[]`, `FileChange[]`, `Ref[]`.
 - Edge cases: empty output, subject with special characters/Unicode, commit without parents, octopus merge, `HEAD -> main`, `tag: v1`, detached HEAD, rename `R087`, paths with spaces, tabs and umlauts.
 - Tests with recorded outputs from the fixture repo in `test/fixtures/*.txt` (created once with real Git and checked in).
 
-### [ ] T04 `graphLayout.ts`
+### [x] T04 `graphLayout.ts`
 
 - Incremental algorithm as per DESIGN, pure functions.
 - Tests: linear, branch + merge, two parallel branches, octopus, multiple roots, branch head without children in the middle, continuation across block boundaries (result of 2 × 250 identical to 1 × 500).
 - Benchmark test: 100,000 synthetic commits in < 500 ms.
 
-### [ ] T05 `launchRequest.ts`
+### [x] T05 `launchRequest.ts`
 
 - `parseLaunchUri(query): LaunchRequest | Error` with validation (absolute path, `path` relative and without `..` escaping).
 - `buildLaunchUri(extId, req)` (counterpart, also for tests and docs).
