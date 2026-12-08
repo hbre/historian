@@ -1,0 +1,285 @@
+// Integration tests for GitService against the fixture repo (real Git, no VS Code).
+// The repo is created per run by test/fixtures/make-repo.sh in a temporary directory.
+import { execFileSync } from 'node:child_process';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createExecRunner, GitFailed, GitNotFound, NotARepository } from '../../src/core/exec';
+import { GitService, parseSearchQuery } from '../../src/core/gitService';
+import type { Commit } from '../../src/shared/types';
+
+const MAKE_REPO = fileURLToPath(new URL('../fixtures/make-repo.sh', import.meta.url));
+const HEAD_SUBJECT = 'Umlauts „quote“ <tag> & 100% | ✓ 🎉 ; [x] \\ end';
+
+// Isolated from user and system Git configuration (same as the fixture script).
+const runner = createExecRunner({
+  env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+});
+
+let tmp: string;
+let repo: string;
+let service: GitService;
+let all: Commit[];
+let main: Commit[];
+
+function subjects(commits: Commit[]): string[] {
+  return commits.map((c) => c.subject);
+}
+
+function find(commits: Commit[], subject: string): Commit {
+  const found = commits.find((c) => c.subject === subject);
+  if (found === undefined) {
+    throw new Error(`Commit not found: ${subject}`);
+  }
+  return found;
+}
+
+beforeAll(async () => {
+  tmp = mkdtempSync(join(tmpdir(), 'historian-t06-'));
+  repo = join(tmp, 'fixture');
+  execFileSync('/bin/sh', [MAKE_REPO, repo], { stdio: 'ignore' });
+  service = new GitService(repo, runner);
+  all = await service.loadCommits(0, true);
+  main = await service.loadCommits(0, false);
+});
+
+afterAll(() => {
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+describe('parseSearchQuery', () => {
+  it('splits author prefix, message text and hash prefix', () => {
+    expect(parseSearchQuery('')).toEqual({});
+    expect(parseSearchQuery('   ')).toEqual({});
+    expect(parseSearchQuery('author: Grace Hopper ')).toEqual({ author: 'Grace Hopper' });
+    expect(parseSearchQuery('AUTHOR:ada')).toEqual({ author: 'ada' });
+    expect(parseSearchQuery('author:')).toEqual({});
+    expect(parseSearchQuery('Octopus')).toEqual({ grep: 'Octopus' });
+    expect(parseSearchQuery('abc')).toEqual({ grep: 'abc' });
+    expect(parseSearchQuery('ABCDEF0')).toEqual({ grep: 'ABCDEF0', revision: 'abcdef0' });
+    expect(parseSearchQuery('author:abcd')).toEqual({ author: 'abcd' });
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('GitService against the fixture repo', () => {
+  describe('findRoot', () => {
+    it('resolves the repository root from a subfolder', async () => {
+      const root = await GitService.findRoot(join(repo, 'src'), runner);
+      expect(realpathSync(root)).toBe(realpathSync(repo));
+    });
+
+    it('throws NotARepository outside a repository', async () => {
+      const plain = join(tmp, 'plain');
+      mkdirSync(plain);
+      await expect(GitService.findRoot(plain, runner)).rejects.toBeInstanceOf(NotARepository);
+    });
+
+    it('throws GitNotFound if the executable is missing', async () => {
+      const missing = createExecRunner({ gitPath: join(tmp, 'no-such-git') });
+      await expect(GitService.findRoot(repo, missing)).rejects.toBeInstanceOf(GitNotFound);
+    });
+  });
+
+  describe('loadCommits', () => {
+    it('loads the history of all branches (16 commits, 2 roots)', () => {
+      expect(all).toHaveLength(16);
+      expect(all.filter((c) => c.parents.length === 0)).toHaveLength(2);
+    });
+
+    it('loads only the current branch without the orphan docs branch', () => {
+      expect(main).toHaveLength(14);
+      expect(main[0]?.subject).toBe(HEAD_SUBJECT);
+      expect(main.map((c) => c.subject)).not.toContain('Docs: own root');
+    });
+
+    it('maps fields of a commit (author, parents, refs)', () => {
+      const head = main[0];
+      expect(head?.author).toBe('Ada Lovelace');
+      expect(head?.authorEmail).toBe('ada@example.com');
+      expect(head?.parents).toHaveLength(1);
+      expect(head?.refs).toEqual([{ kind: 'branch', name: 'main', isCurrent: true }]);
+      const merge = find(main, "Merge branch 'feature'");
+      expect(merge.parents).toHaveLength(2);
+      expect(find(all, 'Docs: own root').refs).toEqual([]);
+      expect(find(all, 'Octopus branch A').parents).toHaveLength(1);
+    });
+
+    it('pages with skip without overlaps', async () => {
+      const rest = await service.loadCommits(3, true);
+      expect(rest.map((c) => c.hash)).toEqual(all.slice(3).map((c) => c.hash));
+    });
+
+    it('filters by path', async () => {
+      const commits = await service.loadCommits(0, false, 'src/app.txt');
+      // The rename deletes src/app.txt, so it touches the path as well.
+      expect(subjects(commits)).toEqual([
+        'Rename app.txt to main.txt',
+        'Extend app.txt',
+        'Initial commit',
+      ]);
+    });
+
+    it('searches the message case-insensitively and as fixed text', async () => {
+      const octopus = await service.loadCommits(0, true, undefined, 'OCTOPUS');
+      expect(subjects(octopus).sort()).toEqual([
+        'Octopus branch A',
+        'Octopus branch B',
+        'Octopus merge of octo-a and octo-b',
+      ]);
+      const special = await service.loadCommits(0, true, undefined, '100%');
+      expect(subjects(special)).toEqual([HEAD_SUBJECT]);
+    });
+
+    it('searches the author with author:', async () => {
+      const grace = await service.loadCommits(0, true, undefined, 'author:Grace Hopper');
+      expect(subjects(grace).sort()).toEqual(['Feature: extended', 'Feature: new file']);
+    });
+
+    it('returns no commits for a query without hits', async () => {
+      expect(await service.loadCommits(0, true, undefined, 'no-such-text-xyz')).toEqual([]);
+    });
+
+    it('additionally finds a commit by hash prefix', async () => {
+      const head = main[0];
+      if (head === undefined) throw new Error('no HEAD commit');
+      const prefix = head.hash.slice(0, 8);
+      const hits = await service.loadCommits(0, false, undefined, prefix);
+      expect(hits.map((c) => c.hash)).toEqual([head.hash]);
+    });
+
+    it('returns an empty list for a repository without commits', async () => {
+      const empty = join(tmp, 'empty');
+      execFileSync('git', ['init', '-q', empty], { stdio: 'ignore' });
+      const emptyService = new GitService(empty, runner);
+      expect(await emptyService.loadCommits(0, false)).toEqual([]);
+      expect(await emptyService.loadCommits(0, true)).toEqual([]);
+    });
+  });
+
+  describe('file lists', () => {
+    it('reports a pure rename as R with old path and similarity', async () => {
+      const rename = find(main, 'Rename app.txt to main.txt');
+      expect(await service.filesOfCommit(rename.hash, rename.parents.length > 1)).toEqual([
+        { status: 'R', path: 'src/main.txt', oldPath: 'src/app.txt', similarity: 100 },
+      ]);
+    });
+
+    it('lists all files of the root commit as added', async () => {
+      const root = find(all, 'Initial commit');
+      const files = await service.filesOfCommit(root.hash, false);
+      expect(files.every((f) => f.status === 'A')).toBe(true);
+      expect(files.map((f) => f.path).sort()).toEqual(['README.md', 'obsolete.txt', 'src/app.txt']);
+    });
+
+    it('compares a merge against its first parent', async () => {
+      const merge = find(main, "Merge branch 'feature'");
+      expect(await service.filesOfCommit(merge.hash, true)).toEqual([
+        { status: 'A', path: 'feature.txt' },
+      ]);
+    });
+
+    it('lists deletions', async () => {
+      const del = find(main, 'Delete obsolete.txt');
+      expect(await service.filesOfCommit(del.hash, false)).toEqual([
+        { status: 'D', path: 'obsolete.txt' },
+      ]);
+    });
+
+    it('lists files between two revisions', async () => {
+      const v01 = find(all, 'Files with spaces, tab and umlaut');
+      const files = await service.filesBetween(v01.hash, main[0]?.hash ?? 'HEAD');
+      expect(files).toContainEqual({ status: 'A', path: 'feature.txt' });
+      expect(files).toContainEqual({ status: 'A', path: 'logo.bin' });
+      expect(files).toContainEqual({
+        status: 'R',
+        path: 'src/main.txt',
+        oldPath: 'src/app.txt',
+        similarity: 100,
+      });
+    });
+  });
+
+  describe('commit details and content', () => {
+    it('returns commit details including the full message', async () => {
+      const details = await service.commitDetails(main[0]?.hash ?? 'HEAD');
+      expect(details.author).toBe('Ada Lovelace');
+      expect(details.committerEmail).toBe('ada@example.com');
+      expect(details.body).toBe(HEAD_SUBJECT);
+      expect(details.parents).toHaveLength(1);
+    });
+
+    it('returns the parents of a merge commit', async () => {
+      const merge = find(main, "Merge branch 'feature'");
+      const details = await service.commitDetails(merge.hash);
+      expect(details.parents).toEqual(merge.parents);
+    });
+
+    it('reads a text file at a revision', async () => {
+      const content = await service.showFile('v0.1', 'obsolete.txt');
+      expect(content.toString('utf8')).toBe('to be deleted\n');
+    });
+
+    it('keeps binary content byte-exact', async () => {
+      const bytes = await service.showFile('main', 'logo.bin');
+      expect(
+        bytes.equals(
+          Buffer.from([
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02, 0x03, 0xff, 0xfe,
+          ]),
+        ),
+      ).toBe(true);
+    });
+
+    it('rejects a path that does not exist at the revision', async () => {
+      await expect(service.showFile('main', 'missing.txt')).rejects.toBeInstanceOf(GitFailed);
+    });
+  });
+
+  describe('diff tool configuration', () => {
+    it('returns undefined when diff.tool is not set', async () => {
+      expect(await service.configuredDiffTool()).toBeUndefined();
+    });
+
+    it('returns the configured diff tool', async () => {
+      const configured = join(tmp, 'configured');
+      execFileSync('git', ['init', '-q', configured], { stdio: 'ignore' });
+      appendFileSync(join(configured, '.git', 'config'), '[diff]\n\ttool = meld\n');
+      expect(await new GitService(configured, runner).configuredDiffTool()).toBe('meld');
+    });
+  });
+
+  describe('working tree comparison', () => {
+    it('reports modified files against the working tree', async () => {
+      const copy = join(tmp, 'worktree');
+      execFileSync('/bin/sh', [MAKE_REPO, copy], { stdio: 'ignore' });
+      writeFileSync(join(copy, 'README.md'), 'changed\n');
+      const files = await new GitService(copy, runner).filesVsWorktree('HEAD');
+      expect(files).toEqual([{ status: 'M', path: 'README.md' }]);
+    });
+  });
+
+  describe('cancellation and timeout', () => {
+    it('rejects immediately if the signal is already aborted', async () => {
+      const controller = new AbortController();
+      controller.abort();
+      await expect(
+        service.loadCommits(0, false, undefined, undefined, { signal: controller.signal }),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it('rejects with GitFailed when the timeout is exceeded', async () => {
+      await expect(
+        service.loadCommits(0, true, undefined, undefined, { timeoutMs: 1 }),
+      ).rejects.toBeInstanceOf(GitFailed);
+    });
+  });
+});

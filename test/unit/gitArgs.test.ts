@@ -18,6 +18,7 @@ import {
   LOG_FORMAT,
   logBlock,
   parentOf,
+  revParseCommit,
   revParseToplevel,
   showFile,
   WORKTREE,
@@ -171,6 +172,34 @@ describe('logBlock', () => {
     { path: 'a\0b' },
   ])('throws on invalid options %j', (opts) => {
     expect(() => logBlock({ allBranches: false, ...opts })).toThrow();
+  });
+});
+
+describe('logBlock with revision and revParseCommit', () => {
+  it('starts at the given revision instead of HEAD or --all', () => {
+    const args = logBlock({ allBranches: true, revision: 'abcd1234', maxCount: 1 });
+    expect(argsAfterPrefix(args)).toContain('abcd1234');
+    expect(argsAfterPrefix(args)).not.toContain('--all');
+    expect(argsAfterPrefix(args)).not.toContain('HEAD');
+    expect(argsAfterPrefix(args)).toContain('--max-count=1');
+  });
+
+  it('rejects an invalid revision', () => {
+    expect(() => logBlock({ allBranches: false, revision: '-p' })).toThrow();
+  });
+
+  it('builds rev-parse --verify --quiet <rev>^{commit}', () => {
+    expect(revParseCommit('abcd')).toEqual([
+      ...P,
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      'abcd^{commit}',
+    ]);
+  });
+
+  it('rejects an option-like revision in rev-parse', () => {
+    expect(() => revParseCommit('--output=/tmp/x')).toThrow();
   });
 });
 
