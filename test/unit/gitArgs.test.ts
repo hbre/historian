@@ -56,8 +56,8 @@ describe('Konstanten', () => {
     expect(WORKTREE).toBe('WORKTREE');
     expect(GLOBAL_PREFIX).toEqual(P);
     expect(DEFAULT_MAX_COUNT).toBe(500);
-    expect(LOG_FORMAT).toBe('%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s');
-    expect(DETAILS_FORMAT).toBe('%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B');
+    expect(LOG_FORMAT).toBe('%H%n%P%n%an%n%ae%n%at%n%D%n%s');
+    expect(DETAILS_FORMAT).toBe('%H%n%P%n%an%n%ae%n%at%n%cn%n%ce%n%ct%n%B');
   });
 });
 
@@ -106,6 +106,7 @@ describe('logBlock', () => {
       ...P,
       'log',
       '--exclude=refs/notes/*',
+      '--exclude=refs/prefetch/*',
       '--all',
       '--topo-order',
       '--parents',
@@ -155,9 +156,11 @@ describe('logBlock', () => {
       expect(args).toContain('--parents');
       expect(args).toContain('--no-show-signature');
       expect(args.includes('--exclude=refs/notes/*')).toBe(allBranches);
+      expect(args.includes('--exclude=refs/prefetch/*')).toBe(allBranches);
     }
     const all = logBlock({ allBranches: true });
-    expect(all.indexOf('--exclude=refs/notes/*') + 1).toBe(all.indexOf('--all'));
+    expect(all.indexOf('--exclude=refs/notes/*') + 2).toBe(all.indexOf('--all'));
+    expect(all.indexOf('--exclude=refs/prefetch/*') + 1).toBe(all.indexOf('--all'));
   });
   it.each([
     { skip: -1 },
@@ -414,7 +417,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
     const log = run(r1, logBlock({ allBranches: true }));
     const records = log.split('\0').filter((r) => r.length > 0);
     expect(records.length).toBe(16);
-    const fields = records.map((r) => r.replace(/^\n/, '').split('\x1f'));
+    const fields = records.map((r) => r.split('\n'));
     expect(fields.every((f) => f.length === 7)).toBe(true);
     const octopus = fields.find((f) => f[1]?.split(' ').length === 3);
     expect(octopus).toBeDefined();
@@ -439,7 +442,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
       .split('\0')
       .filter((r) => r.length > 0)
       .map((r) => {
-        const [hash = '', parents = ''] = r.replace(/^\n/, '').split('\x1f');
+        const [hash = '', parents = ''] = r.split('\n');
         return { hash, parents: parents === '' ? [] : parents.split(' ') };
       });
 
@@ -490,7 +493,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
       run(r, logBlock({ allBranches: false, path }))
         .split('\0')
         .filter((x) => x.length > 0)
-        .map((x) => x.split('\x1f')[6] ?? '');
+        .map((x) => x.split('\n')[6] ?? '');
     expect(subjects('[ab].txt')).toEqual(['nur [ab].txt']);
     expect(subjects('a.txt')).toEqual(['nur a.txt']);
     expect(subjects('*.txt')).toEqual([]);
@@ -504,6 +507,21 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
     const commits = parseHashes(run(r, logBlock({ allBranches: true })));
     expect(commits).toHaveLength(16);
     expect(commits.some((c) => c.hash === notesCommit)).toBe(false);
+  });
+
+  it('--all nimmt keine Prefetch-Refs von git maintenance mit', { timeout: 30_000 }, () => {
+    const r = join(base, 'prefetch');
+    execFileSync(script, [r]);
+    const tree = run(r, ['rev-parse', 'HEAD^{tree}']).trim();
+    const prefetched = execFileSync('git', ['commit-tree', '-m', 'Prefetch', tree], {
+      cwd: r,
+      env: commitEnv,
+      encoding: 'utf8',
+    }).trim();
+    run(r, ['update-ref', 'refs/prefetch/remotes/origin/main', prefetched]);
+    const commits = parseHashes(run(r, logBlock({ allBranches: true })));
+    expect(commits).toHaveLength(16);
+    expect(commits.some((c) => c.hash === prefetched)).toBe(false);
   });
 
   it('Suche mit festen Zeichenketten', { timeout: 30_000 }, () => {

@@ -126,7 +126,7 @@ describe('parseLog mit Inline-Ausgaben', () => {
   const A = 'a'.repeat(40);
   const B = 'b'.repeat(40);
   const C = 'c'.repeat(40);
-  const rec = (...fields: string[]): string => fields.join('\x1f') + '\0';
+  const rec = (...fields: string[]): string => fields.join('\n') + '\0';
 
   it('leere Ausgabe', () => {
     expect(parseLog('')).toEqual([]);
@@ -177,6 +177,15 @@ describe('parseLog mit Inline-Ausgaben', () => {
         subject: '',
         refs: [{ kind: 'head', name: 'HEAD', isCurrent: true }],
       },
+    ]);
+  });
+
+  it('Steuerzeichen \\x1f in Autor und E-Mail verschieben keine Felder', () => {
+    const out =
+      rec(A, '', 'Evil\x1fName', 'e\x1f@x', '7', '', 's') + rec(B, '', 'B', 'b@b', '0', '', 't');
+    expect(parseLog(out).map((c) => [c.author, c.authorEmail, c.authorDate, c.subject])).toEqual([
+      ['Evil\x1fName', 'e\x1f@x', 7, 's'],
+      ['B', 'b@b', 0, 't'],
     ]);
   });
 
@@ -255,7 +264,7 @@ describe('parseCommitDetails', () => {
 
   const A = 'a'.repeat(40);
   const details = (body: string): string =>
-    [A, '', 'X', 'x@y', '1', 'C', 'c@y', '2', body].join('\x1f');
+    [A, '', 'X', 'x@y', '1', 'C', 'c@y', '2', body].join('\n');
 
   it('Endbehandlung: mit/ohne NUL, Zeilenumbrüche am Ende, \\x1f im Body', () => {
     expect(parseCommitDetails(details('s\n') + '\0').body).toBe('s');
@@ -276,11 +285,11 @@ describe('parseCommitDetails', () => {
     expect(() => parseCommitDetails(details('a') + '\0' + details('b') + '\0')).toThrow(
       'genau ein Datensatz',
     );
-    expect(() => parseCommitDetails([A, '', 'X'].join('\x1f'))).toThrow(
+    expect(() => parseCommitDetails([A, '', 'X'].join('\n'))).toThrow(
       '9 Felder erwartet, aber 3 gefunden',
     );
     expect(() =>
-      parseCommitDetails([A, '', 'X', 'x@y', '1', 'C', 'c@y', 'gestern', 'b'].join('\x1f')),
+      parseCommitDetails([A, '', 'X', 'x@y', '1', 'C', 'c@y', 'gestern', 'b'].join('\n')),
     ).toThrow('ungültiger Zeitstempel');
   });
 });

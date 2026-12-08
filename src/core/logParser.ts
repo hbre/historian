@@ -5,8 +5,11 @@
 // - Datensätze: `-z` beendet bei `--format` JEDEN Datensatz mit `\0`, auch den letzten
 //   (geprüft mit Git 2.54). Der leere Rest nach dem letzten `\0` wird verworfen; ebenso ein
 //   Rest, der nur aus Zeilenumbrüchen besteht (falls ein Aufrufer `\n` anhängt).
-// - Felder: Trenner ist `\x1f`. Das letzte Feld (Subject bzw. Body) darf selbst `\x1f`
-//   enthalten; alle Teile ab dem letzten Feld werden wieder mit `\x1f` verbunden.
+// - Felder: Trenner ist `\n` (`%n`). Felder vor dem letzten können kein `\n` enthalten
+//   (Ident-Felder stammen aus Kopfzeilen, `%s` fasst die Betreffzeilen mit Leerzeichen
+//   zusammen); `\x1f` dagegen kann in Autor-Namen vorkommen und wäre als Trenner unsicher.
+//   Das letzte Feld (Subject bzw. Body) nimmt den Rest auf; beim Body werden alle Teile ab dem
+//   letzten Feld wieder mit `\n` verbunden.
 // - Fehlerhafte Datensätze (zu wenige Felder, ungültiger Hash, ungültige Zeit) führen zu
 //   einem `Error` mit deutscher Meldung, statt still übersprungen zu werden: Die Ausgabe
 //   stammt aus unserem eigenen Format; eine Abweichung ist ein Programmfehler oder eine
@@ -16,7 +19,7 @@
 import type { Commit, CommitDetails } from '../shared/types';
 import { parseRefs } from './refParser';
 
-const FIELD_SEP = '\x1f';
+const FIELD_SEP = '\n';
 const RECORD_SEP = '\0';
 const HASH_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const LOG_FIELDS = 7;
@@ -55,7 +58,7 @@ function parseTime(value: string, what: string): number {
 }
 
 /**
- * Zerlegt die Ausgabe von `git log -z --format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s`.
+ * Zerlegt die Ausgabe von `git log -z --format=%H%n%P%n%an%n%ae%n%at%n%D%n%s`.
  *
  * @param output rohe Ausgabe; leere Ausgabe → `[]`
  * @param remotes bekannte Remote-Namen für `parseRefs` (nur bei Kurznamen relevant)
@@ -89,7 +92,7 @@ export function parseLog(output: string, remotes: readonly string[] = ['origin']
 
 /**
  * Zerlegt die Ausgabe von
- * `git show -s -z --format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B`.
+ * `git show -s -z --format=%H%n%P%n%an%n%ae%n%at%n%cn%n%ce%n%ct%n%B`.
  *
  * Endbehandlung: Git schreibt `%B` mit abschließendem `\n` und danach das `\0` von `-z`.
  * Das abschließende `\0` und alle Zeilenumbrüche am Ende des Bodys werden entfernt; der

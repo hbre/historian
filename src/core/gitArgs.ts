@@ -34,8 +34,13 @@ export const GLOBAL_PREFIX: readonly string[] = [
 /** Standard-Blockgröße beim Laden des Logs. */
 export const DEFAULT_MAX_COUNT = 500;
 
-/** Feldtrenner (Unit Separator) im `--format`, Datensätze trennt `-z` mit `\0`. */
-const SEP = '%x1f';
+/**
+ * Feldtrenner im `--format`: Zeilenumbruch (`%n`); Datensätze trennt `-z` mit `\0`.
+ * Keines der Felder vor dem letzten kann ein `\n` enthalten (Hashes, Zeitstempel, Ident-Felder
+ * aus Kopfzeilen des Commit-Objekts, `%D`, `%s`). Andere Steuerzeichen wie `\x1f` können in
+ * Autor-Namen und E-Mails vorkommen und eignen sich daher nicht als Trenner.
+ */
+const SEP = '%n';
 
 /** Format des Logs: Hash, Parents, Autor, E-Mail, Autor-Datum, Refs, Subject. */
 export const LOG_FORMAT = ['%H', '%P', '%an', '%ae', '%at', '%D', '%s'].join(SEP);
@@ -145,11 +150,13 @@ export interface LogBlockOptions {
 }
 
 /**
- * Log-Block: `log --exclude=refs/notes/* --all|HEAD --topo-order --parents --no-show-signature
+ * Log-Block: `log --exclude=refs/notes/* --exclude=refs/prefetch/* --all|HEAD --topo-order --parents --no-show-signature
  * --decorate=full -z --format=… --skip=<n> --max-count=<m> [--regexp-ignore-case --fixed-strings
  * --grep=<q>|--author=<q>] -- [<path>]`.
  *
- * - `--exclude=refs/notes/*` direkt vor `--all`: Notes-Commits gehören nicht in die Historie.
+ * - `--exclude=refs/notes/* --exclude=refs/prefetch/*` direkt vor `--all`: Notes-Commits und die
+ *   von `git maintenance` (prefetch) angelegten Refs gehören nicht in die Historie; sonst erschienen
+ *   noch nicht gefetchte Remote-Commits als Branch-Köpfe ohne Badge.
  * - `--parents`: `%P` liefert die umgeschriebenen Parents (bei Pfadfilter nur Commits, die
  *   ebenfalls in der Ausgabe stehen); ohne die Option entstünde im Datei-Log pro Commit eine
  *   neue Graph-Lane.
@@ -173,7 +180,9 @@ export function logBlock(options: LogBlockOptions): string[] {
   }
   const args = git(
     'log',
-    ...(options.allBranches ? ['--exclude=refs/notes/*', '--all'] : ['HEAD']),
+    ...(options.allBranches
+      ? ['--exclude=refs/notes/*', '--exclude=refs/prefetch/*', '--all']
+      : ['HEAD']),
     '--topo-order',
     '--parents',
     '--no-show-signature',

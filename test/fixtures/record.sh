@@ -42,8 +42,8 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY 2>/dev/null || t
 cd "$repo"
 
 # Entspricht GLOBAL_PREFIX, LOG_FORMAT und DETAILS_FORMAT in gitArgs.ts.
-LOG_FORMAT='%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s'
-DETAILS_FORMAT='%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%cn%x1f%ce%x1f%ct%x1f%B'
+LOG_FORMAT='%H%n%P%n%an%n%ae%n%at%n%D%n%s'
+DETAILS_FORMAT='%H%n%P%n%an%n%ae%n%at%n%cn%n%ce%n%ct%n%B'
 
 gp() {
   git --literal-pathspecs -c core.quotepath=off -c color.ui=never \
@@ -69,13 +69,13 @@ commit() {
 }
 
 # --- Log (logBlock) ---------------------------------------------------------
-# Zweites Argument: `all` → `--exclude=refs/notes/* --all`, `head` → `HEAD`.
+# Zweites Argument: `all` → `--exclude=refs/notes/* --exclude=refs/prefetch/* --all`, `head` → `HEAD`.
 log_block() {
   file=$1
   scope=$2
   shift 2
   if [ "$scope" = all ]; then
-    gp log --exclude='refs/notes/*' --all --topo-order --parents --no-show-signature \
+    gp log --exclude='refs/notes/*' --exclude='refs/prefetch/*' --all --topo-order --parents --no-show-signature \
       --decorate=full -z "--format=$LOG_FORMAT" "$@" >"$out/$file"
   else
     gp log HEAD --topo-order --parents --no-show-signature \

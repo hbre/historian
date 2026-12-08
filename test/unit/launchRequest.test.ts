@@ -162,11 +162,25 @@ describe('parseLaunchUri', () => {
       expect(errorOf(parseLaunchUri('repo=/r&path=a%00b'))).toMatch(/NUL/);
     });
 
-    it.each(['/etc/passwd', 'C:\\x', 'c:/x', 'C:x'])('meldet absoluten path %j', (path) => {
-      expect(errorOf(parseLaunchUri(`repo=/r&path=${encodeURIComponent(path)}`))).toMatch(
+    it('meldet absoluten POSIX-path', () => {
+      expect(errorOf(parseLaunchUri('repo=/r&path=%2Fetc%2Fpasswd'))).toMatch(/relativ zum Repo/);
+    });
+
+    it.each(['/x', 'C:\\x', 'c:/x', 'C:x'])('meldet absoluten path %j bei Windows-Repo', (path) => {
+      expect(errorOf(parseLaunchUri(`repo=C:%5Cr&path=${encodeURIComponent(path)}`))).toMatch(
         /relativ zum Repo/,
       );
     });
+
+    it.each(['a:b.txt', 'C:x', 'c:notes.md'])(
+      'akzeptiert %j bei POSIX-Repo als Dateinamen',
+      (path) => {
+        expect(parseLaunchUri(`repo=/r&path=${encodeURIComponent(path)}`)).toEqual({
+          repo: '/r',
+          path,
+        });
+      },
+    );
 
     it.each(['..', '../x', 'a/../../x', './..', 'a/b/../../..'])(
       'meldet Ausbruch mit %j',
@@ -300,8 +314,19 @@ describe('workspaceContains', () => {
     });
 
     it('unterstützt UNC-Pfade', () => {
-      expect(workspaceContains(['\\\\Server\\Share\\Repo'], '//server/share/repo/')).toBe(true);
+      expect(workspaceContains(['\\\\Server\\Share\\Repo'], '\\\\server/share/repo/')).toBe(true);
       expect(workspaceContains(['\\\\server\\share2'], '\\\\server\\share')).toBe(false);
+    });
+
+    it('behandelt //host/dir als POSIX-Pfad (Groß-/Kleinschreibung zählt, \\ ist kein Trenner)', () => {
+      expect(workspaceContains(['//srv/repo'], '//srv/Repo')).toBe(false);
+      expect(workspaceContains(['//srv/Repo'], '//srv/Repo/')).toBe(true);
+      expect(
+        parseLaunchUri(`repo=%2F%2Fsrv%2FRepo&path=${encodeURIComponent('a\\b.txt')}`),
+      ).toEqual({
+        repo: '//srv/Repo',
+        path: 'a\\b.txt',
+      });
     });
   });
 });

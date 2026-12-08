@@ -54,8 +54,12 @@ const NUL = '\u0000';
 const WINDOWS_DRIVE_ABSOLUTE = /^[A-Za-z]:[\\/]/;
 /** Beginnt mit einem Laufwerksbuchstaben (auch laufwerksrelativ wie `C:foo`). */
 const WINDOWS_DRIVE_PREFIX = /^[A-Za-z]:/;
-/** UNC-Pfad `\\server\share…` (auch mit `/`). */
-const UNC_PATH = /^[\\/]{2}[^\\/]+[\\/]+[^\\/]+/;
+/**
+ * UNC-Pfad `\\server\share…` (danach auch mit `/`). Er muss mit zwei Backslashes beginnen:
+ * `//host/dir` ist ein gültiger POSIX-Pfad und wird deshalb wie jeder POSIX-Pfad behandelt
+ * (Groß-/Kleinschreibung zählt, `\` ist kein Trenner).
+ */
+const UNC_PATH = /^\\{2}[^\\/]+[\\/]+[^\\/]+/;
 
 /** Prüft, ob `p` ein absoluter Pfad ist (POSIX, Windows-Laufwerk oder UNC). */
 function isAbsolutePath(p: string): boolean {
@@ -98,10 +102,10 @@ function normalizeRelativePath(
   if (path.includes(NUL)) {
     return new Error('Der Pfad enthält ein unzulässiges NUL-Zeichen.');
   }
+  // Laufwerksbuchstaben nur bei Windows-Repos: Auf POSIX ist `a:b.txt` ein legaler Dateiname.
   if (
     path.startsWith('/') ||
-    (windows && path.startsWith('\\')) ||
-    WINDOWS_DRIVE_PREFIX.test(path)
+    (windows && (path.startsWith('\\') || WINDOWS_DRIVE_PREFIX.test(path)))
   ) {
     return new Error(`Der Pfad „${path}“ muss relativ zum Repo sein.`);
   }
@@ -250,6 +254,12 @@ function isSameOrInside(inner: string, outer: string): boolean {
  * Trennern verglichen. POSIX-Pfade werden exakt verglichen (auch auf macOS, dessen
  * Dateisystem meist case-insensitiv ist). Es wird nur ganzsegmentig verglichen:
  * `/a/repo` enthält nicht `/a/repo2`. Symlinks werden nicht aufgelöst.
+ *
+ * Pflicht des Aufrufers: Repo und Workspace-Ordner als reale Pfade übergeben
+ * (`fs.realpathSync.native`), wie bei {@link takePending}. `tgit` liefert über
+ * `git rev-parse --show-toplevel` immer den aufgelösten Pfad; ist das Repo im Fenster über
+ * einen Symlink geöffnet (z. B. `/tmp` → `/private/tmp` auf macOS), fände der Vergleich es
+ * sonst nicht, und es öffnete sich ein zweites Fenster für dasselbe Repo.
  */
 export function workspaceContains(folders: readonly string[], repo: string): boolean {
   const repoKey = comparableKey(repo);
