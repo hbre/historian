@@ -1,4 +1,4 @@
-// Nachrichtenprotokoll Extension ⇄ Webview (siehe docs/DESIGN.md).
+// Message protocol extension ⇄ webview (see docs/DESIGN.md).
 import type { Commit, CommitDetails, FileChange, GraphRow } from './types';
 
 // Webview → Extension

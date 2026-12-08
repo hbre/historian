@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ToHost } from '../../src/shared/protocol';
 import type { Commit } from '../../src/shared/types';
 
-// Platzhalter-Test: prüft nur, dass Vitest läuft und die geteilten Typen importierbar sind.
+// Placeholder test: only checks that Vitest runs and the shared types can be imported.
 describe('smoke', () => {
-  it('baut einen Commit und eine Nachricht aus den geteilten Typen', () => {
+  it('builds a commit and a message from the shared types', () => {
     const commit: Commit = {
       hash: 'a'.repeat(40),
       parents: [],

@@ -1,7 +1,7 @@
 {
   "name": "historian",
   "displayName": "Historian",
-  "description": "Git-Log im Stil von TortoiseGit: Commit-Graph, Dateiliste und Diffs (intern oder extern).",
+  "description": "Git log in the style of TortoiseGit: commit graph, file list and diffs (internal or external).",
   "version": "0.0.1",
   "publisher": "hbre",
   "private": true,
@@ -71,27 +71,27 @@
             "external"
           ],
           "enumDescriptions": [
-            "Interner Diff von VS Code (vscode.diff)",
-            "Externes Diff-Tool über git difftool"
+            "Internal VS Code diff (vscode.diff)",
+            "External diff tool via git difftool"
           ],
           "default": "internal",
-          "description": "Diff-Tool, das beim Doppelklick auf eine Datei verwendet wird."
+          "description": "Diff tool used when double-clicking a file."
         },
         "historian.externalDiffTool": {
           "type": "string",
           "default": "",
-          "description": "Name des Tools für git difftool --tool=<name>. Leer = diff.tool aus der Git-Konfiguration."
+          "description": "Name of the tool for git difftool --tool=<name>. Empty = diff.tool from the Git configuration."
         },
         "historian.openInNewWindow": {
           "type": "boolean",
           "default": false,
-          "description": "Log-Ansicht nach dem Öffnen in ein eigenes Fenster verschieben."
+          "description": "Move the log view into its own window after opening it."
         },
         "historian.pageSize": {
           "type": "integer",
           "default": 500,
           "minimum": 1,
-          "description": "Anzahl der Commits, die pro Block geladen werden."
+          "description": "Number of commits loaded per block."
         }
       }
     }

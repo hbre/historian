@@ -1,33 +1,33 @@
 # Historian
 
-VS-Code-Extension, die den Log-Dialog von TortoiseGit nachbildet (Commit-Graph, Dateiliste, Diffs intern oder per `git difftool`). Start auch aus dem Terminal per `tgit log`.
+VS Code extension that replicates the log dialog of TortoiseGit (commit graph, file list, diffs internal or via `git difftool`). Also start from the terminal with `tgit log`.
 
-## Dokumente (vor jeder Arbeit lesen)
+## Documents (read before any work)
 
-- [docs/SPEC.md](docs/SPEC.md): Was gebaut wird, Akzeptanzkriterien
-- [docs/DESIGN.md](docs/DESIGN.md): Architektur, Module, Protokoll, Git-Aufrufe
-- [docs/TASKS.md](docs/TASKS.md): Tasks in Wellen, Status-Häkchen
+- [docs/SPEC.md](docs/SPEC.md): what is built, acceptance criteria
+- [docs/DESIGN.md](docs/DESIGN.md): architecture, modules, protocol, Git calls
+- [docs/TASKS.md](docs/TASKS.md): tasks in waves, status checkboxes
 
-## Arbeitsprozess
+## Working process
 
-- Umsetzung pro Task durch einen günstigen Subagent (Sonnet/Haiku) mit Task-Text + SPEC + DESIGN als Kontext.
-- Nach jeder Welle Review durch ein starkes Modell (Opus, `/code-review high`) gegen SPEC und DESIGN; Findings beheben, bevor die nächste Welle startet.
-- Eine Claude-Session pro Welle. Der Stand steht im Repo, nicht im Chat.
-- Ein Commit pro Task, Präfix mit Task-ID (`T03: logParser`). Erledigte Tasks in TASKS.md abhaken.
-- Abweichungen vom DESIGN im selben Commit in DESIGN.md nachtragen.
+- Each task is implemented by a cheap subagent (Sonnet/Haiku) with the task text + SPEC + DESIGN as context.
+- After each wave, a review by a strong model (Opus, `/code-review high`) against SPEC and DESIGN; findings are fixed before the next wave starts.
+- One Claude session per wave. The state lives in the repo, not in the chat.
+- One commit per task, prefixed with the task ID (`T03: logParser`). Mark completed tasks in TASKS.md.
+- Deviations from DESIGN are recorded in DESIGN.md in the same commit.
 
-## Regeln
+## Rules
 
-- `src/core/` importiert niemals `vscode`; alles dort ist per Vitest testbar.
-- Git nur über `execFile`/`spawn` mit Argument-Arrays, nie über eine Shell. Pfade nach `--`.
-- Nur lesende Git-Befehle.
-- Dokumentation und Kommentare auf Deutsch, Code-Bezeichner auf Englisch.
+- `src/core/` never imports `vscode`; everything there is testable with Vitest.
+- Git only via `execFile`/`spawn` with argument arrays, never via a shell. Paths after `--`.
+- Only read-only Git commands.
+- Documentation, comments and commit messages are in English; code identifiers are in English.
 
-## Befehle
+## Commands
 
 ```bash
 pre-commit install
 pre-commit run --all-files
 ```
 
-npm-Skripte (ab T01): `npm run build`, `npm run watch`, `npm test`, `npm run lint`, `npm run package`.
+npm scripts (from T01 on): `npm run build`, `npm run watch`, `npm test`, `npm run lint`, `npm run package`.

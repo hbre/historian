@@ -1,4 +1,4 @@
-# Nur dist/, package.json, README und LICENSE gehören ins .vsix
+# Only dist/, package.json, README and LICENSE belong in the .vsix
 .github/**
 .vscode/**
 .vscode-test/**

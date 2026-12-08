@@ -1,8 +1,8 @@
-// ESLint Flat-Config mit typescript-eslint.
+// ESLint flat config with typescript-eslint.
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
-/** Verbietet `vscode`-Importe (CLAUDE.md: core, shared und webview kennen die VS-Code-API nicht). */
+/** Forbids `vscode` imports (CLAUDE.md: core, shared and webview do not know the VS Code API). */
 const noVscodeImport = {
   'no-restricted-imports': [
     'error',
@@ -10,7 +10,7 @@ const noVscodeImport = {
       paths: [
         {
           name: 'vscode',
-          message: 'src/core, src/shared und src/webview dürfen vscode nicht importieren.',
+          message: 'src/core, src/shared and src/webview must not import vscode.',
         },
       ],
     },

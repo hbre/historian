@@ -1,4 +1,4 @@
-// Build-Skript: zwei Bundles (Extension-Host und Webview).
+// Build script: two bundles (extension host and webview).
 // Aufruf: node esbuild.mjs [--watch] [--production]
 import { rmSync } from 'node:fs';
 import * as esbuild from 'esbuild';
@@ -6,13 +6,13 @@ import * as esbuild from 'esbuild';
 const watch = process.argv.includes('--watch');
 const production = process.argv.includes('--production');
 
-// Anzahl der gerade laufenden Builds (beide Bundles teilen sich die Meldungen).
+// Number of builds currently running (both bundles share the messages).
 let running = 0;
 
 /**
- * Loggt Start und Ende der Builds. Die Zeilen "[watch] build started" und
- * "[watch] build finished" wertet der problemMatcher in .vscode/tasks.json aus;
- * sie erscheinen einmal pro Durchlauf, auch wenn beide Bundles parallel bauen.
+ * Logs the start and end of builds. The lines "[watch] build started" and
+ * "[watch] build finished" are evaluated by the problemMatcher in .vscode/tasks.json;
+ * they appear once per run, even if both bundles build in parallel.
  * @type {import('esbuild').Plugin}
  */
 const watchLogPlugin = {
@@ -67,7 +67,7 @@ if (watch) {
   const contexts = await Promise.all(configs.map((config) => esbuild.context(config)));
   await Promise.all(contexts.map((ctx) => ctx.watch()));
 } else {
-  // Alte Artefakte (z. B. Sourcemaps aus Entwicklungs-Builds) entfernen.
+  // Remove old artifacts (e.g. source maps from development builds).
   rmSync('dist', { recursive: true, force: true });
   try {
     await Promise.all(configs.map((config) => esbuild.build(config)));

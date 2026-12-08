@@ -1,3 +1,3 @@
-// Platzhalter für das Webview-Bundle (T09). Kein vscode-Import: Die Webview
-// kennt nur das Nachrichtenprotokoll aus src/shared/protocol.ts.
+// Placeholder for the webview bundle (T09). No vscode import: the webview
+// knows only the message protocol from src/shared/protocol.ts.
 document.body.dataset.historian = 'ready';

@@ -1,29 +1,29 @@
 # Historian
 
-VS-Code-Extension, die den Log-Dialog von TortoiseGit nachbildet: Commit-Graph mit Branches, Tags und Remotes, Dateiliste pro Commit und Diffs per Doppelklick, intern in VS Code oder über ein externes Tool (`git difftool`). Start aus VS Code (`Cmd+Alt+L` bzw. `Ctrl+Alt+L`) oder aus dem Terminal per `tgit log`.
+A simple git log tree viewer for VS Code, inspired by the TortoiseGit log dialog on Windows. It shows the commit graph with branches, tags and remotes, the list of changed files per commit, and diffs on double-click, either internal in VS Code or via an external tool (`git difftool`). Start it from VS Code (`Cmd+Alt+L` or `Ctrl+Alt+L`) or from the terminal with `tgit log`.
 
-Status: in Entwicklung. Anforderungen und Architektur stehen in [docs/SPEC.md](docs/SPEC.md), [docs/DESIGN.md](docs/DESIGN.md) und [docs/TASKS.md](docs/TASKS.md).
+Status: in development. Requirements and architecture are described in [docs/SPEC.md](docs/SPEC.md), [docs/DESIGN.md](docs/DESIGN.md) and [docs/TASKS.md](docs/TASKS.md).
 
-## Entwicklung
+## Development
 
-Voraussetzungen: Node.js (LTS), Git, [pre-commit](https://pre-commit.com).
+Prerequisites: Node.js (LTS), Git, [pre-commit](https://pre-commit.com).
 
 ```bash
 npm ci
 pre-commit install
 ```
 
-In VS Code startet `F5` einen Extension Development Host (vorher läuft automatisch `npm run watch`).
+In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs automatically beforehand).
 
-| Skript                     | Zweck                                        |
-| -------------------------- | -------------------------------------------- |
-| `npm run build`            | Beide Bundles nach `dist/` bauen             |
-| `npm run watch`            | Bauen im Watch-Modus                         |
-| `npm run lint`             | ESLint und Typecheck (`tsc --noEmit`)        |
-| `npm run typecheck`        | Nur Typecheck                                |
-| `npm run format`           | Prettier auf alle Dateien anwenden           |
-| `npm test`                 | Unit-Tests (Vitest)                          |
-| `npm run test:coverage`    | Unit-Tests mit Coverage                      |
-| `npm run test:integration` | Integrationstests im Extension Host          |
-| `npm run package`          | `.vsix` mit `vsce` erzeugen                  |
-| `pre-commit run -a`        | Alle Formatierungs- und Lint-Hooks ausführen |
+| Script                     | Purpose                                 |
+| -------------------------- | --------------------------------------- |
+| `npm run build`            | Build both bundles into `dist/`         |
+| `npm run watch`            | Build in watch mode                     |
+| `npm run lint`             | ESLint and typecheck (`tsc --noEmit`)   |
+| `npm run typecheck`        | Typecheck only                          |
+| `npm run format`           | Apply Prettier to all files             |
+| `npm test`                 | Unit tests (Vitest)                     |
+| `npm run test:coverage`    | Unit tests with coverage                |
+| `npm run test:integration` | Integration tests in the Extension Host |
+| `npm run package`          | Create a `.vsix` with `vsce`            |
+| `pre-commit run -a`        | Run all formatting and lint hooks       |

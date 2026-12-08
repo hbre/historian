@@ -1,4 +1,4 @@
-// Datenmodell, geteilt zwischen Extension und Webview (siehe docs/DESIGN.md).
+// Data model, shared between extension and webview (see docs/DESIGN.md).
 
 export interface Commit {
   hash: string; // 40 Zeichen
@@ -21,14 +21,14 @@ export type ChangeStatus = 'A' | 'M' | 'D' | 'R' | 'C' | 'T' | 'U';
 export interface FileChange {
   status: ChangeStatus;
   path: string;
-  oldPath?: string; // bei R/C
-  similarity?: number; // bei R/C
+  oldPath?: string; // for R/C
+  similarity?: number; // for R/C
 }
 
 export interface GraphRow {
   lane: number; // Spalte des Commit-Punkts
   color: number; // Farbindex
-  lines: GraphLine[]; // Liniensegmente in dieser Zeile
+  lines: GraphLine[]; // line segments in this row
 }
 export interface GraphLine {
   fromLane: number;
@@ -37,7 +37,7 @@ export interface GraphLine {
   kind: 'top' | 'bottom';
 }
 
-// Felder entsprechen dem Format von `git show -s` (Tabelle „Git-Aufrufe“).
+// Fields match the format of `git show -s` (table "Git calls").
 export interface CommitDetails {
   hash: string;
   parents: string[];
@@ -47,5 +47,5 @@ export interface CommitDetails {
   committer: string;
   committerEmail: string;
   committerDate: number; // Unix-Sekunden
-  body: string; // vollständige Message (%B)
+  body: string; // full message (%B)
 }

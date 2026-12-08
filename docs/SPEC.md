@@ -1,91 +1,91 @@
 # SPEC: Historian (MVP)
 
-Eine schlanke VS-Code-Extension, die den Log-Dialog von TortoiseGit nachbildet: Commit-Graph mit Branches, Dateiliste pro Commit und Diffs per Doppelklick, intern in VS Code oder über ein externes Tool wie Beyond Compare.
+A lean VS Code extension that replicates the log dialog of TortoiseGit: commit graph with branches, file list per commit, and diffs on double-click, either internal in VS Code or via an external tool such as Beyond Compare.
 
-## Ziele
+## Goals
 
-- Schnell aus der Kommandozeile (`tgit log`) und aus VS Code heraus starten.
-- Übersicht über die Historie mit allen Branches, Tags und Remotes.
-- Diffs mit möglichst wenigen Klicks.
-- Nichts, was Git-Zustand verändert (nur lesen).
+- Start quickly from the command line (`tgit log`) and from VS Code.
+- Overview of the history with all branches, tags and remotes.
+- Diffs with as few clicks as possible.
+- Nothing that changes Git state (read-only).
 
-## Nicht-Ziele (MVP)
+## Non-goals (MVP)
 
-- Kein Commit, Merge, Rebase, Cherry-Pick, Reset, Push oder Pull.
-- Kein eigener Diff-Viewer (intern nutzen wir `vscode.diff`).
-- Keine Finder-Integration, keine Unterstützung für Multi-Root-Workspaces über das erste passende Repo hinaus.
-- Kein Blame, keine Stash-Ansicht, keine Submodule-Navigation.
+- No commit, merge, rebase, cherry-pick, reset, push or pull.
+- No custom diff viewer (internally we use `vscode.diff`).
+- No Finder integration; no support for multi-root workspaces beyond the first matching repo.
+- No blame, no stash view, no submodule navigation.
 
-## User Stories
+## User stories
 
-| ID   | Story                                                                                                                     |
-| ---- | ------------------------------------------------------------------------------------------------------------------------- |
-| US1  | Als Entwickler tippe ich im Terminal `tgit log` und sehe sofort das Log des aktuellen Repos in VS Code.                   |
-| US2  | Als Entwickler öffne ich in VS Code per `Cmd+Alt+L` oder über die Befehlspalette das Log des aktuellen Repos.             |
-| US3  | Ich sehe einen Commit-Graph mit Lanes, Merge-Linien, Branch-, Tag- und Remote-Badges, HEAD hervorgehoben.                 |
-| US4  | Ich wähle einen Commit aus und sehe darunter Message, Autor, Datum, Hash und die geänderten Dateien mit Status (A/M/D/R). |
-| US5  | Doppelklick auf eine Datei öffnet den Diff zum Parent im internen VS-Code-Diff.                                           |
-| US6  | Per Kontextmenü öffne ich den Diff einer Datei im externen Diff-Tool (`git difftool`).                                    |
-| US7  | Per Kontextmenü vergleiche ich den ganzen Commit als Verzeichnisvergleich im externen Tool (`git difftool -d`).           |
-| US8  | Ich markiere zwei Commits und vergleiche sie (Dateiliste und Diffs wie bei US4 bis US7).                                  |
-| US9  | Ich vergleiche einen Commit mit dem Working Tree.                                                                         |
-| US10 | Ich filtere die Liste per Textsuche (Message, Autor, Hash).                                                               |
-| US11 | `tgit log <datei>` oder „Show Log“ im Explorer-Kontextmenü zeigt die Historie nur dieser Datei oder dieses Ordners.       |
-| US12 | Lange Historien (100.000+ Commits) bleiben bedienbar: erste Ansicht in unter 1 s, Nachladen beim Scrollen.                |
+| ID   | Story                                                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------------------------- |
+| US1  | As a developer, I type `tgit log` in the terminal and immediately see the log of the current repo in VS Code.       |
+| US2  | As a developer, I open the log of the current repo in VS Code via `Cmd+Alt+L` or the command palette.               |
+| US3  | I see a commit graph with lanes, merge lines, branch, tag and remote badges, with HEAD highlighted.                 |
+| US4  | I select a commit and see below it the message, author, date, hash and the changed files with status (A/M/D/R).     |
+| US5  | Double-clicking a file opens the diff against the parent in the internal VS Code diff.                              |
+| US6  | Via the context menu I open the diff of a file in the external diff tool (`git difftool`).                          |
+| US7  | Via the context menu I compare the whole commit as a directory comparison in the external tool (`git difftool -d`). |
+| US8  | I mark two commits and compare them (file list and diffs as in US4 to US7).                                         |
+| US9  | I compare a commit with the working tree.                                                                           |
+| US10 | I filter the list by text search (message, author, hash).                                                           |
+| US11 | `tgit log <file>` or "Show Log" in the Explorer context menu shows the history of only this file or folder.         |
+| US12 | Long histories (100,000+ commits) stay usable: first view in under 1 s, loading more while scrolling.               |
 
-## Funktionale Anforderungen
+## Functional requirements
 
 ### F1 Start
 
-- F1.1 Befehl `historian.showLog`, Standard-Keybinding `Cmd+Alt+L` (macOS) bzw. `Ctrl+Alt+L`.
-- F1.2 Befehl `historian.showFileLog` im Kontextmenü von Explorer und Editor-Tab.
-- F1.3 URI-Handler `vscode://<publisher>.historian/log?repo=<abs>&path=<rel, optional>`.
-  - Ist `repo` im aktuellen Fenster geöffnet (Workspace-Ordner, der das Repo enthält oder in ihm liegt), öffnet sich die Ansicht dort.
-  - Sonst wird ein Auftrag `{repo, path, createdAt}` in `globalState` abgelegt und der Ordner mit `vscode.openFolder` (neues Fenster) geöffnet. Die Extension im neuen Fenster liest den Auftrag beim Aktivieren (`onStartupFinished`), führt ihn aus und löscht ihn. Aufträge älter als 60 s werden verworfen.
-- F1.4 Shell-Skript `bin/tgit` mit den Unterbefehlen `log [pfad]`. Unbekannte Unterbefehle geben eine Hilfe aus. Das Skript ermittelt das Repo per `git rev-parse --show-toplevel` und ruft die URI mit `open` (macOS) bzw. `xdg-open` (Linux) auf.
+- F1.1 Command `historian.showLog`, default keybinding `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L`.
+- F1.2 Command `historian.showFileLog` in the context menu of the Explorer and editor tabs.
+- F1.3 URI handler `vscode://<publisher>.historian/log?repo=<abs>&path=<rel, optional>`.
+  - If `repo` is open in the current window (workspace folder that contains the repo or lies inside it), the view opens there.
+  - Otherwise a request `{repo, path, createdAt}` is stored in `globalState` and the folder is opened with `vscode.openFolder` (new window). The extension in the new window reads the request on activation (`onStartupFinished`), executes it and deletes it. Requests older than 60 s are discarded.
+- F1.4 Shell script `bin/tgit` with the subcommand `log [path]`. Unknown subcommands print help. The script determines the repo via `git rev-parse --show-toplevel` and calls the URI with `open` (macOS) or `xdg-open` (Linux).
 
-### F2 Log-Ansicht
+### F2 Log view
 
-- F2.1 Die Ansicht ist ein WebviewPanel im Editor-Bereich, Titel `Log: <repo-name>` bzw. `Log: <datei>`. Pro Repo und Pfad gibt es höchstens ein Panel; ein erneuter Aufruf fokussiert es.
-- F2.2 Optional (Einstellung `historian.openInNewWindow`, Standard `false`): Panel nach dem Öffnen in ein eigenes Fenster verschieben.
-- F2.3 Layout: oben Commit-Liste (Graph, Message mit Ref-Badges, Autor, Datum, Kurz-Hash), darunter Detailbereich (Commit-Info links, Dateiliste rechts). Der Trenner ist verschiebbar.
-- F2.4 Initial werden 500 Commits geladen (`--all`, `--topo-order`), weitere beim Scrollen in Blöcken von 500. Die Liste ist virtualisiert.
-- F2.5 Toolbar: Suchfeld, Umschalter „Alle Branches“ / „Nur aktueller Branch“, Refresh-Button.
-- F2.6 Die Ansicht aktualisiert sich nicht automatisch; Refresh lädt neu und behält die Auswahl, falls der Commit noch existiert.
-- F2.7 Farben und Schriften folgen dem VS-Code-Theme (CSS-Variablen `--vscode-*`).
+- F2.1 The view is a WebviewPanel in the editor area, titled `Log: <repo-name>` or `Log: <file>`. There is at most one panel per repo and path; calling it again focuses the existing panel.
+- F2.2 Optional (setting `historian.openInNewWindow`, default `false`): move the panel into its own window after opening.
+- F2.3 Layout: commit list at the top (graph, message with ref badges, author, date, short hash), detail area below (commit info on the left, file list on the right). The splitter is draggable.
+- F2.4 Initially 500 commits are loaded (`--all`, `--topo-order`); more are loaded in blocks of 500 while scrolling. The list is virtualized.
+- F2.5 Toolbar: search field, toggle "All branches" / "Current branch only", refresh button.
+- F2.6 The view does not update automatically; refresh reloads and keeps the selection if the commit still exists.
+- F2.7 Colors and fonts follow the VS Code theme (CSS variables `--vscode-*`).
 
-### F3 Auswahl und Vergleich
+### F3 Selection and comparison
 
-- F3.1 Einfachklick wählt einen Commit, Cmd/Ctrl-Klick wählt einen zweiten. Bei zwei markierten Commits zeigt die Dateiliste die Unterschiede älter → neuer.
-- F3.2 Kontextmenü auf einem Commit: „Mit Working Tree vergleichen“, „Hash kopieren“, „Ganzen Commit extern vergleichen“.
-- F3.3 Kontextmenü auf einer Datei: „Diff (intern)“, „Diff (extern)“, „Datei in dieser Version öffnen“, „Pfad kopieren“.
-- F3.4 Doppelklick auf eine Datei = Diff mit dem Standard-Tool aus der Einstellung `historian.defaultDiff` (`internal` | `external`, Standard `internal`).
-- F3.5 Merge-Commits werden gegen den ersten Parent verglichen. Der Root-Commit wird gegen den leeren Baum verglichen.
-- F3.6 Status-Anzeige: A, M, D, R (mit altem Pfad), C, T. Binärdateien sind markiert; der interne Diff wird für sie trotzdem versucht.
+- F3.1 A single click selects a commit, Cmd/Ctrl-click selects a second one. With two selected commits, the file list shows the differences older → newer.
+- F3.2 Context menu on a commit: "Compare with working tree", "Copy hash", "Compare entire commit externally".
+- F3.3 Context menu on a file: "Diff (internal)", "Diff (external)", "Open file in this version", "Copy path".
+- F3.4 Double-click on a file = diff with the default tool from the setting `historian.defaultDiff` (`internal` | `external`, default `internal`).
+- F3.5 Merge commits are compared against the first parent. The root commit is compared against the empty tree.
+- F3.6 Status display: A, M, D, R (with old path), C, T. Binary files are marked; the internal diff is still attempted for them.
 
-### F4 Externes Diff-Tool
+### F4 External diff tool
 
-- F4.1 Standard: `git difftool --no-prompt [--tool=<t>] <a> <b> -- <datei>` bzw. `git difftool --dir-diff --no-prompt [--tool=<t>] <a> <b>`.
-- F4.2 Einstellung `historian.externalDiffTool` (leer = `diff.tool` aus der Git-Konfiguration). Ist nichts konfiguriert, kommt ein Hinweis mit Link zur Einstellung.
-- F4.3 Externe Prozesse laufen losgelöst (detached); Fehler (Exit-Code ≠ 0 vor dem Start) werden als Fehlermeldung angezeigt.
+- F4.1 Default: `git difftool --no-prompt [--tool=<t>] <a> <b> -- <file>` or `git difftool --dir-diff --no-prompt [--tool=<t>] <a> <b>`.
+- F4.2 Setting `historian.externalDiffTool` (empty = `diff.tool` from the Git configuration). If nothing is configured, a hint is shown with a link to the setting.
+- F4.3 External processes run detached; errors (exit code ≠ 0 before start) are shown as an error message.
 
-### F5 Fehlerfälle
+### F5 Error cases
 
-- Kein Git installiert, kein Repo, leeres Repo ohne Commits, Pfad außerhalb des Repos: jeweils eine verständliche Meldung im Panel bzw. als Notification.
+- Git not installed, no repo, empty repo without commits, path outside the repo: in each case an understandable message in the panel or as a notification.
 
-## Nicht-funktionale Anforderungen
+## Non-functional requirements
 
-- N1 Kein Netzwerkzugriff, keine Telemetrie.
-- N2 Nur lesende Git-Befehle; alle Git-Aufrufe über `execFile` ohne Shell (keine Injection über Dateinamen oder Refs).
-- N3 Webview mit strikter Content Security Policy (Nonce, keine externen Ressourcen).
-- N4 Unit-Test-Abdeckung für Parser, Graph-Layout und URI-Logik ≥ 80 %.
-- N5 Unterstützte Plattformen: macOS (primär), Linux, Windows (best effort).
-- N6 Minimale VS-Code-Version: 1.95.
+- N1 No network access, no telemetry.
+- N2 Only read-only Git commands; all Git calls via `execFile` without shell (no injection via file names or refs).
+- N3 Webview with a strict Content Security Policy (nonce, no external resources).
+- N4 Unit test coverage of at least 80 % for parsers, graph layout and URI logic.
+- N5 Supported platforms: macOS (primary), Linux, Windows (best effort).
+- N6 Minimum VS Code version: 1.95.
 
-## Akzeptanzkriterien MVP
+## MVP acceptance criteria
 
-1. `tgit log` öffnet aus einem beliebigen Unterordner eines Repos das Log, auch wenn VS Code noch nicht läuft oder ein anderes Fenster vorne ist.
-2. Im Linux-Kernel-Repo oder einem vergleichbar großen Repo erscheint die erste Ansicht in unter 1 s, und Scrollen bleibt flüssig.
-3. Doppelklick auf eine Datei öffnet den korrekten Diff; „extern“ öffnet Beyond Compare (mit `diff.tool=bc`).
-4. Der Vergleich zweier Commits und der Vergleich mit dem Working Tree funktionieren.
-5. `npm test` und `pre-commit run --all-files` sind grün, CI ist grün.
+1. `tgit log` opens the log from any subfolder of a repo, even if VS Code is not running yet or another window is in front.
+2. In the Linux kernel repo or a comparably large repo, the first view appears in under 1 s, and scrolling stays smooth.
+3. Double-clicking a file opens the correct diff; "external" opens Beyond Compare (with `diff.tool=bc`).
+4. Comparing two commits and comparing with the working tree both work.
+5. `npm test` and `pre-commit run --all-files` are green, CI is green.
