@@ -80,7 +80,7 @@ ______________________________________________________________________
 
 Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 
-### [ ] T06 `GitService` and `exec`
+### [x] T06 `GitService` and `exec`
 
 - Runner via `execFile` (buffer size 64 MB, timeout, cancellation via `AbortSignal`), error classes `GitNotFound`, `NotARepository`, `GitFailed`.
 - Methods: `findRoot`, `loadCommits(skip, allBranches, path?, query?)`, `filesOfCommit`, `filesBetween`, `filesVsWorktree`, `commitDetails`, `showFile`, `configuredDiffTool`.

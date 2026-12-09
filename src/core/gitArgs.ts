@@ -135,8 +135,10 @@ export function revParseToplevel(): string[] {
 }
 
 export interface LogBlockOptions {
-  /** `--all` instead of `HEAD`. */
+  /** `--all` instead of `HEAD`. Ignored if `revision` is set. */
   allBranches: boolean;
+  /** Start revision instead of `HEAD`/`--all` (e.g. a resolved hash for the search by hash). */
+  revision?: string;
   /** Number of skipped commits (`--skip`), default 0. */
   skip?: number;
   /** Block size (`--max-count`), default 500. */
@@ -180,9 +182,11 @@ export function logBlock(options: LogBlockOptions): string[] {
   }
   const args = git(
     'log',
-    ...(options.allBranches
-      ? ['--exclude=refs/notes/*', '--exclude=refs/prefetch/*', '--all']
-      : ['HEAD']),
+    ...(options.revision !== undefined
+      ? [assertRevision(options.revision)]
+      : options.allBranches
+        ? ['--exclude=refs/notes/*', '--exclude=refs/prefetch/*', '--all']
+        : ['HEAD']),
     '--topo-order',
     '--parents',
     '--no-show-signature',
@@ -254,6 +258,14 @@ export function commitDetails(sha: string): string[] {
  */
 export function showFile(rev: string, path: string): string[] {
   return git('show', `${assertRevision(rev)}:${assertPath(path)}`, '--');
+}
+
+/**
+ * Resolves a revision to a full commit hash: `rev-parse --verify --quiet <rev>^{commit}`
+ * (exit code 1 if the revision does not exist; used for the search by hash prefix).
+ */
+export function revParseCommit(rev: string): string[] {
+  return git('rev-parse', '--verify', '--quiet', `${assertRevision(rev)}^{commit}`);
 }
 
 /** Configured diff tool: `config --get diff.tool` (exit code 1 if not set). */

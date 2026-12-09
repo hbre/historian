@@ -55,9 +55,9 @@ src/
     refParser.ts             parser for %D / for-each-ref
     graphLayout.ts           lane assignment (incremental)
     launchRequest.ts         URI parsing, pending request, expiry, workspace matching
-    exec.ts                  Runner interface + error classes (without Node-specifics)
+    exec.ts                  Runner interface, error classes, execFile runner (Node, no vscode)
+    gitService.ts            GitService: typed read-only Git calls, repo detection (T06)
   vscode/
-    gitService.ts            Runner implementation (execFile), repo detection
     uriHandler.ts
     launchService.ts         globalState, openFolder, request execution
     panelManager.ts          one panel per (repo, path)
@@ -139,6 +139,7 @@ All calls run without a shell, with the global prefix `--literal-pathspecs -c co
 | Commit details          | `show -s --no-show-signature -z --format=%H%n%P%n%an%n%ae%n%at%n%cn%n%ce%n%ct%n%B <sha> --`                                                                                                                                                                                                                    |
 | File content            | `show <sha>:<path> --`                                                                                                                                                                                                                                                                                         |
 | Determine diff tool     | `config --get diff.tool`                                                                                                                                                                                                                                                                                       |
+| Resolve hash prefix     | `rev-parse --verify --quiet <sha>^{commit}` (exit code 1 if unknown; T06)                                                                                                                                                                                                                                      |
 | External file diff      | `difftool --no-prompt [-M] [--tool=<t>] <a> [<b>] -- [<alt>] <path>` (`-M` and `<alt>` only on rename)                                                                                                                                                                                                         |
 | External directory diff | `difftool --dir-diff --no-prompt [--tool=<t>] <a> [<b>] --`                                                                                                                                                                                                                                                    |
 
@@ -168,6 +169,19 @@ Parser (T03):
 Field separator `%n` (line break), record separator `\0` via `-z`. No field before the last one can contain `\n` (ident fields come from header lines of the commit object; `%s` joins subject lines with spaces). `%x1f` was unsuitable because author names and emails may contain control characters such as `\x1f`, and a single such commit made the whole log unreadable (review R1). `--skip` is slow for very large repos; alternative (later): stream with `git log` without `--max-count`, read output line by line and pause as needed. For the MVP, `--skip` with blocks of 500 is sufficient, measured in T13.
 
 Empty tree for the root commit: `4b825dc642cb6eb9a060e54bf8d69288fbee4904`, or `git hash-object -t tree /dev/null`; `diff-tree --root` covers the file list, and for the diff content the left side is delivered empty.
+
+GitService (T06):
+
+- `src/core/exec.ts`: `Runner` interface (`run(args, { cwd?, signal?, timeoutMs? }) → Promise<Buffer>`), error classes `GitNotFound`, `NotARepository` and `GitFailed` (properties `exitCode`, `stderr`), and `createExecRunner({ gitPath?, env? })` based on `execFile`. Deviation from the directory structure above: the execFile runner lives in `src/core/` and not in `src/vscode/`, so that the Git calls are tested in Vitest against real Git. The module uses only Node APIs, never `vscode`.
+- Output is returned as a Buffer (binary content of `showFile` stays byte-exact). Limits: output 64 MB, timeout 60 s by default, cancellation via `AbortSignal` (rejects with an `AbortError`).
+- Environment of every call: `LC_ALL=C` (stable messages for the error mapping), `GIT_OPTIONAL_LOCKS=0` (read-only calls do not write the index), `GIT_TERMINAL_PROMPT=0`. `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` are removed from the inherited environment, the repository is always determined by the cwd.
+- Error mapping: no `git` executable → `GitNotFound`; stderr "not a git repository" or "must be run in a work tree" → `NotARepository`; any other exit code ≠ 0, timeout or exceeded output limit → `GitFailed`.
+- `src/core/gitService.ts`: class `GitService`, bound to a repository root (`new GitService(root, runner)`); `GitService.findRoot(startPath, runner)` is static. Methods: `loadCommits(skip, allBranches, path?, query?)`, `filesOfCommit(sha, isMerge)`, `filesBetween(a, b)`, `filesVsWorktree(sha)`, `commitDetails(sha)`, `showFile(rev, path)` (returns a Buffer; a path that does not exist at `rev` raises `GitFailed`, the caller delivers empty content for A/D), `configuredDiffTool()` (`undefined` if not set, i.e. exit code 1). Each method takes optional `{ signal?, timeoutMs? }` as last parameter. Deviation: the file is in `src/core/` and not in `src/vscode/`; the VS Code adapter (T08, T11) wraps it.
+- Search: `parseSearchQuery(query)` splits the search text. `author:<q>` → `--author=<q>`, otherwise `--grep=<q>`; a hash prefix (4–40 hex characters) is additionally resolved as a revision (`revParseCommit`, new row in the table above). If it exists and `skip` is 0, the commit is put first in the result, unless it is already in the list. For this, `logBlock` got the option `revision` that replaces `HEAD`/`--all`.
+- Empty repository (unborn HEAD): `loadCommits` returns `[]` instead of an error. Git's wording for this case differs between versions and is recognized by pattern.
+- `loadCommits` returns at most `maxCount` (500) commits per call; whether more are available is determined by the caller via the number of results (T09).
+- Not in the GitService, to be handled by the caller: Workspace Trust (see "Notes for wave 2"), and `EMPTY_TREE` for SHA-256 repositories, which no method needs so far.
+- Tests: `test/unit/gitService.test.ts` creates the fixture repo with `make-repo.sh` in a temporary directory and checks the methods against real Git, without VS Code.
 
 ## Graph layout (`src/core/graphLayout.ts`)
 
