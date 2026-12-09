@@ -97,7 +97,7 @@ Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 - URI handler, commands `historian.showLog` / `historian.showFileLog`, pending requests via `globalState`, check on activation and on window focus.
 - `PanelManager` (one panel per repo + path), initially with an empty webview.
 
-### [ ] T09 Webview skeleton and commit list
+### [x] T09 Webview skeleton and commit list
 
 - `LogPanel` with CSP, message routing, loading in blocks.
 - Webview: toolbar (search, scope, refresh), virtualized commit list (fixed row height), ref badges, theme colors, keyboard navigation (↑/↓, Enter).

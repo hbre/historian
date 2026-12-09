@@ -57,6 +57,7 @@ src/
     launchRequest.ts         URI parsing, pending request, expiry, workspace matching
     exec.ts                  Runner interface, error classes, execFile runner (Node, no vscode)
     gitService.ts            GitService: typed read-only Git calls, repo detection (T06)
+    searchQuery.ts           search field → grep / author / revision (T09)
   vscode/
     uriHandler.ts
     launchService.ts         globalState, openFolder, request execution
@@ -69,6 +70,7 @@ src/
     main.ts
     state.ts
     commitList.ts
+    listModel.ts             pure helpers: virtualization window, load trigger, keys, ref classes (T09)
     graphRenderer.ts
     detailView.ts
     contextMenu.ts
@@ -238,6 +240,19 @@ type ToWebview =
 ```
 
 `left`/`right` are revisions (`<sha>`, `<sha>^1`, `EMPTY_TREE` or `WORKTREE`). In the MVP, search runs on the host and replaces the list: input `author:<q>` → `git log --author=<q>`, otherwise `--grep=<q>` (never both, Git combines them with AND; fixed text, case-insensitive); a hash prefix (4–40 hex characters) is additionally searched as a revision. In search mode the graph is hidden (`rows` empty, no lanes), because `--grep`/`--author` do not rewrite the parents, and the lines would otherwise lead nowhere.
+
+Implementation (T09):
+
+- `LogPanel` (`src/vscode/logPanel.ts`) does not import `vscode`. It gets the panel as `PanelWebview` (subset of `vscode.Webview`) and the commits from a `CommitSource` with `loadCommits(query: CommitQuery): Promise<Commit[]>`. `CommitQuery` = `{ skip, maxCount, allBranches, path?, grep?, author? }` and maps 1:1 to `logBlock` in `gitArgs.ts`. GitService (T06) implements `CommitSource` (`logBlock` + `parseLog`) and must reject on errors.
+- Routing: `ready` → `init`, then the first block; `loadMore` only if `skip` equals the loaded count and no request is in flight; `refresh`, `setScope`, `search` reload from skip 0 (replace). Other messages go to `onUnhandled` (selection validation, diffs, copy are T11). Incoming messages are validated by `parseToHost`; invalid ones are dropped.
+- Stale responses: each load gets a generation number; a response of a superseded request is dropped.
+- `hasMore` = the block is full (`commits.length >= pageSize`).
+- Graph rows are computed in `LogPanel` with `layoutBlock`, one block at a time; `skip 0` resets the layout. With an active search no rows are sent (`rows: []`), and the layout is not continued.
+- Search (`parseSearchQuery`, `src/core/searchQuery.ts`): `author:<q>` → `author`, otherwise `grep`; a hash prefix (4–40 hex) additionally yields `revision`. **Not yet implemented:** looking up the revision. `CommitQuery` has no revision field yet, so a hash search currently only matches via `--grep`. To be added with T06/T11.
+- Webview: `src/webview/state.ts` (reducer), `listModel.ts` (pure helpers), `commitList.ts` (DOM, fixed row height `ROW_HEIGHT = 24`, only rows in view are rendered). Keyboard: ↑/↓/Home/End/PageUp/PageDown move and select (`selectCommits`), Enter sends `selectCommits` for the selected commit again.
+- Styles: `main.ts` imports `styles.css`; esbuild emits `dist/webview/main.css` next to the bundle, and the host links it (`asWebviewUri`). No separate copy step.
+- Markup of the webview is generated in `buildHtml` (`logPanel.ts`) with the element IDs from `src/shared/webviewIds.ts`. CSP exactly as in "Security" (`style-src <cspSource> 'unsafe-inline'`, no `img-src`).
+- Multi-selection (Ctrl/Cmd-click) and the graph rendering are not part of T09; the graph column in the row is an empty placeholder for T10.
 
 ## Diffs
 

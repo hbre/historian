@@ -1,0 +1,348 @@
+// Webview host of the log view (DESIGN "Architecture", "Message protocol").
+//
+// LogPanel routes the messages between the webview and the commit source, loads commits in
+// blocks and computes the graph rows per block. It does not import `vscode` at runtime: the panel
+// is passed in as `PanelWebview` (a subset of vscode.Webview), the commit source as
+// `CommitSource` (implemented by GitService, T06). That keeps the routing testable with Vitest.
+import { randomBytes } from 'node:crypto';
+import type { ToHost, ToWebview } from '../shared/protocol';
+import type { ChangeStatus, Commit, FileChange, GraphRow } from '../shared/types';
+import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
+import { createLayout, layoutBlock, type LayoutState } from '../core/graphLayout';
+import { isFiltered, parseSearchQuery, type SearchSpec } from '../core/searchQuery';
+
+/** Parameters of one block request. Matches `logBlock` in src/core/gitArgs.ts. */
+export interface CommitQuery {
+  /** Number of commits to skip (`--skip`). */
+  skip: number;
+  /** Block size (`--max-count`). */
+  maxCount: number;
+  /** `--all` instead of `HEAD`. */
+  allBranches: boolean;
+  /** Only commits touching this path (file log). */
+  path?: string;
+  /** Message search (`--grep`); never together with `author`. */
+  grep?: string;
+  /** Author search (`--author`); never together with `grep`. */
+  author?: string;
+}
+
+/**
+ * Source of commits, implemented by GitService (T06): `loadCommits` runs `logBlock`
+ * and returns the parsed commits (`parseLog`). It must reject on errors.
+ */
+export interface CommitSource {
+  loadCommits(query: CommitQuery): Promise<Commit[]>;
+}
+
+/** The part of vscode.Webview that LogPanel uses. */
+export interface PanelWebview {
+  html: string;
+  readonly cspSource: string;
+  postMessage(message: unknown): PromiseLike<boolean>;
+  onDidReceiveMessage(listener: (message: unknown) => void): { dispose(): unknown };
+}
+
+/** Resource URIs of the webview bundle, already converted with `asWebviewUri`. */
+export interface WebviewAssets {
+  scriptUri: string;
+  styleUri: string;
+}
+
+export interface LogPanelOptions {
+  webview: PanelWebview;
+  source: CommitSource;
+  repoName: string;
+  /** Path of a file log, relative to the repo root. */
+  path?: string;
+  /** Block size (setting `historian.pageSize`). */
+  pageSize: number;
+  assets: WebviewAssets;
+  /** Messages that are not handled here yet (selection, diffs, copy); later tasks attach here. */
+  onUnhandled?: (message: ToHost) => void;
+  /** Nonce for the script tag; generated if omitted. */
+  nonce?: string;
+}
+
+/** Random nonce for the CSP (hex, so it is safe in an attribute). */
+export function createNonce(): string {
+  return randomBytes(16).toString('hex');
+}
+
+function escapeAttribute(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+/**
+ * HTML of the webview with the CSP from DESIGN "Security":
+ * `default-src 'none'; script-src 'nonce-…'; style-src <cspSource> 'unsafe-inline'`.
+ */
+export function buildHtml(input: {
+  cspSource: string;
+  nonce: string;
+  scriptUri: string;
+  styleUri: string;
+}): string {
+  const csp = [
+    "default-src 'none'",
+    `script-src 'nonce-${input.nonce}'`,
+    `style-src ${input.cspSource} 'unsafe-inline'`,
+  ].join('; ');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(csp)}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="${escapeAttribute(input.styleUri)}">
+<title>Historian</title>
+</head>
+<body>
+<header id="${ids.toolbar}">
+<span id="${ids.title}"></span>
+<input id="${ids.search}" type="search" placeholder="Search message, author:name or hash" aria-label="Search commits">
+<label><input id="${ids.scope}" type="checkbox" checked> All branches</label>
+<button id="${ids.refresh}" type="button" title="Reload the log">Refresh</button>
+<span id="${ids.status}" aria-live="polite"></span>
+</header>
+<div id="${ids.error}" class="error" hidden></div>
+<main id="${ids.list}" class="commit-list"></main>
+<script nonce="${input.nonce}" src="${escapeAttribute(input.scriptUri)}"></script>
+</body>
+</html>
+`;
+}
+
+const HASH = /^[0-9a-f]{40,64}$/;
+const CHANGE_STATUSES: ReadonlySet<string> = new Set<ChangeStatus>([
+  'A',
+  'M',
+  'D',
+  'R',
+  'C',
+  'T',
+  'U',
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isFileChange(value: unknown): value is FileChange {
+  return (
+    isRecord(value) &&
+    typeof value.status === 'string' &&
+    CHANGE_STATUSES.has(value.status) &&
+    typeof value.path === 'string' &&
+    (value.oldPath === undefined || typeof value.oldPath === 'string') &&
+    (value.similarity === undefined || typeof value.similarity === 'number')
+  );
+}
+
+/**
+ * Validates a message from the webview and returns it typed, or `undefined` if it does not
+ * match the protocol. Nothing from the webview is trusted: unknown types and malformed fields are dropped.
+ */
+export function parseToHost(raw: unknown): ToHost | undefined {
+  if (!isRecord(raw) || typeof raw.type !== 'string') {
+    return undefined;
+  }
+  switch (raw.type) {
+    case 'ready':
+      return { type: 'ready' };
+    case 'refresh':
+      return { type: 'refresh' };
+    case 'loadMore':
+      return Number.isSafeInteger(raw.skip) && (raw.skip as number) >= 0
+        ? { type: 'loadMore', skip: raw.skip as number }
+        : undefined;
+    case 'selectCommits': {
+      const hashes = raw.hashes;
+      if (!Array.isArray(hashes) || hashes.length < 1 || hashes.length > 2) {
+        return undefined;
+      }
+      if (!hashes.every((hash) => typeof hash === 'string' && HASH.test(hash))) {
+        return undefined;
+      }
+      return hashes.length === 1
+        ? { type: 'selectCommits', hashes: [hashes[0] as string] }
+        : { type: 'selectCommits', hashes: [hashes[0] as string, hashes[1] as string] };
+    }
+    case 'compareWorkingTree':
+      return typeof raw.hash === 'string' && HASH.test(raw.hash)
+        ? { type: 'compareWorkingTree', hash: raw.hash }
+        : undefined;
+    case 'openDiff':
+      return typeof raw.left === 'string' &&
+        typeof raw.right === 'string' &&
+        (raw.mode === 'internal' || raw.mode === 'external' || raw.mode === 'default') &&
+        isFileChange(raw.file)
+        ? { type: 'openDiff', mode: raw.mode, left: raw.left, right: raw.right, file: raw.file }
+        : undefined;
+    case 'openDirDiff':
+      return typeof raw.left === 'string' && typeof raw.right === 'string'
+        ? { type: 'openDirDiff', left: raw.left, right: raw.right }
+        : undefined;
+    case 'openFileAtRevision':
+      return typeof raw.hash === 'string' && HASH.test(raw.hash) && typeof raw.path === 'string'
+        ? { type: 'openFileAtRevision', hash: raw.hash, path: raw.path }
+        : undefined;
+    case 'copy':
+      return typeof raw.text === 'string' ? { type: 'copy', text: raw.text } : undefined;
+    case 'setScope':
+      return typeof raw.allBranches === 'boolean'
+        ? { type: 'setScope', allBranches: raw.allBranches }
+        : undefined;
+    case 'search':
+      return typeof raw.query === 'string' ? { type: 'search', query: raw.query } : undefined;
+    default:
+      return undefined;
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * One log view. Commits are loaded in blocks of `pageSize`: the first block on `ready`, further
+ * blocks on `loadMore` (which must name the number of commits already loaded). `refresh`,
+ * `setScope` and `search` replace the list (skip 0).
+ *
+ * Responses of superseded requests are dropped (generation counter), so a slow old response
+ * cannot overwrite the result of a newer search.
+ */
+export class LogPanel {
+  private readonly webview: PanelWebview;
+  private readonly subscription: { dispose(): unknown };
+  private readonly nonce: string;
+  private allBranches = true;
+  private search: SearchSpec = {};
+  private generation = 0;
+  private busy = false;
+  private loaded = 0;
+  private layout: LayoutState = createLayout();
+  private started = false;
+  private disposed = false;
+
+  constructor(private readonly options: LogPanelOptions) {
+    this.webview = options.webview;
+    this.nonce = options.nonce ?? createNonce();
+    this.webview.html = buildHtml({
+      cspSource: this.webview.cspSource,
+      nonce: this.nonce,
+      scriptUri: options.assets.scriptUri,
+      styleUri: options.assets.styleUri,
+    });
+    this.subscription = this.webview.onDidReceiveMessage((raw) => {
+      void this.handleMessage(raw);
+    });
+  }
+
+  /** Routes one message from the webview. Invalid messages are ignored. */
+  async handleMessage(raw: unknown): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    const message = parseToHost(raw);
+    if (message === undefined) {
+      return;
+    }
+    switch (message.type) {
+      case 'ready':
+        if (this.started) {
+          return;
+        }
+        this.started = true;
+        this.post({
+          type: 'init',
+          repoName: this.options.repoName,
+          path: this.options.path,
+          allBranches: this.allBranches,
+        });
+        await this.load(0);
+        return;
+      case 'loadMore':
+        // Ignore a request while another one is in flight or if the skip does not match what is loaded.
+        if (this.busy || message.skip !== this.loaded) {
+          return;
+        }
+        await this.load(message.skip);
+        return;
+      case 'refresh':
+        await this.load(0);
+        return;
+      case 'setScope':
+        this.allBranches = message.allBranches;
+        await this.load(0);
+        return;
+      case 'search':
+        this.search = parseSearchQuery(message.query);
+        await this.load(0);
+        return;
+      default:
+        this.options.onUnhandled?.(message);
+    }
+  }
+
+  /** Stops responding and releases the message listener. */
+  dispose(): void {
+    this.disposed = true;
+    this.generation++;
+    this.subscription.dispose();
+  }
+
+  /**
+   * Loads one block and sends it. `skip === 0` starts a new list: the graph layout is reset,
+   * and with an active search no graph rows are produced (the parents are not rewritten by the search).
+   */
+  private async load(skip: number): Promise<void> {
+    const generation = ++this.generation;
+    this.busy = true;
+    try {
+      const search = this.search;
+      const commits = await this.options.source.loadCommits({
+        skip,
+        maxCount: this.options.pageSize,
+        allBranches: this.allBranches,
+        path: this.options.path,
+        grep: search.grep,
+        author: search.author,
+      });
+      if (this.disposed || generation !== this.generation) {
+        return;
+      }
+      let rows: GraphRow[] = [];
+      if (!isFiltered(search)) {
+        if (skip === 0) {
+          this.layout = createLayout();
+        }
+        const result = layoutBlock(this.layout, commits);
+        this.layout = result.state;
+        rows = result.rows;
+      }
+      this.loaded = skip + commits.length;
+      this.post({
+        type: 'commits',
+        skip,
+        commits,
+        rows,
+        hasMore: commits.length >= this.options.pageSize,
+      });
+    } catch (error) {
+      if (!this.disposed && generation === this.generation) {
+        this.post({ type: 'error', message: errorMessage(error) });
+      }
+    } finally {
+      if (generation === this.generation) {
+        this.busy = false;
+      }
+    }
+  }
+
+  private post(message: ToWebview): void {
+    if (!this.disposed) {
+      void this.webview.postMessage(message);
+    }
+  }
+}

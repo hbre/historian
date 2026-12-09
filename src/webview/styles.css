@@ -1,0 +1,192 @@
+/* Log view styles. Colors come only from the VS Code theme (--vscode-* variables, SPEC F2.7). */
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editor-background);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+#title {
+  font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 30%;
+}
+
+#search {
+  flex: 1;
+  min-width: 120px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  padding: 2px 6px;
+}
+
+#search::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+#toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+#refresh {
+  color: var(--vscode-button-secondaryForeground);
+  background: var(--vscode-button-secondaryBackground);
+  border: none;
+  padding: 2px 10px;
+  cursor: pointer;
+}
+
+#refresh:hover {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+#status {
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+#error {
+  color: var(--vscode-errorForeground);
+  padding: 4px 8px;
+}
+
+#error[hidden] {
+  display: none;
+}
+
+.commit-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+  outline: none;
+}
+
+.commit-list:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.commit-list-content {
+  position: relative;
+  width: 100%;
+}
+
+.commit-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.commit-row:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.commit-row.selected,
+.commit-row.selected:hover {
+  color: var(--vscode-list-activeSelectionForeground);
+  background: var(--vscode-list-activeSelectionBackground);
+}
+
+.cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cell-graph {
+  flex: 0 0 auto;
+}
+
+.cell-message {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cell-author {
+  flex: 0 1 12em;
+  min-width: 0;
+}
+
+.cell-date {
+  flex: 0 0 auto;
+  color: var(--vscode-descriptionForeground);
+}
+
+.cell-hash {
+  flex: 0 0 auto;
+  font-family: var(--vscode-editor-font-family);
+  color: var(--vscode-descriptionForeground);
+}
+
+.commit-row.selected .cell-date,
+.commit-row.selected .cell-hash {
+  color: inherit;
+}
+
+/* Ref badges (SPEC F3 / US3): one badge per ref, kind selects the look. */
+.ref {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-badge-background);
+  font-size: 0.9em;
+  line-height: 1.4;
+  color: var(--vscode-foreground);
+}
+
+.ref-branch {
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+}
+
+.ref-remote {
+  border-style: dashed;
+  opacity: 0.85;
+}
+
+.ref-tag {
+  border-color: var(--vscode-charts-yellow, var(--vscode-badge-background));
+}
+
+.ref-head {
+  border-color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-focusBorder));
+}
+
+.ref-current {
+  font-weight: bold;
+  border-width: 2px;
+}
