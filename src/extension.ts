@@ -9,6 +9,7 @@ import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService'
 import { GitContentProvider } from './vscode/gitContentProvider';
 import { LaunchService } from './vscode/launchService';
 import { PanelManager, type PanelHandle } from './vscode/panelManager';
+import { registerRepositoryView } from './vscode/repositoryView';
 import { recordWebview, type RecordedPanel, type TestApi } from './vscode/testApi';
 import { createTrustRunner, isInWorkspace, isRepoTrusted } from './vscode/trust';
 import { createUriHandler } from './vscode/uriHandler';
@@ -186,6 +187,15 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('historian.showFileLog', (uri?: vscode.Uri) =>
       launch.showFileLog(localPath(uri ?? vscode.window.activeTextEditor?.document.uri)),
     ),
+    // `source` is a repository of the view in the activity bar (URI) or of Source Control.
+    vscode.commands.registerCommand(
+      'historian.showRepositoryLog',
+      (source?: vscode.Uri | vscode.SourceControl) => {
+        const root = localPath(source instanceof vscode.Uri ? source : source?.rootUri);
+        return root === undefined ? launch.showLog() : launch.showFileLog(root);
+      },
+    ),
+    registerRepositoryView(workspaceFolders, runner, showError),
     vscode.window.registerUriHandler(uriHandler),
     vscode.window.onDidChangeWindowState((state) => {
       if (state.focused && !focused) {

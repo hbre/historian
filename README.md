@@ -41,7 +41,7 @@ If the repository is open in the VS Code window that was used last, the log open
 
 ## Usage
 
-Open the log with `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L`, with the command "Historian: Show Log", or with `tgit log`. "Show Log" in the context menu of the Explorer and of editor tabs shows the history of one file or folder.
+Open the log with `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L`, with the command "Historian: Show Log", with the Historian icon in the activity bar, with the "Show Log" button of a repository in the Source Control view, or with `tgit log`. "Show Log" in the context menu of the Explorer and of editor tabs shows the history of one file or folder.
 
 | Action                               | Result                                                                             |
 | ------------------------------------ | ---------------------------------------------------------------------------------- |

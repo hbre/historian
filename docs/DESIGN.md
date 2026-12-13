@@ -68,6 +68,8 @@ src/
     detailController.ts      detail area and context menu messages (T11)
     logPanel.ts              webview host, message routing
     diffService.ts           internal/external
+    repositoryList.ts        repositories of the workspace folders (F1.5)
+    repositoryView.ts        tree view in the activity bar (F1.5)
     gitContentProvider.ts    historian-git:<repo>?ref=<sha>&path=<p>
     config.ts                read settings in a typed way
     trust.ts                 Workspace Trust per repository, restricted runner
@@ -349,6 +351,8 @@ Implementation (T08):
 - `showLog` takes the repo of the active file, otherwise of the first workspace folder that is in a repo. `showFileLog` treats a symlink as the tracked link, unless only its target is in a repo.
 - On window focus, `checkPending` runs at once and again after 1 s, because the stored request may reach the other window's `globalState` after the focus event.
 - Panels use `retainContextWhenHidden`. Closing a panel aborts its running Git calls.
+
+Activity bar and Source Control (F1.5, F1.6): both call `historian.showRepositoryLog`, hidden in the command palette. It takes the URI of a tree entry or the `SourceControl` that VS Code passes to `scm/title` and `scm/sourceControl`; without an argument it behaves like `showLog`. The menu entries are limited to `scmProvider == git`. The view lists only repositories that contain a workspace folder (no nested repositories or submodules) and reloads when the folders change or the view becomes visible.
 
 Known risk: a URI call goes to the most recently focused window. If the repo is not open there, a new window is created; if the folder is already open in *another* window, VS Code focuses that window (openFolder with an existing window). The request is then not picked up automatically there, because the extension is already active. Solution: additionally check `takePending` on `vscode.window.onDidChangeWindowState` (focused). Implemented in T08 and tested manually in T14.
 
