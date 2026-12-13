@@ -61,7 +61,12 @@ jobs:
 
       - run: npm run build
 
-      - run: npm run test:coverage
+      # On Windows the fixture repo tests are skipped, so the coverage threshold cannot be met there
+      - if: runner.os != 'Windows'
+        run: npm run test:coverage
+
+      - if: runner.os == 'Windows'
+        run: npm test
 
       # bin/tgit supports macOS and Linux only
       - if: runner.os != 'Windows'
