@@ -279,16 +279,6 @@ function workspaceIsRepo(folders: readonly string[], repo: string): boolean {
 }
 
 /**
- * `true` if a workspace folder equals the repo or contains it, so that trusting the workspace
- * covers the repository (and its configuration). A folder inside the repo does not. Real paths,
- * as for {@link workspaceContains}.
- */
-export function folderContainsRepo(folders: readonly string[], repo: string): boolean {
-  const repoKey = comparableKey(repo);
-  return folders.some((folder) => isSameOrInside(repoKey, comparableKey(folder)));
-}
-
-/**
  * Evaluates a cached request from `globalState` (purely functional).
  *
  * `stored` is untyped and is fully validated (shape, `repo`/`path` as in

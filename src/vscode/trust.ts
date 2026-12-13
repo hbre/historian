@@ -1,7 +1,7 @@
 // Workspace Trust per repository (DESIGN "Diffs"): VS Code knows trust per window, but a view can
 // show a repository outside of every workspace folder. No runtime `vscode` import.
 import { createExecRunner, type ExecRunnerOptions, type Runner } from '../core/exec';
-import { folderContainsRepo } from '../core/launchRequest';
+import { workspaceContains } from '../core/launchRequest';
 import { realPath } from '../core/repository';
 
 /** Why something is not available; fits an untrusted workspace and a repository outside of it. */
@@ -22,9 +22,12 @@ export interface TrustHost {
   workspaceFolders(): string[];
 }
 
-/** Whether a workspace folder equals or contains the repository (real paths). */
+/**
+ * Whether a workspace folder equals the repository, contains it or lies inside it (real paths). A
+ * trusted subfolder counts for the whole repository, including its `.git/config` above the folder.
+ */
 export function isInWorkspace(folders: readonly string[], repo: string): boolean {
-  return folderContainsRepo(folders.map(realPath), realPath(repo));
+  return workspaceContains(folders.map(realPath), realPath(repo));
 }
 
 export function isRepoTrusted(host: TrustHost, repo: string): boolean {

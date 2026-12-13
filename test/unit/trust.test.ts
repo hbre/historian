@@ -6,9 +6,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createExecRunner, GitFailed } from '../../src/core/exec';
-import { folderContainsRepo } from '../../src/core/launchRequest';
 import { GitService } from '../../src/core/gitService';
-import { createTrustRunner, isRepoTrusted } from '../../src/vscode/trust';
+import { createTrustRunner, isInWorkspace, isRepoTrusted } from '../../src/vscode/trust';
 
 const ISOLATED = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 
@@ -23,12 +22,13 @@ afterAll(() => {
 });
 
 describe('trust per repository', () => {
-  it('needs a workspace folder that equals or contains the repository', () => {
-    expect(folderContainsRepo(['/a/repo'], '/a/repo')).toBe(true);
-    expect(folderContainsRepo(['/x', '/a'], '/a/repo')).toBe(true);
-    expect(folderContainsRepo(['/a/repo/sub'], '/a/repo')).toBe(false);
-    expect(folderContainsRepo(['/a/repo'], '/a/repo2')).toBe(false);
-    expect(folderContainsRepo([], '/a/repo')).toBe(false);
+  it('needs a workspace folder that equals the repository, contains it or lies inside it', () => {
+    expect(isInWorkspace(['/a/repo'], '/a/repo')).toBe(true);
+    expect(isInWorkspace(['/x', '/a'], '/a/repo')).toBe(true);
+    expect(isInWorkspace(['/a/repo/sub'], '/a/repo')).toBe(true);
+    expect(isInWorkspace(['/a/repo'], '/a/repo2')).toBe(false);
+    expect(isInWorkspace(['/a/repo2/sub'], '/a/repo')).toBe(false);
+    expect(isInWorkspace([], '/a/repo')).toBe(false);
   });
 
   it('needs a trusted window as well, and compares real paths', () => {
