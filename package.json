@@ -5,7 +5,7 @@
   "version": "0.0.1",
   "publisher": "hbre",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "GPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "https://github.com/hbre/historian.git"
@@ -138,7 +138,7 @@
     "test:coverage": "vitest run --coverage",
     "compile:integration": "node -e \"fs.rmSync('out',{recursive:true,force:true})\" && tsc -p tsconfig.integration.json",
     "test:integration": "npm run build && npm run compile:integration && vscode-test",
-    "package": "vsce package --skip-license",
+    "package": "vsce package",
     "vscode:prepublish": "npm run typecheck && node esbuild.mjs --production"
   },
   "devDependencies": {

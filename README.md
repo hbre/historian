@@ -100,3 +100,9 @@ In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs auto
 With `VSCODE_PATH=<executable>` the integration tests use an installed VS Code instead of downloading one.
 
 Requirements and architecture: `docs/SPEC.md`, `docs/DESIGN.md`, `docs/TASKS.md`. Performance: `docs/PERFORMANCE.md`. Manual acceptance checklist: `docs/ACCEPTANCE.md`.
+
+## License
+
+Copyright (C) 2026 Henning Bredenkötter. Licensed under the GNU General Public License, version 3 only (`GPL-3.0-only`), see [LICENSE](LICENSE).
+
+Historian is an independent project. It is not affiliated with or endorsed by the TortoiseGit project.
