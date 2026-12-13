@@ -13,7 +13,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createExecRunner, GitFailed, GitNotFound, NotARepository } from '../../src/core/exec';
+import {
+  createExecRunner,
+  GitFailed,
+  GitNotFound,
+  NotARepository,
+  type Runner,
+} from '../../src/core/exec';
 import { GitService, parseSearchQuery } from '../../src/core/gitService';
 import type { Commit } from '../../src/shared/types';
 
@@ -368,10 +374,28 @@ describe('GitService against the fixture repo', () => {
       ).rejects.toMatchObject({ name: 'AbortError' });
     });
 
+    it('passes the timeout on to Git', async () => {
+      const timeouts: (number | undefined)[] = [];
+      const spy: Runner = {
+        run: (args, options) => {
+          timeouts.push(options?.timeoutMs);
+          return runner.run(args, options);
+        },
+        stream: (args, options) => runner.stream(args, options),
+      };
+      await new GitService(repo, spy).loadCommits(0, true, undefined, undefined, {
+        timeoutMs: 12_345,
+      });
+      expect(timeouts).not.toHaveLength(0);
+      expect(timeouts.every((t) => t === 12_345)).toBe(true);
+    });
+
     it('rejects with GitFailed when the timeout is exceeded', async () => {
-      await expect(
-        service.loadCommits(0, true, undefined, undefined, { timeoutMs: 1 }),
-      ).rejects.toBeInstanceOf(GitFailed);
+      // A process that never ends by itself; a real Git can be faster than any timeout
+      const hanging = createExecRunner({ gitPath: process.execPath });
+      const call = hanging.run(['-e', 'setInterval(() => {}, 1000)'], { timeoutMs: 100 });
+      await expect(call).rejects.toBeInstanceOf(GitFailed);
+      await expect(call).rejects.toThrow('timed out');
     });
   });
 });
