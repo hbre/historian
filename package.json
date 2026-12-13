@@ -1,8 +1,8 @@
 {
-  "name": "historian",
+  "name": "historian-for-git",
   "displayName": "Historian for Git",
   "description": "Git log in the style of TortoiseGit: commit graph, file list and diffs (internal or external).",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "hbre",
   "private": true,
   "license": "GPL-3.0-only",

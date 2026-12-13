@@ -39,7 +39,7 @@ A lean VS Code extension that replicates the log dialog of TortoiseGit: commit g
 
 - F1.1 Command `historian.showLog`, default keybinding `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L`.
 - F1.2 Command `historian.showFileLog` in the context menu of the Explorer and editor tabs.
-- F1.3 URI handler `vscode://<publisher>.historian/log?repo=<abs>&path=<rel, optional>`.
+- F1.3 URI handler `vscode://<publisher>.historian-for-git/log?repo=<abs>&path=<rel, optional>`.
   - If `repo` is open in the current window (workspace folder that contains the repo or lies inside it), the view opens there.
   - Otherwise a request `{repo, path, createdAt}` is stored in `globalState` and the folder is opened with `vscode.openFolder` (new window). The extension in the new window reads the request on activation (`onStartupFinished`), executes it and deletes it. Requests older than 60 s are discarded.
 - F1.4 Shell script `bin/tgit` with the subcommand `log [path]`. Unknown subcommands print help. The script determines the repo via `git rev-parse --show-toplevel` and calls the URI with `open` (macOS) or `xdg-open` (Linux).

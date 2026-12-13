@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 import type { Commit } from '../../src/shared/types';
 import type { RecordedPanel, TestApi } from '../../src/vscode/testApi';
 
-export const EXTENSION_ID = 'hbre.historian';
+export const EXTENSION_ID = 'hbre.historian-for-git';
 
 function env(name: string): string {
   const value = process.env[name];

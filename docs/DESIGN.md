@@ -312,7 +312,7 @@ Implementation (T11):
 ```
 tgit log [path]
   └─ root = git rev-parse --show-toplevel; rel = path relative to root
-  └─ open "vscode://<publisher>.historian/log?repo=<root>&path=<rel>"   (values encoded twice)
+  └─ open "vscode://<publisher>.historian-for-git/log?repo=<root>&path=<rel>"   (values encoded twice)
 
 UriHandler.handleUri(uri)
   └─ req = parseLaunchUri(uri.query)                 (core/launchRequest.ts, validated)
@@ -337,7 +337,7 @@ Implementation (T05):
 
 Implementation (T07):
 
-- `bin/tgit` uses the fixed extension ID `hbre.historian`, and `open` if `uname -s` is `Darwin`, otherwise `xdg-open`. It encodes byte by byte (`od`/`printf`); only `A-Za-z0-9-._~` stay literal.
+- `bin/tgit` uses the fixed extension ID `hbre.historian-for-git`, and `open` if `uname -s` is `Darwin`, otherwise `xdg-open`. It encodes byte by byte (`od`/`printf`); only `A-Za-z0-9-._~` stay literal.
 - The repo is the one containing the current directory. A path is made repo-relative with `git -C <dir> rev-parse --show-toplevel/--show-prefix` (no string prefix comparison), so symlinked directories resolve to real paths. A symlink or nested repository (submodule) named by the last component stays unresolved, as the entry the repo tracks; a symlink pointing to the repo root from outside is followed.
 - Paths that do not exist are passed on (deleted files); `..` after a missing directory is an error. Paths in another or nested repository are errors.
 - Exit codes: 0 success, 1 runtime error, 2 usage error.

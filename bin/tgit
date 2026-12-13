@@ -6,7 +6,7 @@
 set -eu
 unset CDPATH
 
-EXTENSION_ID='hbre.historian'
+EXTENSION_ID='hbre.historian-for-git'
 
 usage() {
   cat <<'USAGE'

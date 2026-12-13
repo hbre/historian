@@ -10,7 +10,7 @@ In the root of the clone (`~/repos/historian` below; adapt the path):
 
 ```bash
 npm ci && npm run package
-code --install-extension historian-*.vsix --force
+code --install-extension historian-for-git-*.vsix --force
 mkdir -p ~/.local/bin && ln -sf "$PWD/bin/tgit" ~/.local/bin/tgit
 command -v tgit # must print the link; otherwise add ~/.local/bin to PATH
 sh test/fixtures/make-repo.sh /tmp/hist-demo
