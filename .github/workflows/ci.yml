@@ -44,6 +44,8 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
+          - macos-latest
+          - windows-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -61,7 +63,9 @@ jobs:
 
       - run: npm run test:coverage
 
-      - run: sh test/shell/tgit_test.sh
+      # bin/tgit supports macOS and Linux only
+      - if: runner.os != 'Windows'
+        run: sh test/shell/tgit_test.sh
 
       # VS Code needs a display on Linux
       - if: runner.os == 'Linux'
