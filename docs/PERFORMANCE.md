@@ -52,7 +52,8 @@ Scrolling was measured by moving the list by 3 rows and by one page per frame (2
 ## What remains
 
 - **1.2 million commits, no commit-graph:** the final order arrives after about 7 s. Until then the preview is shown without loading more, and its rows can move when the final list replaces it. A selected commit that is not in the first final block is deselected. `git commit-graph write --reachable` in the repository brings this to about 1 s.
+- **`historian.openInNewWindow`:** the panel moves with the preview. The reload in the new window stops the running walk and starts another one, so the final order arrives about 7 s after the move.
 - **Same repository, no commit-graph:** refresh (the old list stays meanwhile), file log, search and further blocks after a restart of the walk have no preview and take the full walk (about 7 s).
 - **Search** for a rare term reads the whole history until a block is full or the history ends.
-- **Memory:** the paused `git log` keeps its walk: with 1.2 million commits about 430 MB with a commit-graph and 1.3 GB without (resident, includes mapped pack files), 55 to 110 MB with 100,000. It is stopped when the view is closed, the list changes, or nothing was read for 2 minutes (`LOG_IDLE_MS`); the next block then pays for one walk again.
+- **Memory:** the paused `git log` keeps its walk: with 1.2 million commits about 430 MB with a commit-graph and 1.3 GB without (resident, includes mapped pack files), 55 to 110 MB with 100,000. It is stopped when the view is closed, the list changes, or nothing was read for 2 minutes (`LOG_IDLE_MS`); the next block then pays for one walk again. This adds up per open view, hidden tabs included.
 - Not measured: the Linux kernel itself, cold file cache, Linux and Windows, and the start of VS Code by `tgit log`.

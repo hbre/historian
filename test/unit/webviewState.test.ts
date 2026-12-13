@@ -6,6 +6,7 @@ import {
   compareWorktree,
   detailRequest,
   initialState,
+  requestAfter,
   select,
   setLoading,
   setScope,
@@ -195,5 +196,33 @@ describe('preliminary list', () => {
     state = applyMessage(state, commitsMessage(0, 3));
     expect(state.loading).toBe(false);
     expect(state.selected).toEqual([hash(1)]);
+  });
+});
+
+describe('failed topological list after a preview', () => {
+  const failed: ToWebview = { type: 'error', message: 'boom' };
+
+  it('requests the loading detail again and keeps the list marked as preliminary', () => {
+    let state = applyMessage(initialState(), commitsMessage(0, 3));
+    state = select(state, [hash(0), hash(2)]);
+    const preview: ToWebview = { ...commitsMessage(0, 2, false), preliminary: true };
+    state = applyMessage(state, preview);
+    expect(state.detail).toEqual({ status: 'loading' });
+    expect(requestAfter(state, preview)).toBeUndefined();
+
+    state = applyMessage(state, failed);
+    expect(state).toMatchObject({ loading: false, preliminary: true, error: 'boom' });
+    expect(requestAfter(state, failed)).toEqual({ type: 'selectCommits', hashes: [hash(0)] });
+  });
+
+  it('requests nothing without a loading detail, and the final list ends the preview', () => {
+    const preview: ToWebview = { ...commitsMessage(0, 2, false), preliminary: true };
+    let state = applyMessage(initialState(), preview);
+    expect(requestAfter(applyMessage(state, failed), failed)).toBeUndefined();
+    const final = commitsMessage(0, 2);
+    state = applyMessage(state, final);
+    expect(state.preliminary).toBe(false);
+    state = select(state, [hash(1)]);
+    expect(requestAfter(state, final)).toEqual({ type: 'selectCommits', hashes: [hash(1)] });
   });
 });

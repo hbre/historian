@@ -85,11 +85,23 @@ Better still, use a clone of the Linux kernel. Numbers to compare with are in [P
 - [ ] First rows appear in under 1 s after `Cmd+Alt+L` (without a commit-graph they are a preview in date order, replaced after some seconds; `git commit-graph write --reachable` avoids this).
 - [ ] Scrolling with the trackpad is smooth, also after several further blocks have loaded.
 
+Without commit-graph (`rm -f /tmp/hist-big/.git/objects/info/commit-graph; rm -rf /tmp/hist-big/.git/objects/info/commit-graphs`, then reload the window):
+
+- [ ] **Select during the preview:** select one commit, and in a second run two. The file list appears, and the detail area never stays on "loading".
+- [ ] **Search, scope and refresh during the preview:** an older list never replaces a newer one.
+- [ ] **Close the tab** during the preview and after the list is complete: `pgrep -fl "git.*log"` shows no process.
+- [ ] **Idle:** leave the tab for more than 2 minutes. The `git log` process is gone, and scrolling still loads further blocks.
+- [ ] **Restricted Mode:** "Don't Trust" the window. The log opens and loads further blocks.
+
 ## 7. Error cases and CI (F5, criterion 5)
 
 - [ ] `Cmd+Alt+L` in a folder without repository, and in a fresh `git init` folder: an understandable message, no empty or broken view.
-- [ ] After the push, the CI run is green.
+- [ ] **Git missing:** start a second instance with a `PATH` without Git: `env PATH=/nonexistent VSCODE_CLI=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --user-data-dir /tmp/hist-nogit /tmp/hist-demo`. (`VSCODE_CLI` keeps VS Code from reading `PATH` from the login shell). `Cmd+Alt+L` says that Git was not found.
+- [ ] Locally: `VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:integration` passes.
+- [ ] After the push, the CI run is green, including the integration tests on ubuntu and macos.
+
+Not tested: Linux and Windows by hand, and a real clone of the Linux kernel.
 
 ## Cleanup
 
-`rm -rf /tmp/hist-demo /tmp/hist-other /tmp/hist-big`, and undo the settings and the Git configuration changed above.
+`rm -rf /tmp/hist-demo /tmp/hist-other /tmp/hist-big /tmp/hist-nogit`, and undo the settings and the Git configuration changed above.

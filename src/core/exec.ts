@@ -196,6 +196,11 @@ function streamRecords(
     child.stderr.on('data', (chunk: Buffer) => {
       errText = (errText + chunk.toString('utf8')).slice(-8192);
     });
+    // A failing pipe would otherwise be an unhandled `error` event.
+    const onPipeError = (error: Error): void =>
+      stop(new GitFailed(`Reading from Git failed: ${error.message}`, args, null, errText));
+    child.stdout.on('error', onPipeError);
+    child.stderr.on('error', onPipeError);
     child.on('error', (error: NodeJS.ErrnoException) => {
       finish(
         error.code === 'ENOENT'

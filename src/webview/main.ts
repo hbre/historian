@@ -15,6 +15,7 @@ import {
   compareWorktree,
   detailRequest,
   initialState,
+  requestAfter,
   select,
   setLoading,
   setScope,
@@ -182,7 +183,7 @@ function setState(next: ListState): void {
 }
 
 function renderChrome(): void {
-  const { repoName, path, commits, hasMore, loading, error } = state;
+  const { repoName, path, commits, hasMore, loading, preliminary, error } = state;
   elements.title.textContent = path === undefined ? repoName : `${repoName} · ${path}`;
   elements.scope.checked = state.allBranches;
   elements.error.textContent = error ?? '';
@@ -194,6 +195,9 @@ function renderChrome(): void {
     status = commits.length === 0 ? 'Loading…' : `${commits.length} commits, loading…`;
   } else if (commits.length === 0) {
     status = 'No commits';
+  } else if (preliminary) {
+    // The topological list failed; this is what there is.
+    status = `${commits.length} commits, preliminary order`;
   } else {
     status = `${commits.length} commits${hasMore ? ' (more on scroll)' : ''}`;
   }
@@ -225,9 +229,9 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
   }
   const message = data as ToWebview;
   setState(applyMessage(state, message));
-  // After a reload of the list, the kept selection is loaded again (the working tree may differ).
-  if (message.type === 'commits' && message.skip === 0 && message.preliminary !== true) {
-    requestDetail(state);
+  const request = requestAfter(state, message);
+  if (request !== undefined) {
+    post(request);
   }
 });
 

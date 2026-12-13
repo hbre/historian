@@ -29,6 +29,8 @@ export interface ListState {
   hasMore: boolean;
   /** A request to the host is in flight. */
   loading: boolean;
+  /** The list is a preview in date order; the topological one has not arrived. */
+  preliminary: boolean;
   /** Selected commits of the list (at most two); the last one is where the keyboard is. */
   selected: string[];
   /** The single selected commit is compared with the working tree. */
@@ -46,6 +48,7 @@ export function initialState(): ListState {
     rows: [],
     hasMore: false,
     loading: false,
+    preliminary: false,
     selected: [],
     worktree: false,
     detail: { status: 'none' },
@@ -61,7 +64,8 @@ export function initialState(): ListState {
  *   of the old selection is dropped.
  * - `commits` with `skip > 0` appends a block. A block whose `skip` does not match the number of
  *   loaded commits is stale and ignored.
- * - `error` stops loading and shows the message.
+ * - `error` stops loading and shows the message. A preliminary list stays marked as such; a
+ *   `loading` detail area is then requested by `requestAfter`.
  * - `files` and `detailError` fill the detail area; a file list that does not belong to the
  *   current selection is stale and ignored.
  */
@@ -86,6 +90,7 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
           hasMore: message.hasMore,
           // The final list of a preliminary one is still on its way.
           loading: message.preliminary === true,
+          preliminary: message.preliminary === true,
           error: undefined,
           selected: kept,
           worktree: unchanged && state.worktree,
@@ -136,6 +141,21 @@ function belongsToSelection(
     return right === first && details !== undefined;
   }
   return (left === first && right === second) || (left === second && right === first);
+}
+
+/**
+ * The request to send after `message` was applied, if any.
+ *
+ * - After a new list, the kept selection is loaded again (the working tree may differ). Not for a
+ *   preliminary list, which is replaced soon.
+ * - After an error, a detail area that is still loading may wait for nothing: the preview had
+ *   dropped a selected commit, and the final list that would have triggered the request failed.
+ */
+export function requestAfter(state: ListState, message: ToWebview): ToHost | undefined {
+  const needed =
+    (message.type === 'commits' && message.skip === 0 && message.preliminary !== true) ||
+    (message.type === 'error' && state.detail.status === 'loading');
+  return needed ? detailRequest(state) : undefined;
 }
 
 /** Selects commits; unknown hashes are dropped. The file list of the selection is awaited. */

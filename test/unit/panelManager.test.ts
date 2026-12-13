@@ -4,6 +4,7 @@ import { GitFailed, NotARepository, type Runner } from '../../src/core/exec';
 import { GitService } from '../../src/core/gitService';
 import type { ToWebview } from '../../src/shared/protocol';
 import { readConfig, type HistorianConfig } from '../../src/vscode/config';
+import { PREVIEW_DELAY_MS } from '../../src/vscode/logPanel';
 import {
   createCommitSource,
   PanelManager,
@@ -49,10 +50,11 @@ function fakeRunner(reply: (args: readonly string[]) => string | Error): {
   };
 }
 
-function setup(config: Partial<HistorianConfig> = {}) {
-  const { runner, calls } = fakeRunner((args) =>
-    args.includes('--no-walk=unsorted') ? `${HASH}\n` : record,
-  );
+const gitReply = (args: readonly string[]): string =>
+  args.includes('--no-walk=unsorted') ? `${HASH}\n` : record;
+
+function setup(config: Partial<HistorianConfig> = {}, git = fakeRunner(gitReply)) {
+  const { runner, calls } = git;
   const panels: {
     title: string;
     revealed: number;
@@ -157,6 +159,54 @@ describe('PanelManager', () => {
     expect(calls[1]).toContain('--stdin');
     expect(panels[0]?.posted[1]).toMatchObject({ type: 'commits', hasMore: true });
     expect(unhandled).toEqual([['copy', '/x/repo']]);
+  });
+
+  it('moves after the preview and restarts the walk that the reload interrupts', async () => {
+    // Streams that deliver only when the test says so, like a walk through a huge history.
+    const walks: { closed: boolean; finish(): void }[] = [];
+    const git = fakeRunner(gitReply);
+    git.runner.stream = () => {
+      let settle: (result: Buffer | Error) => void = () => undefined;
+      const output = new Promise<Buffer | Error>((resolve) => (settle = resolve));
+      const walk = { closed: false, finish: () => settle(Buffer.from(record)) };
+      walks.push(walk);
+      return {
+        async read() {
+          const result = await output;
+          if (result instanceof Error) {
+            throw result;
+          }
+          return result;
+        },
+        close() {
+          walk.closed = true;
+          settle(new Error('Git call aborted'));
+        },
+      };
+    };
+    const { manager, panels } = setup({ openInNewWindow: true }, git);
+    vi.useFakeTimers();
+    try {
+      await manager.show({ repo: '/x/repo' });
+      panels[0]?.send({ type: 'ready' });
+      await vi.advanceTimersByTimeAsync(PREVIEW_DELAY_MS);
+      expect(panels[0]?.moved).toBe(1);
+
+      panels[0]?.send({ type: 'ready' });
+      await vi.advanceTimersByTimeAsync(PREVIEW_DELAY_MS);
+      expect(walks.map((w) => w.closed)).toEqual([true, false]);
+      walks[1]?.finish();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(panels[0]?.moved).toBe(1);
+      expect(panels[0]?.posted.map((m) => m.type)).not.toContain('error');
+      const last = panels[0]?.posted.at(-1);
+      expect(last).toMatchObject({ type: 'commits', skip: 0 });
+      expect(last).not.toHaveProperty('preliminary');
+    } finally {
+      vi.useRealTimers();
+      manager.dispose();
+    }
   });
 });
 

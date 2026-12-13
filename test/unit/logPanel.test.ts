@@ -639,4 +639,65 @@ describe('LogPanel preview while the topological list is computed', () => {
     expect(previews).toHaveLength(1);
     expect(commitsOf(fake)).toEqual([]);
   });
+
+  it('is ready after the preview, once, also across a reload while the list is computed', async () => {
+    const all = chain(2);
+    const reads: Deferred<Commit[]>[] = [];
+    const source: CommitSource = {
+      loadCommits: () => {
+        reads.push(deferred<Commit[]>());
+        return reads[reads.length - 1]?.promise ?? Promise.resolve([]);
+      },
+      preview: async () => all,
+    };
+    const fake = fakeWebview();
+    const onReady = vi.fn();
+    new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'historian',
+      pageSize: 2,
+      assets: { scriptUri: 'x', styleUri: 'y' },
+      previewDelayMs: 100,
+      onReady,
+    });
+    fake.receive({ type: 'ready' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onReady).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onReady).toHaveBeenCalledTimes(1);
+
+    // Moving the panel reloads the webview while the first read is still running.
+    fake.receive({ type: 'ready' });
+    await vi.advanceTimersByTimeAsync(100);
+    reads[0]?.reject(new Error('aborted'));
+    reads[1]?.resolve(all);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.posted.map((m) => m.type)).toEqual([
+      'init',
+      'commits',
+      'init',
+      'commits',
+      'commits',
+    ]);
+    expect(commitsOf(fake)[2]?.preliminary).toBeUndefined();
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('is ready with the error if the first list fails', async () => {
+    const fake = fakeWebview();
+    const onReady = vi.fn();
+    new LogPanel({
+      webview: fake.webview,
+      source: { loadCommits: () => Promise.reject(new Error('boom')) },
+      repoName: 'historian',
+      pageSize: 2,
+      assets: { scriptUri: 'x', styleUri: 'y' },
+      onReady,
+    });
+    fake.receive({ type: 'ready' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.posted.at(-1)).toEqual({ type: 'error', message: 'boom' });
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
 });

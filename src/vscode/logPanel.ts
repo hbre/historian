@@ -81,7 +81,10 @@ export interface LogPanelOptions {
   /** Block size (setting `historian.pageSize`). */
   pageSize: number;
   assets: WebviewAssets;
-  /** Called once, after the first block for the first `ready` of the webview has been sent. */
+  /**
+   * Called once, after the first list was posted (a preview counts), or the error instead of it.
+   * The webview has finished loading by then.
+   */
   onReady?: () => void;
   /** Messages that are not handled here yet (selection, diffs, copy); later tasks attach here. */
   onUnhandled?: (message: ToHost) => void;
@@ -284,6 +287,7 @@ export class LogPanel {
   private readonly delivered = new Map<string, DeliveredCommit>();
   private layout: LayoutState = createLayout();
   private started = false;
+  private readyReported = false;
   private disposed = false;
 
   constructor(private readonly options: LogPanelOptions) {
@@ -323,9 +327,6 @@ export class LogPanel {
           allBranches: this.allBranches,
         });
         await this.load(0, this.options.pageSize, true);
-        if (!reloaded && !this.disposed) {
-          this.options.onReady?.();
-        }
         return;
       }
       case 'loadMore':
@@ -489,8 +490,14 @@ export class LogPanel {
   }
 
   private post(message: ToWebview): void {
-    if (!this.disposed) {
-      void this.webview.postMessage(message);
+    if (this.disposed) {
+      return;
+    }
+    void this.webview.postMessage(message);
+    // Only a `ready` of the webview leads here, so its script runs.
+    if (!this.readyReported && (message.type === 'commits' || message.type === 'error')) {
+      this.readyReported = true;
+      this.options.onReady?.();
     }
   }
 }
