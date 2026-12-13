@@ -1,6 +1,6 @@
 # Publishing
 
-Nothing is published automatically. Every publication needs the explicit approval of the repository owner.
+Publishing starts only with a pushed tag `v<version>`: `.github/workflows/publish.yml` verifies the tag against `package.json`, publishes to both registries and creates the GitHub release. Pushing the tag is the approval, so only push a tag when the version should go live.
 
 ## Targets
 
@@ -9,7 +9,12 @@ Nothing is published automatically. Every publication needs the explicit approva
 | VS Code Marketplace | VS Code                                | Upload on marketplace.visualstudio.com/manage | Microsoft account that owns publisher `hbre` |
 | Open VSX            | Kiro, VSCodium and other VS Code forks | `ovsx publish`                                | Namespace `hbre` and an Open VSX token       |
 
-Global Azure DevOps PATs were retired on 2026-12-01, so `vsce publish` with `VSCE_PAT` no longer works. To automate the Marketplace later, use [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) from GitHub Actions (`vsce publish --oidc`).
+Global Azure DevOps PATs were retired on 2026-12-01, so `vsce publish` with `VSCE_PAT` no longer works. The Marketplace is published with [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension) (`vsce publish --oidc`) from the release workflow.
+
+### Setup for the release workflow
+
+- Marketplace: in the publisher settings, add a GitHub trusted publisher for `hbre/historian` with the workflow `publish.yml` and the environment `release`.
+- Open VSX: create the repository secret `OVSX_PAT` (Settings → Secrets and variables → Actions). Optionally, add required reviewers to the environment `release`.
 
 ## Before the first publication
 
@@ -19,28 +24,22 @@ Global Azure DevOps PATs were retired on 2026-12-01, so `vsce publish` with `VSC
 - [x] `tgit` is not part of the `.vsix`: the README explains how to get it from a clone.
 - [x] Make the GitHub repository public. The README images, `repository`, `bugs` and `homepage` point to it, so they do not work while it is private.
 - [x] Create the Marketplace publisher `hbre`, or confirm that it exists and belongs to us.
-- [ ] Create the Open VSX account, sign the publisher agreement and create the namespace `hbre`.
-- [ ] Run the manual checklist in `docs/ACCEPTANCE.md`.
-- [ ] Try the `.vsix` in Kiro (`engines.vscode` must not be newer than the VS Code base of Kiro).
+- [x] Create the Open VSX account, sign the publisher agreement and create the namespace `hbre`.
+- [x] Run the manual checklist in `docs/ACCEPTANCE.md`.
+- [x] Try the `.vsix` in Kiro (`engines.vscode` must not be newer than the VS Code base of Kiro).
 
 ## Publish
 
-Build one package from `main` and publish the same file to both registries:
+1. Update the version in `package.json` and `CHANGELOG.md`, merge to `main`.
+2. Tag `v<version>` on `main` and push the tag. The release workflow does the rest: checks, `.vsix`, Marketplace, Open VSX, GitHub release.
 
-```bash
-npm ci && npm run package
-```
+Manual fallback (for example if the workflow fails after the Marketplace step):
 
-1. Marketplace: on marketplace.visualstudio.com/manage, select publisher `hbre` and upload `historian-for-git-<version>.vsix`.
-2. Open VSX: `ovsx` reads the token from `OVSX_PAT`. Create the namespace once, then publish:
+- Marketplace: on marketplace.visualstudio.com/manage, select publisher `hbre` and upload `historian-for-git-<version>.vsix`.
+- Open VSX: `OVSX_PAT=<token> npx ovsx publish historian-for-git-<version>.vsix`. Namespace creation is a one-time step: `npx ovsx create-namespace hbre`.
+- For a verified namespace, claim it with an issue in [EclipseFdn/open-vsx.org](https://github.com/EclipseFdn/open-vsx.org).
 
-```bash
-npx ovsx create-namespace hbre
-npx ovsx publish historian-for-git-<version>.vsix
-```
-
-3. For a verified namespace, claim it with an issue in [EclipseFdn/open-vsx.org](https://github.com/EclipseFdn/open-vsx.org).
-4. Tag `v<version>` and create a GitHub release with the `.vsix`.
+A version that already exists in a registry cannot be published again, so bump the version before retrying.
 
 Tokens never go into the repository.
 
