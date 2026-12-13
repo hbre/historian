@@ -1,4 +1,4 @@
-# Historian
+# Historian for Git
 
 A read-only Git log for VS Code in the style of the TortoiseGit log dialog: commit graph with branches, tags and remotes, the changed files of a commit, and diffs on double-click, internal in VS Code or in an external tool such as Beyond Compare (`git difftool`). It starts from VS Code or from the terminal with `tgit log`.
 
