@@ -24,11 +24,11 @@ Reload open VS Code windows. In VS Code, open `/tmp/hist-demo` once and trust it
 If VS Code asks whether Historian for Git may open the link, allow it. In every case the tab is titled `Log: hist-demo` (or the file name), and the commits are listed.
 
 - [ ] **VS Code closed** (`Cmd+Q`): `cd /tmp/hist-demo/src && tgit log`. VS Code starts and shows the log of the whole repository. A new window is opened unless the restored window already has the repository.
-- [ ] **VS Code running, repository open** in the window used last: `tgit log`. The log opens in that window; a second `tgit log` only focuses the tab.
+- [x] **VS Code running, repository open** in the window used last: `tgit log`. The log opens in that window; a second `tgit log` only focuses the tab.
 - [ ] **Other window in front** (only another folder, e.g. `hist-other`, is open): `cd /tmp/hist-demo && tgit log`. A new window with `hist-demo` opens and shows the log.
 - [ ] **Focus change between two windows:** open `hist-demo` in window A and `hist-other` in window B, click B last, then run `tgit log` in `/tmp/hist-demo` in an external terminal. Window A comes to the front and shows the log within about 1 s. No third window opens, and B shows nothing.
 - [ ] **File and folder:** `cd /tmp/hist-demo/src && tgit log main.txt` shows `Log: main.txt` with only its commits. `tgit log .` shows `Log: src`.
-- [ ] **Outside a repository:** `cd /tmp && tgit log` prints an error in the terminal and opens nothing.
+- [x] **Outside a repository:** `cd /tmp && tgit log` prints an error in the terminal and opens nothing.
 
 ## 2. Beyond Compare (criterion 3)
 
