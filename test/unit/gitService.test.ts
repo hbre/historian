@@ -46,7 +46,7 @@ function find(commits: Commit[], subject: string): Commit {
 beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'historian-t06-'));
   repo = join(tmp, 'fixture');
-  execFileSync('/bin/sh', [MAKE_REPO, repo], { stdio: 'ignore' });
+  execFileSync('sh', [MAKE_REPO, repo], { stdio: 'ignore' });
   service = new GitService(repo, runner);
   all = await service.loadCommits(0, true);
   main = await service.loadCommits(0, false);
@@ -168,7 +168,7 @@ describe.skipIf(process.platform === 'win32')('GitService against the fixture re
   describe('snapshot of the start commits', () => {
     const copyRepo = (name: string) => {
       const copy = join(tmp, name);
-      execFileSync('/bin/sh', [MAKE_REPO, copy], { stdio: 'ignore' });
+      execFileSync('sh', [MAKE_REPO, copy], { stdio: 'ignore' });
       const git = (...args: string[]) =>
         execFileSync(
           'git',
@@ -352,7 +352,7 @@ describe.skipIf(process.platform === 'win32')('GitService against the fixture re
   describe('working tree comparison', () => {
     it('reports modified files against the working tree', async () => {
       const copy = join(tmp, 'worktree');
-      execFileSync('/bin/sh', [MAKE_REPO, copy], { stdio: 'ignore' });
+      execFileSync('sh', [MAKE_REPO, copy], { stdio: 'ignore' });
       writeFileSync(join(copy, 'README.md'), 'changed\n');
       const files = await new GitService(copy, runner).filesVsWorktree('HEAD');
       expect(files).toEqual([{ status: 'M', path: 'README.md' }]);

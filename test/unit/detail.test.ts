@@ -40,7 +40,7 @@ let commits: Commit[];
 beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'historian-t11-'));
   repo = join(tmp, 'fixture');
-  execFileSync('/bin/sh', [MAKE_REPO, repo], { stdio: 'ignore' });
+  execFileSync('sh', [MAKE_REPO, repo], { stdio: 'ignore' });
   service = new GitService(repo, runner);
   commits = await service.loadCommits(0, true);
 });
