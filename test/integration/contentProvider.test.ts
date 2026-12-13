@@ -23,7 +23,12 @@ suite('historian-git: documents', () => {
   });
 
   test('delivers the file at a revision, also with special characters in the name', async () => {
-    for (const path of ['README.md', 'file with spaces.txt', 'tab\tname.txt', 'Grüße.txt']) {
+    const paths = ['README.md', 'file with spaces.txt', 'Grüße.txt'];
+    // Windows does not allow a tab in a file name, so the fixture repo has no such file there.
+    if (process.platform !== 'win32') {
+      paths.push('tab\tname.txt');
+    }
+    for (const path of paths) {
       assert.equal(await read(uri(repo, head, path)), git(repo, 'show', `${head}:${path}`), path);
     }
     const previous = git(repo, 'show', `${head}^:README.md`);
