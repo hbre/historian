@@ -13,7 +13,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createExecRunner, GitFailed, GitNotFound, NotARepository } from '../../src/core/exec';
+import {
+  createExecRunner,
+  GitFailed,
+  GitNotFound,
+  NotARepository,
+  type Runner,
+} from '../../src/core/exec';
 import { GitService, parseSearchQuery } from '../../src/core/gitService';
 import type { Commit } from '../../src/shared/types';
 
@@ -70,11 +76,11 @@ describe('parseSearchQuery', () => {
   });
 });
 
-describe.skipIf(process.platform === 'win32')('GitService against the fixture repo', () => {
+describe('GitService against the fixture repo', () => {
   describe('findRoot', () => {
     it('resolves the repository root from a subfolder', async () => {
       const root = await GitService.findRoot(join(repo, 'src'), runner);
-      expect(realpathSync(root)).toBe(realpathSync(repo));
+      expect(realpathSync.native(root)).toBe(realpathSync.native(repo));
     });
 
     it('throws NotARepository outside a repository', async () => {
@@ -368,78 +374,91 @@ describe.skipIf(process.platform === 'win32')('GitService against the fixture re
       ).rejects.toMatchObject({ name: 'AbortError' });
     });
 
+    it('passes the timeout on to Git', async () => {
+      const timeouts: (number | undefined)[] = [];
+      const spy: Runner = {
+        run: (args, options) => {
+          timeouts.push(options?.timeoutMs);
+          return runner.run(args, options);
+        },
+        stream: (args, options) => runner.stream(args, options),
+      };
+      await new GitService(repo, spy).loadCommits(0, true, undefined, undefined, {
+        timeoutMs: 12_345,
+      });
+      expect(timeouts).not.toHaveLength(0);
+      expect(timeouts.every((t) => t === 12_345)).toBe(true);
+    });
+
     it('rejects with GitFailed when the timeout is exceeded', async () => {
-      await expect(
-        service.loadCommits(0, true, undefined, undefined, { timeoutMs: 1 }),
-      ).rejects.toBeInstanceOf(GitFailed);
+      // A process that never ends by itself; a real Git can be faster than any timeout
+      const hanging = createExecRunner({ gitPath: process.execPath });
+      const call = hanging.run(['-e', 'setInterval(() => {}, 1000)'], { timeoutMs: 100 });
+      await expect(call).rejects.toBeInstanceOf(GitFailed);
+      await expect(call).rejects.toThrow('timed out');
     });
   });
 });
 
-describe.skipIf(process.platform === 'win32')(
-  'GitService.openLog (one walk, read in blocks)',
-  () => {
-    it('reads the same commits as the log blocks, block by block', async () => {
-      const starts = await service.startPoints(true);
-      const log = service.openLog({ skip: 0, allBranches: true, starts });
-      const blocks = [await log.read(5), await log.read(5), await log.read(100)];
-      log.close();
-      expect(blocks.map((b) => b.length)).toEqual([5, 5, all.length - 10]);
-      expect(blocks.flat()).toEqual(all);
-      expect(await service.openLog({ skip: 14, allBranches: true }).read(100)).toEqual(
-        all.slice(14),
-      );
-    });
+describe('GitService.openLog (one walk, read in blocks)', () => {
+  it('reads the same commits as the log blocks, block by block', async () => {
+    const starts = await service.startPoints(true);
+    const log = service.openLog({ skip: 0, allBranches: true, starts });
+    const blocks = [await log.read(5), await log.read(5), await log.read(100)];
+    log.close();
+    expect(blocks.map((b) => b.length)).toEqual([5, 5, all.length - 10]);
+    expect(blocks.flat()).toEqual(all);
+    expect(await service.openLog({ skip: 14, allBranches: true }).read(100)).toEqual(all.slice(14));
+  });
 
-    it('returns nothing for an empty snapshot or an empty repository', async () => {
-      const empty = join(tmp, 'empty-stream');
-      execFileSync('git', ['init', '--quiet', empty]);
-      expect(await service.openLog({ skip: 0, allBranches: true, starts: [] }).read(5)).toEqual([]);
-      const other = new GitService(empty, runner);
-      expect(await other.openLog({ skip: 0, allBranches: false }).read(5)).toEqual([]);
-    });
+  it('returns nothing for an empty snapshot or an empty repository', async () => {
+    const empty = join(tmp, 'empty-stream');
+    execFileSync('git', ['init', '--quiet', empty]);
+    expect(await service.openLog({ skip: 0, allBranches: true, starts: [] }).read(5)).toEqual([]);
+    const other = new GitService(empty, runner);
+    expect(await other.openLog({ skip: 0, allBranches: false }).read(5)).toEqual([]);
+  });
 
-    it('rejects like a normal call and after close or abort', async () => {
-      const plain = join(tmp, 'plain-stream');
-      mkdirSync(plain);
-      const outside = new GitService(plain, runner).openLog({ skip: 0, allBranches: true });
-      await expect(outside.read(1)).rejects.toBeInstanceOf(NotARepository);
+  it('rejects like a normal call and after close or abort', async () => {
+    const plain = join(tmp, 'plain-stream');
+    mkdirSync(plain);
+    const outside = new GitService(plain, runner).openLog({ skip: 0, allBranches: true });
+    await expect(outside.read(1)).rejects.toBeInstanceOf(NotARepository);
 
-      const missing = new GitService(repo, createExecRunner({ gitPath: join(tmp, 'no-git') }));
-      await expect(missing.openLog({ skip: 0, allBranches: true }).read(1)).rejects.toBeInstanceOf(
-        GitNotFound,
-      );
+    const missing = new GitService(repo, createExecRunner({ gitPath: join(tmp, 'no-git') }));
+    await expect(missing.openLog({ skip: 0, allBranches: true }).read(1)).rejects.toBeInstanceOf(
+      GitNotFound,
+    );
 
-      const closed = service.openLog({ skip: 0, allBranches: true });
-      await closed.read(1);
-      closed.close();
-      await expect(closed.read(1)).rejects.toMatchObject({ name: 'AbortError' });
+    const closed = service.openLog({ skip: 0, allBranches: true });
+    await closed.read(1);
+    closed.close();
+    await expect(closed.read(1)).rejects.toMatchObject({ name: 'AbortError' });
 
-      const abort = new AbortController();
-      const aborted = service.openLog({ skip: 0, allBranches: true }, { signal: abort.signal });
-      const pending = aborted.read(5);
-      abort.abort();
-      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
-      const late = service.openLog({ skip: 0, allBranches: true }, { signal: abort.signal });
-      await expect(late.read(1)).rejects.toMatchObject({ name: 'AbortError' });
-    });
+    const abort = new AbortController();
+    const aborted = service.openLog({ skip: 0, allBranches: true }, { signal: abort.signal });
+    const pending = aborted.read(5);
+    abort.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    const late = service.openLog({ skip: 0, allBranches: true }, { signal: abort.signal });
+    await expect(late.read(1)).rejects.toMatchObject({ name: 'AbortError' });
+  });
 
-    it('delivers a history larger than the pipe buffers', async () => {
-      const big = join(tmp, 'long-stream');
-      execFileSync('git', ['init', '--quiet', '--initial-branch=main', big]);
-      const stream = Array.from(
-        { length: 2000 },
-        (_, i) =>
-          `commit refs/heads/main\ncommitter A <a@x> ${1_700_000_000 + i} +0000\ndata 120\n${'x'.repeat(119)}\n\n`,
-      ).join('');
-      execFileSync('git', ['-C', big, 'fast-import', '--quiet'], { input: stream });
-      const log = new GitService(big, runner).openLog({ skip: 0, allBranches: true });
-      let total = 0;
-      for (let block = await log.read(300); block.length > 0; block = await log.read(300)) {
-        total += block.length;
-      }
-      log.close();
-      expect(total).toBe(2000);
-    });
-  },
-);
+  it('delivers a history larger than the pipe buffers', async () => {
+    const big = join(tmp, 'long-stream');
+    execFileSync('git', ['init', '--quiet', '--initial-branch=main', big]);
+    const stream = Array.from(
+      { length: 2000 },
+      (_, i) =>
+        `commit refs/heads/main\ncommitter A <a@x> ${1_700_000_000 + i} +0000\ndata 120\n${'x'.repeat(119)}\n\n`,
+    ).join('');
+    execFileSync('git', ['-C', big, 'fast-import', '--quiet'], { input: stream });
+    const log = new GitService(big, runner).openLog({ skip: 0, allBranches: true });
+    let total = 0;
+    for (let block = await log.read(300); block.length > 0; block = await log.read(300)) {
+      total += block.length;
+    }
+    log.close();
+    expect(total).toBe(2000);
+  });
+});

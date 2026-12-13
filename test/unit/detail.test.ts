@@ -137,7 +137,7 @@ const select = (...hashes: string[]): ToHost => ({
   hashes: hashes as [string],
 });
 
-describe.skipIf(process.platform === 'win32')('detail area against the fixture repo', () => {
+describe('detail area against the fixture repo', () => {
   let s: Setup;
   beforeEach(() => {
     s = setup();
@@ -341,7 +341,7 @@ describe.skipIf(process.platform === 'win32')('detail area against the fixture r
   });
 });
 
-describe.skipIf(process.platform === 'win32')('spawnDetached with git difftool', () => {
+describe('spawnDetached with git difftool', () => {
   const launch = (args: string[]) =>
     new Promise<string>((resolve) => {
       const log = args.at(-1) === '--' ? 'dir.log' : 'file.log';
@@ -395,7 +395,7 @@ describe.skipIf(process.platform === 'win32')('spawnDetached with git difftool',
   });
 });
 
-describe.skipIf(process.platform === 'win32')('GitContentProvider', () => {
+describe('GitContentProvider', () => {
   const provider = new GitContentProvider(
     (root) => new GitService(root, runner),
     (root) => root === repo,

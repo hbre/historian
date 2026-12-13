@@ -35,7 +35,7 @@ describe('trust per repository', () => {
     const repo = join(tmp, 'repo');
     const link = join(tmp, 'link');
     mkdirSync(repo);
-    symlinkSync(repo, link);
+    symlinkSync(repo, link, 'junction');
     const host = (trusted: boolean, folders: string[]) => ({
       isWorkspaceTrusted: () => trusted,
       workspaceFolders: () => folders,
@@ -46,7 +46,7 @@ describe('trust per repository', () => {
   });
 });
 
-describe.skipIf(process.platform === 'win32')('partial clone with a missing blob', () => {
+describe('partial clone with a missing blob', () => {
   let clone: string;
 
   const git = (cwd: string, ...args: string[]) =>
