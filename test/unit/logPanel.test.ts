@@ -239,13 +239,81 @@ describe('LogPanel', () => {
     expect(block?.type === 'commits' && block.rows).toHaveLength(2);
   });
 
-  it('initializes only once on a second ready', async () => {
+  it('starts over with an empty search when the webview is reloaded', async () => {
     const { source, calls } = pageSource(3);
     const { fake, panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'search', query: 'fix' });
     await panel.handleMessage({ type: 'ready' });
-    expect(fake.posted.filter((m) => m.type === 'init')).toHaveLength(1);
-    expect(calls).toHaveLength(1);
+    expect(fake.posted.filter((m) => m.type === 'init')).toHaveLength(2);
+    expect(calls[2]).toMatchObject({ skip: 0, grep: undefined });
+  });
+
+  it('puts a commit found by hash first and pages without counting it', async () => {
+    const all = chain(6);
+    const calls: CommitQuery[] = [];
+    const source: CommitSource = {
+      async loadCommits(query) {
+        calls.push({ ...query });
+        return all.slice(query.skip, query.skip + query.maxCount);
+      },
+      findCommit: async () => all[3],
+    };
+    const { fake, panel } = makePanel(source);
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'search', query: 'abcd' });
+    await panel.handleMessage({ type: 'loadMore', skip: 3 });
+    await panel.handleMessage({ type: 'loadMore', skip: 4 });
+
+    expect(calls.slice(1).map((q) => q.skip)).toEqual([0, 2, 4]);
+    const shown = fake.posted
+      .slice(2)
+      .flatMap((m) => (m.type === 'commits' ? m.commits.map((c) => c.hash) : []));
+    expect(shown).toEqual([3, 0, 1, 2, 4, 5].map(hash));
+  });
+
+  it('does not look up a revision for a plain text search', async () => {
+    let lookups = 0;
+    const source: CommitSource = {
+      loadCommits: async () => [],
+      findCommit: async () => {
+        lookups++;
+        return undefined;
+      },
+    };
+    const { panel } = makePanel(source);
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'search', query: 'fix' });
+    expect(lookups).toBe(0);
+  });
+
+  it('explains an empty log, but not an empty search result', async () => {
+    const source: CommitSource = { loadCommits: async () => [] };
+    const { fake, panel } = makePanel(source);
+    await panel.handleMessage({ type: 'ready' });
+    expect(fake.posted[fake.posted.length - 1]).toEqual({
+      type: 'error',
+      message: 'This repository has no commits yet.',
+    });
+
+    await panel.handleMessage({ type: 'setScope', allBranches: false });
+    expect(fake.posted[fake.posted.length - 1]).toEqual({
+      type: 'error',
+      message: 'The current branch has no commits yet.',
+    });
+
+    await panel.handleMessage({ type: 'search', query: 'fix' });
+    expect(fake.posted[fake.posted.length - 1]).toMatchObject({ type: 'commits' });
+  });
+
+  it('names the path of an empty file log', async () => {
+    const source: CommitSource = { loadCommits: async () => [] };
+    const { fake, panel } = makePanel(source, { path: 'new.txt' });
+    await panel.handleMessage({ type: 'ready' });
+    expect(fake.posted[fake.posted.length - 1]).toEqual({
+      type: 'error',
+      message: 'No commits found for "new.txt".',
+    });
   });
 
   it('loads the next block on loadMore with the loaded count as skip', async () => {

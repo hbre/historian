@@ -1,0 +1,180 @@
+// PanelManager with fake panels; config and the GitService connection.
+import { describe, expect, it } from 'vitest';
+import { GitFailed, NotARepository, type Runner } from '../../src/core/exec';
+import { GitService } from '../../src/core/gitService';
+import type { ToWebview } from '../../src/shared/protocol';
+import { readConfig, type HistorianConfig } from '../../src/vscode/config';
+import {
+  createCommitSource,
+  PanelManager,
+  panelTitle,
+  type PanelHandle,
+} from '../../src/vscode/panelManager';
+
+const HASH = 'a'.repeat(40);
+const record = `${HASH}\n\nAda\nada@example.com\n1700000000\n\nfirst\0`;
+
+function fakeRunner(reply: (args: readonly string[]) => string | Error): {
+  runner: Runner;
+  calls: string[][];
+} {
+  const calls: string[][] = [];
+  return {
+    calls,
+    runner: {
+      async run(args) {
+        calls.push([...args]);
+        const result = reply(args);
+        if (result instanceof Error) {
+          throw result;
+        }
+        return Buffer.from(result);
+      },
+    },
+  };
+}
+
+function setup(config: Partial<HistorianConfig> = {}) {
+  const { runner, calls } = fakeRunner(() => record);
+  const panels: {
+    title: string;
+    revealed: number;
+    moved: number;
+    posted: ToWebview[];
+    send(message: unknown): void;
+    close(): void;
+  }[] = [];
+  const unhandled: unknown[] = [];
+  const manager = new PanelManager({
+    createPanel(title) {
+      let receive: (message: unknown) => void = () => undefined;
+      let disposed: () => void = () => undefined;
+      const fake = {
+        title,
+        revealed: 0,
+        moved: 0,
+        posted: [] as ToWebview[],
+        send: (message: unknown) => receive(message),
+        close: () => disposed(),
+      };
+      panels.push(fake);
+      const handle: PanelHandle = {
+        webview: {
+          html: '',
+          cspSource: 'csp',
+          async postMessage(message: unknown) {
+            fake.posted.push(message as ToWebview);
+            return true;
+          },
+          onDidReceiveMessage(listener) {
+            receive = listener;
+            return { dispose: () => undefined };
+          },
+        },
+        assets: { scriptUri: 's', styleUri: 'c' },
+        reveal: () => fake.revealed++,
+        moveToNewWindow: async () => fake.moved++,
+        onDidDispose: (listener) => (disposed = listener),
+        dispose: () => fake.close(),
+      };
+      return handle;
+    },
+    createService: (repo) => new GitService(repo, runner),
+    config: () => ({ ...readConfig({ get: () => undefined }), ...config }),
+    onUnhandled: (message, session) => unhandled.push([message.type, session.repo]),
+  });
+  return { manager, panels, calls, unhandled };
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('PanelManager', () => {
+  it('titles the panel after the repository or the file', () => {
+    expect(panelTitle({ repo: '/x/repo' })).toBe('Log: repo');
+    expect(panelTitle({ repo: '/x/repo', path: 'src/a.txt' })).toBe('Log: a.txt');
+  });
+
+  it('keeps one panel per repository and path until it is closed', async () => {
+    const { manager, panels } = setup();
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    expect(panels).toHaveLength(2);
+    expect(panels[0]?.revealed).toBe(1);
+    expect(panels[0]?.moved).toBe(0);
+
+    panels[0]?.close();
+    await manager.show({ repo: '/x/repo' });
+    expect(panels).toHaveLength(3);
+    manager.dispose();
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    expect(panels).toHaveLength(4);
+  });
+
+  it('feeds the view from Git with the configured page size', async () => {
+    const { manager, panels, calls, unhandled } = setup({ pageSize: 1, openInNewWindow: true });
+    await manager.show({ repo: '/x/repo' });
+    panels[0]?.send({ type: 'ready' });
+    await flush();
+    panels[0]?.send({ type: 'copy', text: 'x' });
+    await flush();
+
+    expect(panels[0]?.moved).toBe(1);
+    expect(calls[0]).toContain('--max-count=1');
+    expect(panels[0]?.posted[1]).toMatchObject({ type: 'commits', hasMore: true });
+    expect(unhandled).toEqual([['copy', '/x/repo']]);
+  });
+});
+
+describe('createCommitSource', () => {
+  it('words Git errors for the user', async () => {
+    const { runner } = fakeRunner(() => new NotARepository('fatal: not a git repository'));
+    const source = createCommitSource(new GitService('/x/repo', runner));
+    await expect(source.loadCommits({ skip: 0, maxCount: 1, allBranches: true })).rejects.toThrow(
+      '"/x/repo" is not inside a Git repository.',
+    );
+  });
+
+  it('returns no hit for an unknown hash', async () => {
+    const { runner } = fakeRunner(() => new GitFailed('unknown', [], 1, ''));
+    const source = createCommitSource(new GitService('/x/repo', runner));
+    expect(await source.findCommit?.('abcd')).toBeUndefined();
+  });
+
+  it('returns a hit only if the commit itself touches the path', async () => {
+    const other = 'b'.repeat(40);
+    const { runner } = fakeRunner((args) => (args.includes('rev-parse') ? `${other}\n` : record));
+    const source = createCommitSource(new GitService('/x/repo', runner));
+    expect(await source.findCommit?.('bbbb', 'a.txt')).toBeUndefined();
+  });
+});
+
+describe('readConfig', () => {
+  it('reads the settings', () => {
+    const values: Record<string, unknown> = {
+      defaultDiff: 'external',
+      externalDiffTool: ' bc ',
+      openInNewWindow: true,
+      pageSize: 50,
+    };
+    expect(readConfig({ get: (key) => values[key] })).toEqual({
+      defaultDiff: 'external',
+      externalDiffTool: 'bc',
+      openInNewWindow: true,
+      pageSize: 50,
+    });
+  });
+
+  it('falls back to the defaults for missing or invalid values', () => {
+    const defaults = {
+      defaultDiff: 'internal',
+      externalDiffTool: '',
+      openInNewWindow: false,
+      pageSize: 500,
+    };
+    expect(readConfig({ get: () => undefined })).toEqual(defaults);
+    for (const pageSize of [0, 1.5, -3, '10']) {
+      expect(readConfig({ get: (key) => (key === 'pageSize' ? pageSize : 7) })).toEqual(defaults);
+    }
+  });
+});

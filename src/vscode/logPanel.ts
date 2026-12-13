@@ -3,7 +3,7 @@
 // LogPanel routes the messages between the webview and the commit source, loads commits in
 // blocks and computes the graph rows per block. It does not import `vscode` at runtime: the panel
 // is passed in as `PanelWebview` (a subset of vscode.Webview), the commit source as
-// `CommitSource` (implemented by GitService, T06). That keeps the routing testable with Vitest.
+// `CommitSource` (backed by GitService). That keeps the routing testable with Vitest.
 import { randomBytes } from 'node:crypto';
 import type { ToHost, ToWebview } from '../shared/protocol';
 import type { ChangeStatus, Commit, FileChange, GraphRow } from '../shared/types';
@@ -28,11 +28,13 @@ export interface CommitQuery {
 }
 
 /**
- * Source of commits, implemented by GitService (T06): `loadCommits` runs `logBlock`
+ * Source of commits, backed by GitService (see panelManager.ts): `loadCommits` runs `logBlock`
  * and returns the parsed commits (`parseLog`). It must reject on errors.
  */
 export interface CommitSource {
   loadCommits(query: CommitQuery): Promise<Commit[]>;
+  /** The commit named by a hash prefix, `undefined` if there is none (for the search). */
+  findCommit?(revision: string, path?: string): Promise<Commit | undefined>;
 }
 
 /** The part of vscode.Webview that LogPanel uses. */
@@ -204,10 +206,26 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Message for an unfiltered log without any commit (SPEC F5). */
+function emptyMessage(allBranches: boolean, path: string | undefined): string {
+  if (path !== undefined) {
+    return `No commits found for "${path}".`;
+  }
+  return allBranches
+    ? 'This repository has no commits yet.'
+    : 'The current branch has no commits yet.';
+}
+
 /**
  * One log view. Commits are loaded in blocks of `pageSize`: the first block on `ready`, further
  * blocks on `loadMore` (which must name the number of commits already loaded). `refresh`,
  * `setScope` and `search` replace the list (skip 0).
+ *
+ * A search for a hash prefix puts the matching commit first. It does not count for `--skip`, and
+ * it is dropped from later blocks, so `loaded` (shown) and `gitSkip` (read from Git) can differ.
+ *
+ * A second `ready` means the webview was reloaded (e.g. moved into its own window): the view
+ * starts over with an empty search field.
  *
  * Responses of superseded requests are dropped (generation counter), so a slow old response
  * cannot overwrite the result of a newer search.
@@ -221,6 +239,8 @@ export class LogPanel {
   private generation = 0;
   private busy = false;
   private loaded = 0;
+  private gitSkip = 0;
+  private pinned: string | undefined;
   private layout: LayoutState = createLayout();
   private started = false;
   private disposed = false;
@@ -251,7 +271,7 @@ export class LogPanel {
     switch (message.type) {
       case 'ready':
         if (this.started) {
-          return;
+          this.search = {};
         }
         this.started = true;
         this.post({
@@ -301,16 +321,27 @@ export class LogPanel {
     this.busy = true;
     try {
       const search = this.search;
-      const commits = await this.options.source.loadCommits({
-        skip,
-        maxCount: this.options.pageSize,
-        allBranches: this.allBranches,
-        path: this.options.path,
-        grep: search.grep,
-        author: search.author,
-      });
+      const gitSkip = skip === 0 ? 0 : this.gitSkip;
+      const [block, hit] = await Promise.all([
+        this.options.source.loadCommits({
+          skip: gitSkip,
+          maxCount: this.options.pageSize,
+          allBranches: this.allBranches,
+          path: this.options.path,
+          grep: search.grep,
+          author: search.author,
+        }),
+        skip === 0 && search.revision !== undefined
+          ? this.options.source.findCommit?.(search.revision, this.options.path)
+          : undefined,
+      ]);
       if (this.disposed || generation !== this.generation) {
         return;
+      }
+      const pinned = skip === 0 ? hit?.hash : this.pinned;
+      let commits = pinned === undefined ? block : block.filter((c) => c.hash !== pinned);
+      if (hit !== undefined) {
+        commits = [hit, ...commits];
       }
       let rows: GraphRow[] = [];
       if (!isFiltered(search)) {
@@ -322,13 +353,19 @@ export class LogPanel {
         rows = result.rows;
       }
       this.loaded = skip + commits.length;
+      this.gitSkip = gitSkip + block.length;
+      this.pinned = pinned;
       this.post({
         type: 'commits',
         skip,
         commits,
         rows,
-        hasMore: commits.length >= this.options.pageSize,
+        hasMore: block.length >= this.options.pageSize,
       });
+      if (skip === 0 && commits.length === 0 && !isFiltered(search)) {
+        // After `commits`, which clears the error box of the webview.
+        this.post({ type: 'error', message: emptyMessage(this.allBranches, this.options.path) });
+      }
     } catch (error) {
       if (!this.disposed && generation === this.generation) {
         this.post({ type: 'error', message: errorMessage(error) });

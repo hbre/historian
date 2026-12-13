@@ -9,6 +9,8 @@
 // - Argument lists come from `gitArgs.ts` only; this file contains no Git argument strings.
 // - Search (`loadCommits`): `author:<q>` → author search, otherwise message search. A hash prefix
 //   (4–40 hex characters) is additionally resolved as a revision and prepended, if it exists.
+//   The parsing lives in `searchQuery.ts`. The log view uses the two halves separately
+//   (`loadBlock` and `findCommit`), because it has to page without counting the prepended hit.
 // - Empty repository (no commits): `loadCommits` returns `[]` instead of an error.
 // - `configuredDiffTool` returns `undefined` if `diff.tool` is not set (exit code 1).
 
@@ -27,6 +29,9 @@ import {
   showFile as showFileArgs,
 } from './gitArgs';
 import { parseCommitDetails, parseLog } from './logParser';
+import { parseSearchQuery } from './searchQuery';
+
+export { parseSearchQuery };
 
 export interface CallOptions {
   /** Cancellation of the Git call. */
@@ -35,44 +40,25 @@ export interface CallOptions {
   timeoutMs?: number;
 }
 
-/** Interpretation of the search field of the log view. */
-export interface SearchQuery {
-  /** Text for `--grep` (message). */
+/** One block of the log, search text already interpreted (see `logBlock`). */
+export interface BlockQuery {
+  /** Number of commits to skip (paging). */
+  skip: number;
+  /** Block size; default of `logBlock` if omitted. */
+  maxCount?: number;
+  /** `--all` instead of `HEAD`. */
+  allBranches: boolean;
+  /** Only commits that touch this path (relative to the root). */
+  path?: string;
+  /** Message search; never together with `author`. */
   grep?: string;
-  /** Text for `--author`. */
+  /** Author search; never together with `grep`. */
   author?: string;
-  /** Lowercase hash prefix (4–40 hex characters) that is additionally searched as a revision. */
-  revision?: string;
 }
 
-const HASH_PREFIX_RE = /^[0-9a-f]{4,40}$/i;
-const AUTHOR_PREFIX_RE = /^author:/i;
 // Git's wording for an unborn HEAD differs between versions ("ambiguous argument", "bad revision", …).
 const EMPTY_REPO_RE =
   /(?:bad|unknown) revision 'HEAD'|ambiguous argument 'HEAD'|does not have any commits yet/i;
-
-/**
- * Splits the search text into the parts that are passed to `logBlock`.
- *
- * - `author:<q>` → `author` (empty `<q>` → no search)
- * - otherwise `grep` (fixed text, case-insensitive)
- * - a hash prefix (not in `author:` form) is additionally `revision`
- */
-export function parseSearchQuery(query: string): SearchQuery {
-  const text = query.trim();
-  if (text.length === 0) {
-    return {};
-  }
-  if (AUTHOR_PREFIX_RE.test(text)) {
-    const author = text.replace(AUTHOR_PREFIX_RE, '').trim();
-    return author.length > 0 ? { author } : {};
-  }
-  const result: SearchQuery = { grep: text };
-  if (HASH_PREFIX_RE.test(text)) {
-    result.revision = text.toLowerCase();
-  }
-  return result;
-}
 
 function decode(buffer: Buffer): string {
   return buffer.toString('utf8');
@@ -111,8 +97,43 @@ export class GitService {
     return root;
   }
 
+  /** One block of the log (`logBlock`). Empty repository → `[]`. */
+  async loadBlock(query: BlockQuery, options: CallOptions = {}): Promise<Commit[]> {
+    try {
+      return parseLog(await this.text(logBlock({ ...query, path: nonEmpty(query.path) }), options));
+    } catch (error) {
+      if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
   /**
-   * One block of the log (`logBlock`). Empty repository → `[]`.
+   * The commit named by a revision (hash prefix), or `undefined` if it is unknown, ambiguous or,
+   * with a path, does not touch that path.
+   */
+  async findCommit(
+    revision: string,
+    path?: string,
+    options: CallOptions = {},
+  ): Promise<Commit | undefined> {
+    const hash = await this.resolveCommit(revision, options);
+    if (hash === undefined) {
+      return undefined;
+    }
+    const [hit] = parseLog(
+      await this.text(
+        logBlock({ allBranches: false, revision: hash, maxCount: 1, path: nonEmpty(path) }),
+        options,
+      ),
+    );
+    // With a path, `log` walks on to the nearest ancestor that touches it; that is not a hit.
+    return hit?.hash === hash ? hit : undefined;
+  }
+
+  /**
+   * One block of the log for a search text. Empty repository → `[]`.
    *
    * @param skip number of commits to skip (paging)
    * @param allBranches `--all` instead of `HEAD`
@@ -126,44 +147,16 @@ export class GitService {
     query?: string,
     options: CallOptions = {},
   ): Promise<Commit[]> {
-    const pathArg = path === undefined || path.length === 0 ? undefined : path;
     const search = parseSearchQuery(query ?? '');
-    let commits: Commit[];
-    try {
-      commits = parseLog(
-        await this.text(
-          logBlock({
-            allBranches,
-            skip,
-            path: pathArg,
-            grep: search.grep,
-            author: search.author,
-          }),
-          options,
-        ),
-      );
-    } catch (error) {
-      if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
-        return [];
-      }
-      throw error;
+    const commits = await this.loadBlock(
+      { skip, allBranches, path, grep: search.grep, author: search.author },
+      options,
+    );
+    if (search.revision === undefined || skip !== 0) {
+      return commits;
     }
-
-    if (search.revision !== undefined && skip === 0) {
-      const hash = await this.resolveCommit(search.revision, options);
-      if (hash !== undefined) {
-        const [hit] = parseLog(
-          await this.text(
-            logBlock({ allBranches: false, revision: hash, maxCount: 1, path: pathArg }),
-            options,
-          ),
-        );
-        if (hit !== undefined) {
-          commits = [hit, ...commits.filter((c) => c.hash !== hit.hash)];
-        }
-      }
-    }
-    return commits;
+    const hit = await this.findCommit(search.revision, path, options);
+    return hit === undefined ? commits : [hit, ...commits.filter((c) => c.hash !== hit.hash)];
   }
 
   /**
@@ -246,6 +239,10 @@ export class GitService {
   private async text(args: readonly string[], options: CallOptions): Promise<string> {
     return decode(await this.runner.run(args, runOptions(options, this.root)));
   }
+}
+
+function nonEmpty(path: string | undefined): string | undefined {
+  return path === undefined || path.length === 0 ? undefined : path;
 }
 
 function runOptions(options: CallOptions, cwd: string): RunOptions {

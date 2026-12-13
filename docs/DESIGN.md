@@ -58,6 +58,7 @@ src/
     exec.ts                  Runner interface, error classes, execFile runner (Node, no vscode)
     gitService.ts            GitService: typed read-only Git calls, repo detection (T06)
     searchQuery.ts           search field → grep / author / revision (T09)
+    repository.ts            path → repo + relative path, realpath, error wording (T08)
   vscode/
     uriHandler.ts
     launchService.ts         globalState, openFolder, request execution
@@ -182,6 +183,7 @@ GitService (T06):
 - Search: `parseSearchQuery(query)` splits the search text. `author:<q>` → `--author=<q>`, otherwise `--grep=<q>`; a hash prefix (4–40 hex characters) is additionally resolved as a revision (`revParseCommit`, new row in the table above). If it exists and `skip` is 0, the commit is put first in the result, unless it is already in the list. For this, `logBlock` got the option `revision` that replaces `HEAD`/`--all`.
 - Empty repository (unborn HEAD): `loadCommits` returns `[]` instead of an error. Git's wording for this case differs between versions and is recognized by pattern.
 - `loadCommits` returns at most `maxCount` (500) commits per call; whether more are available is determined by the caller via the number of results (T09).
+- `loadBlock({ skip, maxCount, allBranches, path?, grep?, author? })` and `findCommit(revision, path?)` are what the log view uses (block size = `historian.pageSize`); `loadCommits` combines the two.
 - Not in the GitService, to be handled by the caller: Workspace Trust (see "Notes for wave 2"), and `EMPTY_TREE` for SHA-256 repositories, which no method needs so far.
 - Tests: `test/unit/gitService.test.ts` creates the fixture repo with `make-repo.sh` in a temporary directory and checks the methods against real Git, without VS Code.
 
@@ -256,7 +258,9 @@ Implementation (T09):
 - Stale responses: each load gets a generation number; a response of a superseded request is dropped.
 - `hasMore` = the block is full (`commits.length >= pageSize`).
 - Graph rows are computed in `LogPanel` with `layoutBlock`, one block at a time; `skip 0` resets the layout. With an active search no rows are sent (`rows: []`), and the layout is not continued.
-- Search (`parseSearchQuery`, `src/core/searchQuery.ts`): `author:<q>` → `author`, otherwise `grep`; a hash prefix (4–40 hex) additionally yields `revision`. **Not yet implemented:** looking up the revision. `CommitQuery` has no revision field yet, so a hash search currently only matches via `--grep`. To be added with T06/T11.
+- Search (`parseSearchQuery`, `src/core/searchQuery.ts`, also used by GitService): `author:<q>` → `author`, otherwise `grep`; a hash prefix additionally yields `revision`. `CommitSource.findCommit(revision, path?)` looks it up (`GitService.findCommit`; with a path only if the commit itself touches it). LogPanel puts the hit first, drops it from later blocks and counts `--skip` separately from the number of commits shown; `hasMore` refers to the block read from Git.
+- A second `ready` means the webview was reloaded: LogPanel sends `init` again, clears the search and reloads from skip 0.
+- An unfiltered first block without commits is followed by an `error` message (no commits in the repository / current branch / for the path).
 - Webview: `src/webview/state.ts` (reducer), `listModel.ts` (pure helpers), `commitList.ts` (DOM, fixed row height `ROW_HEIGHT = 24`, only rows in view are rendered). Keyboard: ↑/↓/Home/End/PageUp/PageDown move and select (`selectCommits`), Enter sends `selectCommits` for the selected commit again.
 - Styles: `main.ts` imports `styles.css`; esbuild emits `dist/webview/main.css` next to the bundle, and the host links it (`asWebviewUri`). No separate copy step.
 - Markup of the webview is generated in `buildHtml` (`logPanel.ts`) with the element IDs from `src/shared/webviewIds.ts`. CSP exactly as in "Security" (`style-src <cspSource> 'unsafe-inline'`, no `img-src`).
@@ -303,6 +307,14 @@ Implementation (T07):
 - Exit codes: 0 success, 1 runtime error, 2 usage error.
 - Tests: `test/shell/tgit_test.sh` (CI job `build-test`), round trip through `parseLaunchUri`.
 - `bin/**` is excluded from the `.vsix`; `tgit` is installed by symlink from a clone.
+
+Implementation (T08):
+
+- `LaunchService` and `PanelManager` do not import `vscode` at runtime; `extension.ts` supplies the editor functions.
+- URI and stored requests pass `resolveRequest`: the folder must exist and be in a work tree; the real repo root is used, and a subfolder given as `repo` is rebased into `path`.
+- `showLog` takes the repo of the active file, otherwise of the first workspace folder that is in a repo. `showFileLog` treats a symlink as the tracked link, unless only its target is in a repo.
+- On window focus, `checkPending` runs at once and again after 1 s, because the stored request may reach the other window's `globalState` after the focus event.
+- Panels use `retainContextWhenHidden`. Closing a panel aborts its running Git calls.
 
 Known risk: a URI call goes to the most recently focused window. If the repo is not open there, a new window is created; if the folder is already open in *another* window, VS Code focuses that window (openFolder with an existing window). The request is then not picked up automatically there, because the extension is already active. Solution: additionally check `takePending` on `vscode.window.onDidChangeWindowState` (focused). Implemented in T08 and tested manually in T14.
 

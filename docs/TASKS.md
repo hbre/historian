@@ -92,7 +92,7 @@ Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 - Tests with `bats` or a simple shell test script in CI; `shellcheck` green.
 - README section: installation via symlink to `~/.local/bin/tgit`.
 
-### [ ] T08 Start: `uriHandler`, `launchService`, commands
+### [x] T08 Start: `uriHandler`, `launchService`, commands
 
 - URI handler, commands `historian.showLog` / `historian.showFileLog`, pending requests via `globalState`, check on activation and on window focus.
 - `PanelManager` (one panel per repo + path), initially with an empty webview.
