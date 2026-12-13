@@ -40,21 +40,21 @@ git config --global diff.tool bc
 
 Quit VS Code and start it from the Dock, so that the test does not depend on the `PATH` of a terminal. Open the log of `/tmp/hist-demo`.
 
-- [ ] **File:** select "Extend app.txt", right-click `src/app.txt`, "Diff (external)". Beyond Compare opens with the old content left and the new content right.
-- [ ] **Rename:** select "Rename app.txt to main.txt", same action. Both sides have content.
-- [ ] **Directory, one commit:** right-click a commit, "Compare entire commit externally". Beyond Compare opens a folder comparison with exactly the changed files.
-- [ ] **Directory, two commits:** `Cmd`-click two commits, right-click one of them, "Compare selected commits externally". Older left, newer right.
-- [ ] **Double-click:** set `historian.defaultDiff` to `external` and double-click a file. Beyond Compare opens.
-- [ ] **Without Git configuration:** unset `diff.tool`; "Diff (external)" shows "No external diff tool is configured" with "Open Settings". Then set `historian.externalDiffTool` to `bc`; Beyond Compare opens again. Reset both settings.
+- [x] **File:** select "Extend app.txt", right-click `src/app.txt`, "Diff (external)". Beyond Compare opens with the old content left and the new content right.
+- [x] **Rename:** select "Rename app.txt to main.txt", same action. Both sides have content.
+- [x] **Directory, one commit:** right-click a commit, "Compare entire commit externally". Beyond Compare opens a folder comparison with exactly the changed files.
+- [x] **Directory, two commits:** `Cmd`-click two commits, right-click one of them, "Compare selected commits externally". Older left, newer right.
+- [x] **Double-click:** set `historian.defaultDiff` to `external` and double-click a file. Beyond Compare opens.
+- [x] **Without Git configuration:** unset `diff.tool`; "Diff (external)" shows "No external diff tool is configured" with "Open Settings". Then set `historian.externalDiffTool` to `bc`; Beyond Compare opens again. Reset both settings.
 
 ## 3. Comparing and diffs in the view (criterion 4)
 
 In the log of `/tmp/hist-demo`:
 
-- [ ] **Double-click** a file: the diff opens beside the log, and the log keeps the focus.
-- [ ] **Two commits:** `Cmd`-click two commits. Both are highlighted, the detail area shows "Comparing two commits" with From (older) and To (newer), whatever the click order. `Cmd`-click one again: back to one commit.
-- [ ] **Working tree:** edit `README.md` without committing, right-click a commit, "Compare with working tree". The file is listed; double-click shows your edit on the right.
-- [ ] **File menu:** "Open file in this version" opens the old content; it is disabled for a deleted file. "Copy path" and, in the commit menu, "Copy hash" put the text into the clipboard.
+- [x] **Double-click** a file: the diff opens beside the log, and the log keeps the focus.
+- [x] **Two commits:** `Cmd`-click two commits. Both are highlighted, the detail area shows "Comparing two commits" with From (older) and To (newer), whatever the click order. `Cmd`-click one again: back to one commit.
+- [x] **Working tree:** edit `README.md` without committing, right-click a commit, "Compare with working tree". The file is listed; double-click shows your edit on the right.
+- [x] **File menu:** "Open file in this version" opens the old content; it is disabled for a deleted file. "Copy path" and, in the commit menu, "Copy hash" put the text into the clipboard.
 
 ## 4. Mouse, keyboard and window
 
