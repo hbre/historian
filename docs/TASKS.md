@@ -150,7 +150,7 @@ Order: T15 first, then T16 to T18 in parallel.
 
 SPEC F6 in `GitActions`, including the stash flow. Tests against real Git with a bare remote, including a conflicting `stash pop`.
 
-### [ ] T17 New worktree
+### [x] T17 New worktree
 
 SPEC F7: `worktreePath.ts`, `worktree add`, `info/exclude`. Tests for both locations, from a linked worktree, slashes in branch names, occupied folders.
 

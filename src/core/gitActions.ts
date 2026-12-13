@@ -7,13 +7,22 @@
 // - Every action reads the current state itself and does not trust what the view showed.
 
 import { randomUUID } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+} from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import { ActionError, CheckedOutElsewhere, NotMerged, WouldOverwrite } from './actionErrors';
 import {
   branchRefs,
   checkBranchName,
+  checkIgnore,
+  gitCommonDir,
   gitPath,
   remoteNames,
   stashList,
@@ -29,6 +38,7 @@ import {
   type StashEntry,
   type Worktree,
 } from './repoParsers';
+import { proposedWorktreePath, WORKTREES_DIR, type WorktreeLocation } from './worktreePath';
 
 export * from './actionErrors';
 
@@ -67,6 +77,13 @@ export interface TrackingTarget {
   /** The existing local branch of that name; it is used as it is. */
   local?: RefEntry;
 }
+
+/** What a new worktree checks out (SPEC F7.2); never a detached HEAD. */
+export type WorktreeSource =
+  | { kind: 'branch'; branch: string }
+  /** A remote-tracking branch: a new tracking branch, or the existing local one. */
+  | { kind: 'remote'; remoteBranch: string }
+  | { kind: 'newBranch'; branch: string; sha: string };
 
 /** Files that mark an unfinished operation whose state a stash would destroy. */
 const OPERATION_FILES = [
@@ -112,6 +129,20 @@ function typedError(error: unknown, branch: string): unknown {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** A new worktree needs a path that is free or an empty folder (SPEC F7.3). */
+function assertFree(path: string): void {
+  let entries: string[];
+  try {
+    entries = readdirSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw new ActionError(`"${path}" cannot be used as a worktree folder.`, messageOf(error));
+  }
+  if (entries.length > 0) {
+    throw new ActionError(`The folder "${path}" is not empty.`);
+  }
 }
 
 export class GitActions {
@@ -214,6 +245,119 @@ export class GitActions {
   /** `git fetch --all --prune` (SPEC F6.6). */
   async fetch(): Promise<void> {
     await this.write(writes.fetchAll());
+  }
+
+  /** The branches at this commit that a new worktree can check out (SPEC F7.2). */
+  async worktreeBranches(sha: string): Promise<WorktreeSource[]> {
+    const [refs, trees] = await Promise.all([this.refs(), this.worktrees()]);
+    const busy = new Set(trees.map((tree) => tree.branch));
+    const choices: WorktreeSource[] = [];
+    for (const ref of refs.filter((r) => r.sha === sha && r.symref === undefined)) {
+      if (ref.kind === 'local' && !busy.has(ref.name)) {
+        choices.push({ kind: 'branch', branch: ref.name });
+      } else if (ref.kind === 'remote') {
+        const { localName } = await this.trackingTarget(ref.name);
+        if (!busy.has(localName)) choices.push({ kind: 'remote', remoteBranch: ref.name });
+      }
+    }
+    return choices;
+  }
+
+  /** The path F7.3 proposes, relative to the main worktree also in a linked one. */
+  async proposeWorktreePath(location: WorktreeLocation, branch: string): Promise<string> {
+    return proposedWorktreePath(location, (await this.mainWorktree()).path, branch);
+  }
+
+  /**
+   * `git worktree add` (SPEC F7). Below `.worktrees/` of the main worktree, that folder is also
+   * added to `info/exclude`, so that `git status` stays clean.
+   *
+   * @returns the branch of the new worktree
+   * @throws CheckedOutElsewhere
+   */
+  async addWorktree(path: string, source: WorktreeSource): Promise<{ branch: string }> {
+    if (!isAbsolute(path)) {
+      throw new ActionError(`The worktree path must be absolute: "${path}"`);
+    }
+    assertFree(path);
+    const { args, branch } = await this.prepareWorktree(path, source);
+    const main = await this.mainWorktree();
+    try {
+      await this.write(args);
+    } catch (error) {
+      throw typedError(error, branch);
+    }
+    if (!main.bare) {
+      await this.excludeWorktreesDir(main.path, path);
+    }
+    return { branch };
+  }
+
+  private async mainWorktree(): Promise<Worktree> {
+    const [main] = await this.worktrees();
+    if (main === undefined) {
+      throw new ActionError('Git lists no worktree.');
+    }
+    return main;
+  }
+
+  private async prepareWorktree(
+    path: string,
+    source: WorktreeSource,
+  ): Promise<{ args: string[]; branch: string }> {
+    switch (source.kind) {
+      case 'newBranch':
+        assertHash(source.sha);
+        await this.assertNewBranchName(source.branch);
+        return {
+          args: writes.worktreeAdd(path, { name: source.branch, start: source.sha, track: false }),
+          branch: source.branch,
+        };
+      case 'remote': {
+        const { remote, localName, local } = await this.trackingTarget(source.remoteBranch);
+        if (local !== undefined) {
+          return this.prepareWorktree(path, { kind: 'branch', branch: localName });
+        }
+        await this.assertNewBranchName(localName);
+        const start = remote.refName;
+        return {
+          args: writes.worktreeAdd(path, { name: localName, start, track: true }),
+          branch: localName,
+        };
+      }
+      case 'branch': {
+        const { branch } = source;
+        const refs = await this.refs();
+        if (!refs.some((ref) => ref.kind === 'local' && ref.name === branch)) {
+          throw new ActionError(`There is no local branch "${branch}".`);
+        }
+        const tree = (await this.worktrees()).find((t) => t.branch === branch);
+        if (tree !== undefined) {
+          throw new CheckedOutElsewhere(branch, tree.path);
+        }
+        return { args: writes.worktreeAdd(path, branch), branch };
+      }
+    }
+  }
+
+  /** F7.4: adds `.worktrees/` to `info/exclude` if `path` is below it and it is not ignored. */
+  private async excludeWorktreesDir(main: string, path: string): Promise<void> {
+    const inside = relative(realPathOrSelf(main), realPathOrSelf(path)).split(sep);
+    if (inside.length < 2 || inside[0] !== WORKTREES_DIR) return;
+    const entry = `${WORKTREES_DIR}/`;
+    try {
+      await this.read(checkIgnore(entry), { cwd: main });
+      return;
+    } catch (error) {
+      // Exit code 1: not ignored.
+      if (!(error instanceof GitFailed && error.exitCode === 1)) throw error;
+    }
+    const common = resolve(main, (await this.read(gitCommonDir(), { cwd: main })).trimEnd());
+    const file = join(common, 'info', 'exclude');
+    mkdirSync(join(common, 'info'), { recursive: true });
+    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    const separator = text === '' || text.endsWith('\n') ? '' : '\n';
+    appendFileSync(file, `${separator}${entry}\n`);
   }
 
   /** The `git switch` call for a target, after checking that the target exists and is free. */
