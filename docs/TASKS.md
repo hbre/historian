@@ -1,4 +1,4 @@
-# TASKS: Historian (MVP)
+# TASKS: Historian
 
 Reference: [SPEC.md](SPEC.md), [DESIGN.md](DESIGN.md).
 
@@ -18,6 +18,8 @@ Reference: [SPEC.md](SPEC.md), [DESIGN.md](DESIGN.md).
 | 1 Core logic     | T02 – T05 | yes, 4 subagents | Haiku/Sonnet         | 2                  |
 | 2 Extension + UI | T06 – T11 | partially        | Sonnet               | 3                  |
 | 3 Acceptance     | T12 – T14 | no               | Sonnet + manual      | 4                  |
+
+Iteration 2 (branch and worktree actions): waves 4 and 5, see below.
 
 Review gates: R0 after T01, R1 after wave 1, R2 after wave 2, R3 final acceptance (each Opus).
 
@@ -133,3 +135,43 @@ ______________________________________________________________________
 Note: package, README and the checklist [ACCEPTANCE.md](ACCEPTANCE.md) are done; the `.vsix` was checked in a VS Code with a temporary profile. **The manual run of ACCEPTANCE.md by the user (including Beyond Compare) is still pending.**
 
 **Review R3** final acceptance.
+
+______________________________________________________________________
+
+## Wave 4: Git actions in the core (iteration 2)
+
+Order: T15 first, then T16 to T18 in parallel.
+
+### [ ] T15 Write calls and foundations
+
+`gitWriteArgs.ts`, `GitActions` skeleton with typed errors (would overwrite, checked out elsewhere, not merged, lease rejected), parsers for `for-each-ref`, `remote` and `worktree list`. Unit tests.
+
+### [ ] T16 Switch, detached, new branch, fetch
+
+SPEC F6 in `GitActions`, including the stash flow. Tests against real Git with a bare remote, including a conflicting `stash pop`.
+
+### [ ] T17 New worktree
+
+SPEC F7: `worktreePath.ts`, `worktree add`, `info/exclude`. Tests for both locations, from a linked worktree, slashes in branch names, occupied folders.
+
+### [ ] T18 Delete branch
+
+SPEC F8: merged check, commit count, remote deletion with lease, worktree removal. Tests for every case of F8.4 to F8.7.
+
+**Review R4** after T15 to T18. Data loss is the main risk.
+
+## Wave 5: UI (iteration 2)
+
+### [ ] T19 Context menus, protocol, controller
+
+Context menu on ref badges (and new commit menu entries), `refAction`, `canWrite`, `ActionController`, progress, errors, reload, fetch button.
+
+### [ ] T20 Dialogs and settings
+
+QuickPick/InputBox/confirmation flows of F6 to F8, the two settings in `package.json`, restricted configurations.
+
+### [ ] T21 Integration tests, acceptance, README
+
+Integration tests for the message flow, ACCEPTANCE.md for iteration 2, README.
+
+**Review R5** after T19 to T21.

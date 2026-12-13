@@ -1,4 +1,4 @@
-# DESIGN: Historian (MVP)
+# DESIGN: Historian
 
 Reference: [SPEC.md](SPEC.md). This document defines architecture, modules, interfaces and data formats. Deviations during implementation are noted here.
 
@@ -393,3 +393,65 @@ Implementation (T12):
 - Test API (addition to the design): in `ExtensionMode.Test` only, `activate` returns `TestApi` (`src/vscode/testApi.ts`): the URI handler, and per panel the messages received from the real webview and posted to it, plus `send` to handle a message as if the webview had sent it (a test cannot click in a webview). In all other modes `activate` returns `undefined` and nothing is recorded.
 - Proof that the webview runs: with `historian.pageSize = 3` its script has to send `ready`, render the delivered commits and then request the further blocks by itself.
 - Not covered automatically: clicks, keys and rendering inside the webview, opening another window (`openFolder`, stored requests, window focus), delivery of a `vscode://` URI by the operating system, the external diff tool and Restricted Mode.
+
+## Writing actions (iteration 2, SPEC F6 to F8)
+
+### Modules
+
+```
+core/gitWriteArgs.ts     argument lists of all writing calls (gitArgs.ts stays read-only)
+core/gitActions.ts       GitActions: switch, stash flow, worktree, delete, fetch; typed errors
+core/worktreePath.ts     proposed worktree path, sanitized directory name
+vscode/actionController.ts  dialogs (QuickPick, InputBox, modal warning), progress, reload
+```
+
+`core` decides (what is merged, what needs confirmation), `ActionController` only asks and reports. `ActionController` does not import `vscode` at runtime, like `DetailController`.
+
+### Git calls
+
+Writing calls use their own prefix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false`, without `protocol.allow=never`, which stays on all read calls. Runner environment as before (`LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`); timeout 5 minutes (hooks, network).
+
+| Purpose                | Arguments                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| Branches and upstreams | `for-each-ref --format=… refs/heads refs/remotes` (read-only)                            |
+| Remote names           | `remote` (read-only; a remote name may contain `/`)                                      |
+| Worktrees              | `worktree list --porcelain -z` (read-only, `-z` needs Git 2.36, else parse lines)        |
+| Name check             | `check-ref-format --branch <name>` (read-only)                                           |
+| Merged check           | `merge-base --is-ancestor <tip> <base>`, `rev-list --count <tip> --not <remaining refs>` |
+| Switch                 | `switch --no-guess <branch>`, `switch --track -c <branch> <remote>/<branch>`             |
+| Detached / new branch  | `switch --detach <sha>`, `switch -c <name> <sha>`, `branch <name> <sha>`                 |
+| Stash                  | `stash push --include-untracked -m <text>`, `stash pop --index`, fallback `stash pop`    |
+| New worktree           | `worktree add <path> <branch>`, `worktree add -b <name> [--track] <path> <start>`        |
+| Remove worktree        | `worktree remove <path>`                                                                 |
+| Delete local           | `branch -d <name>`, `branch -D <name>`                                                   |
+| Delete remote          | `push --force-with-lease=refs/heads/<b>:<sha> <remote> :refs/heads/<b>`                  |
+| Fetch                  | `fetch --all --prune`                                                                    |
+
+- Names that start with `-` are rejected before they reach Git.
+- Delete order: check merged state for all selected sides, confirm, delete the remote branch, then the local one, so that `-d` no longer sees the removed upstream and a failed push leaves the local branch untouched. `-D` only for a branch the user confirmed.
+- Stash flow: pop the stash by the commit id recorded after `stash push`, never blindly `stash@{0}`.
+- Worktree paths are relative to the main worktree (first entry of `worktree list`), and `info/exclude` is found via `rev-parse --git-common-dir`.
+
+### Protocol and trust
+
+Webview → extension additionally:
+
+```ts
+  | { type: 'refAction'; action: 'switch' | 'checkoutDetached' | 'newBranch' | 'newWorktree' | 'delete'; hash: string; ref?: Ref }
+  | { type: 'fetch' }
+```
+
+Extension → webview: `init` gets `canWrite: boolean`; the webview disables the menu items and the fetch button otherwise. The host checks again: trust (as in `trust.ts`), the hash is a delivered commit, the ref is one of its badges (or the current state from `for-each-ref`).
+
+### Settings
+
+| Key                                 | Type                            | Default  |
+| ----------------------------------- | ------------------------------- | -------- |
+| `historian.worktreeLocation`        | `inside` \| `sibling`           | `inside` |
+| `historian.openWorktreeAfterCreate` | `ask` \| `newWindow` \| `never` | `ask`    |
+
+Both settings decide where files are written or opened and are restricted configurations.
+
+### Tests
+
+`GitActions` is tested in Vitest against real Git with temporary repositories, including a bare repository as remote (no network).

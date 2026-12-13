@@ -1,4 +1,4 @@
-# SPEC: Historian (MVP)
+# SPEC: Historian
 
 A lean VS Code extension that replicates the log dialog of TortoiseGit: commit graph with branches, file list per commit, and diffs on double-click, either internal in VS Code or via an external tool such as Beyond Compare.
 
@@ -7,11 +7,11 @@ A lean VS Code extension that replicates the log dialog of TortoiseGit: commit g
 - Start quickly from the command line (`tgit log`) and from VS Code.
 - Overview of the history with all branches, tags and remotes.
 - Diffs with as few clicks as possible.
-- Nothing that changes Git state (read-only).
+- Nothing changes Git state by itself; only the explicit actions of F6 to F8 write.
 
 ## Non-goals (MVP)
 
-- No commit, merge, rebase, cherry-pick, reset, push or pull.
+- No commit, merge, rebase, cherry-pick, reset or pull. No push, except deleting a remote branch (F8).
 - No custom diff viewer (internally we use `vscode.diff`).
 - No Finder integration; no support for multi-root workspaces beyond the first matching repo.
 - No blame, no stash view, no submodule navigation.
@@ -77,8 +77,8 @@ A lean VS Code extension that replicates the log dialog of TortoiseGit: commit g
 
 ## Non-functional requirements
 
-- N1 No network access, no telemetry.
-- N2 Only read-only Git commands; all Git calls via `execFile` without shell (no injection via file names or refs).
+- N1 No telemetry. Network access only for actions the user starts that need it: fetch (F6.6) and deleting a remote branch (F8).
+- N2 Viewing uses only read-only Git commands; writing commands only for the actions of F6 to F8. All Git calls via `execFile`/`spawn` without shell (no injection via file names or refs).
 - N3 Webview with a strict Content Security Policy (nonce, no external resources).
 - N4 Unit test coverage of at least 80 % for parsers, graph layout and URI logic.
 - N5 Supported platforms: macOS (primary), Linux, Windows (best effort).
@@ -91,3 +91,60 @@ A lean VS Code extension that replicates the log dialog of TortoiseGit: commit g
 3. Double-clicking a file opens the correct diff; "external" opens Beyond Compare (with `diff.tool=bc`).
 4. Comparing two commits and comparing with the working tree both work.
 5. `npm test` and `pre-commit run --all-files` are green, CI is green.
+
+## Iteration 2: Branch and worktree actions
+
+The MVP sections above stay valid. "Tree" means the commit graph; the actions start from the ref badges and commit rows of the log list.
+
+### User stories
+
+| ID   | Story                                                                                        |
+| ---- | -------------------------------------------------------------------------------------------- |
+| US13 | Via the context menu of a branch badge I switch to the branch; a remote branch gets tracked. |
+| US14 | From any commit I create a new worktree.                                                     |
+| US15 | Via the context menu of a branch badge I delete the branch locally, on the remote, or both.  |
+| US16 | From a commit or tag I check out detached, or create a new branch there.                     |
+| US17 | A toolbar button fetches from all remotes and removes stale remote branches.                 |
+
+### General rules for writing actions
+
+- G1 Git 2.23 or newer (`git switch`).
+- G2 In Restricted Mode and for repositories outside the workspace, all writing actions and fetch are disabled (hooks and configuration can execute code).
+- G3 One writing action per repository at a time, with progress notification. Afterwards the view reloads. Errors show Git's message.
+- G4 Never `--force` for switch or worktree removal. `-D` only after a confirmation.
+- G5 Git never prompts on a terminal; authentication comes from the credential helper or SSH agent.
+
+### F6 Switch
+
+- F6.1 Context menu on a local branch badge: "Switch to <branch>" (`git switch`). Disabled for the current branch.
+- F6.2 Context menu on a remote branch badge: "Switch to <branch> (tracking <remote>/<branch>)" (`git switch --track`). If a local branch of that name exists, it is switched to as it is (no reset, no pull); the menu says so. `<remote>/HEAD` has no actions.
+- F6.3 If Git refuses because local changes or untracked files would be overwritten, a dialog offers "Stash, switch and restore". This stashes including untracked files, switches and pops the stash. If switching fails, the stash is popped again. If popping conflicts, the stash is kept and a message says so.
+- F6.4 A branch checked out in another worktree cannot be switched to; the message offers to open that worktree.
+- F6.5 Context menu on a commit or tag badge: "Check out (detached)" and "New branch here…" (name input, checkbox or choice "switch to it", default yes).
+- F6.6 Toolbar button "Fetch": `git fetch --all --prune`.
+
+### F7 New worktree
+
+- F7.1 Context menu on a commit (and on its branch badges): "New worktree here…".
+- F7.2 Dialog: choose a branch at this commit that is not checked out elsewhere, or enter a new branch name. Choosing a remote branch creates a local tracking branch (or uses the existing local one). No detached worktrees.
+- F7.3 Setting `historian.worktreeLocation`: `inside` (default) = `<main worktree>/.worktrees/<branch>`, `sibling` = `<main worktree>/../<repo-name>--<branch>`. In `<branch>`, `/` becomes `-`. The proposed path can be edited before creating; an existing non-empty folder is rejected.
+- F7.4 If the path lies inside the main worktree under `.worktrees/`, `.worktrees/` is added to `info/exclude` of the common Git directory, unless it is already ignored.
+- F7.5 Setting `historian.openWorktreeAfterCreate`: `ask` (default, notification with "Open in new window" and "Copy path"), `newWindow`, `never`.
+
+### F8 Delete branch
+
+- F8.1 Context menu on a local or remote branch badge: "Delete branch…". Disabled for the current branch.
+- F8.2 One multi-select dialog with "local <branch>" and "remote <remote>/<branch>" (upstream of the local branch, or the clicked remote branch and its local tracking branch), both preselected. Only existing sides are listed.
+- F8.3 Exception: the default branch of a remote (`<remote>/HEAD`) is not preselected on the remote side and needs an extra confirmation.
+- F8.4 Merged means what `git branch -d` means: merged into the upstream, without upstream into HEAD. An upstream that is deleted in the same action does not count; then HEAD decides. A remote branch deleted alone counts as merged if its tip is reachable from the local branch or HEAD.
+- F8.5 Merged branches are deleted without further question (`-d`). Otherwise one confirmation names the branch and the number of commits that would become unreachable; only then `-D` or the remote deletion runs.
+- F8.6 Remote deletion fails if the branch on the remote has moved since the last fetch.
+- F8.7 If the local branch is checked out in a linked worktree, a confirmation offers to remove the worktree first. This only works if it is clean. The main worktree and the worktree open in this window are never removed.
+
+### Acceptance criteria (iteration 2)
+
+1. Switching to a remote-only branch creates a local branch with the correct upstream.
+2. With conflicting local changes, stash-and-switch restores the changes; on a conflict nothing is lost.
+3. Both worktree locations work, also when the view shows a linked worktree; `git status` stays clean.
+4. Deleting a pushed but unmerged branch (both sides selected) asks first. Deleting a merged branch does not.
+5. In Restricted Mode no writing action can be triggered.
