@@ -23,6 +23,7 @@ export interface FileChange {
   path: string;
   oldPath?: string; // for R/C
   similarity?: number; // for R/C
+  binary?: boolean; // Git sees no text lines (SPEC F3.6)
 }
 
 export interface GraphRow {

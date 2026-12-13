@@ -165,6 +165,86 @@ describe.skipIf(process.platform === 'win32')('GitService against the fixture re
     });
   });
 
+  describe('snapshot of the start commits', () => {
+    const copyRepo = (name: string) => {
+      const copy = join(tmp, name);
+      execFileSync('/bin/sh', [MAKE_REPO, copy], { stdio: 'ignore' });
+      const git = (...args: string[]) =>
+        execFileSync(
+          'git',
+          [
+            '-C',
+            copy,
+            '-c',
+            'user.name=T',
+            '-c',
+            'user.email=t@example.com',
+            '-c',
+            'commit.gpgsign=false',
+            ...args,
+          ],
+          { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } },
+        )
+          .toString()
+          .trim();
+      return { git, service: new GitService(copy, runner) };
+    };
+    const block = (s: GitService, starts: string[], skip: number, maxCount: number) =>
+      s.loadBlock({ skip, maxCount, allBranches: true, starts });
+
+    it.each([true, false])('walks like the log itself (all branches: %s)', async (allBranches) => {
+      const starts = await service.startPoints(allBranches);
+      expect(await service.loadBlock({ skip: 0, allBranches, starts })).toEqual(
+        await service.loadBlock({ skip: 0, allBranches }),
+      );
+    });
+
+    it('rewrites the parents of a file log', async () => {
+      const starts = await service.startPoints(true);
+      const query = { skip: 0, allBranches: true, path: 'README.md' };
+      expect(await service.loadBlock({ ...query, starts })).toEqual(await service.loadBlock(query));
+    });
+
+    it('keeps the blocks stable when commits are made meanwhile', async () => {
+      const { git, service: moving } = copyRepo('moving');
+      const starts = await moving.startPoints(true);
+      const before = await block(moving, starts, 0, 500);
+      const first = await block(moving, starts, 0, 3);
+      git('commit', '-q', '--allow-empty', '-m', 'made while the view is open');
+      const rest = await block(moving, starts, 3, 500);
+      expect([...first, ...rest].map((c) => c.hash)).toEqual(before.map((c) => c.hash));
+    });
+
+    it('covers a detached HEAD, but not notes', async () => {
+      const { git, service: detached } = copyRepo('detached');
+      git('checkout', '-q', '--detach');
+      git('commit', '-q', '--allow-empty', '-m', 'only on HEAD');
+      git('notes', 'add', '-m', 'note');
+      const head = git('rev-parse', 'HEAD');
+      const starts = await detached.startPoints(true);
+      expect(starts).toContain(head);
+      expect(starts).not.toContain(git('rev-parse', 'refs/notes/commits'));
+      const commits = await block(detached, starts, 0, 500);
+      expect(commits[0]?.refs).toContainEqual({ kind: 'head', name: 'HEAD', isCurrent: true });
+      expect(await detached.startPoints(false)).toEqual([head]);
+    });
+
+    it('is empty without commits, and then the log is not run at all', async () => {
+      const empty = join(tmp, 'empty-snapshot');
+      execFileSync('git', ['init', '-q', empty], { stdio: 'ignore' });
+      const emptyService = new GitService(empty, runner);
+      for (const allBranches of [true, false]) {
+        const starts = await emptyService.startPoints(allBranches);
+        expect(starts).toEqual([]);
+        expect(await emptyService.loadBlock({ skip: 0, allBranches, starts })).toEqual([]);
+      }
+    });
+
+    it('accepts only hashes as start commits', async () => {
+      await expect(block(service, ['--all'], 0, 1)).rejects.toThrow('full commit hashes');
+    });
+  });
+
   describe('file lists', () => {
     it('reports a pure rename as R with old path and similarity', async () => {
       const rename = find(main, 'Rename app.txt to main.txt');
@@ -198,7 +278,7 @@ describe.skipIf(process.platform === 'win32')('GitService against the fixture re
       const v01 = find(all, 'Files with spaces, tab and umlaut');
       const files = await service.filesBetween(v01.hash, main[0]?.hash ?? 'HEAD');
       expect(files).toContainEqual({ status: 'A', path: 'feature.txt' });
-      expect(files).toContainEqual({ status: 'A', path: 'logo.bin' });
+      expect(files).toContainEqual({ status: 'A', path: 'logo.bin', binary: true });
       expect(files).toContainEqual({
         status: 'R',
         path: 'src/main.txt',
@@ -255,6 +335,18 @@ describe.skipIf(process.platform === 'win32')('GitService against the fixture re
       appendFileSync(join(configured, '.git', 'config'), '[diff]\n\ttool = meld\n');
       expect(await new GitService(configured, runner).configuredDiffTool()).toBe('meld');
     });
+
+    it.each([
+      ['merge.tool only', '[merge]\ntool = kdiff3\n', 'kdiff3'],
+      ['diff.tool before merge.tool', '[merge]\ntool = a\n[diff]\ntool = b\n', 'b'],
+      ['a GUI tool without guiDefault', '[diff]\nguitool = gui\n', undefined],
+      ['guiDefault', '[difftool]\nguiDefault = true\n[diff]\ntool = a\nguitool = gui\n', 'gui'],
+    ])('follows the choice of difftool: %s', async (name, config, expected) => {
+      const dir = join(tmp, `tool-${name.replace(/\W+/g, '-')}`);
+      execFileSync('git', ['init', '-q', dir], { stdio: 'ignore' });
+      appendFileSync(join(dir, '.git', 'config'), config);
+      expect(await new GitService(dir, runner).configuredDiffTool()).toBe(expected);
+    });
   });
 
   describe('working tree comparison', () => {
@@ -283,3 +375,71 @@ describe.skipIf(process.platform === 'win32')('GitService against the fixture re
     });
   });
 });
+
+describe.skipIf(process.platform === 'win32')(
+  'GitService.openLog (one walk, read in blocks)',
+  () => {
+    it('reads the same commits as the log blocks, block by block', async () => {
+      const starts = await service.startPoints(true);
+      const log = service.openLog({ skip: 0, allBranches: true, starts });
+      const blocks = [await log.read(5), await log.read(5), await log.read(100)];
+      log.close();
+      expect(blocks.map((b) => b.length)).toEqual([5, 5, all.length - 10]);
+      expect(blocks.flat()).toEqual(all);
+      expect(await service.openLog({ skip: 14, allBranches: true }).read(100)).toEqual(
+        all.slice(14),
+      );
+    });
+
+    it('returns nothing for an empty snapshot or an empty repository', async () => {
+      const empty = join(tmp, 'empty-stream');
+      execFileSync('git', ['init', '--quiet', empty]);
+      expect(await service.openLog({ skip: 0, allBranches: true, starts: [] }).read(5)).toEqual([]);
+      const other = new GitService(empty, runner);
+      expect(await other.openLog({ skip: 0, allBranches: false }).read(5)).toEqual([]);
+    });
+
+    it('rejects like a normal call and after close or abort', async () => {
+      const plain = join(tmp, 'plain-stream');
+      mkdirSync(plain);
+      const outside = new GitService(plain, runner).openLog({ skip: 0, allBranches: true });
+      await expect(outside.read(1)).rejects.toBeInstanceOf(NotARepository);
+
+      const missing = new GitService(repo, createExecRunner({ gitPath: join(tmp, 'no-git') }));
+      await expect(missing.openLog({ skip: 0, allBranches: true }).read(1)).rejects.toBeInstanceOf(
+        GitNotFound,
+      );
+
+      const closed = service.openLog({ skip: 0, allBranches: true });
+      await closed.read(1);
+      closed.close();
+      await expect(closed.read(1)).rejects.toMatchObject({ name: 'AbortError' });
+
+      const abort = new AbortController();
+      const aborted = service.openLog({ skip: 0, allBranches: true }, { signal: abort.signal });
+      const pending = aborted.read(5);
+      abort.abort();
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      const late = service.openLog({ skip: 0, allBranches: true }, { signal: abort.signal });
+      await expect(late.read(1)).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it('delivers a history larger than the pipe buffers', async () => {
+      const big = join(tmp, 'long-stream');
+      execFileSync('git', ['init', '--quiet', '--initial-branch=main', big]);
+      const stream = Array.from(
+        { length: 2000 },
+        (_, i) =>
+          `commit refs/heads/main\ncommitter A <a@x> ${1_700_000_000 + i} +0000\ndata 120\n${'x'.repeat(119)}\n\n`,
+      ).join('');
+      execFileSync('git', ['-C', big, 'fast-import', '--quiet'], { input: stream });
+      const log = new GitService(big, runner).openLog({ skip: 0, allBranches: true });
+      let total = 0;
+      for (let block = await log.read(300); block.length > 0; block = await log.read(300)) {
+        total += block.length;
+      }
+      log.close();
+      expect(total).toBe(2000);
+    });
+  },
+);

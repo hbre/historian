@@ -22,7 +22,7 @@ export default defineConfig(
     ignores: ['dist/**', 'out/**', 'coverage/**', 'node_modules/**', '.vscode-test/**'],
   },
   {
-    files: ['src/**/*.ts', 'test/**/*.ts', '*.ts', '*.mjs'],
+    files: ['src/**/*.ts', 'test/**/*.ts', 'test/**/*.mjs', '*.ts', '*.mjs'],
     extends: [tseslint.configs.recommended],
   },
   {

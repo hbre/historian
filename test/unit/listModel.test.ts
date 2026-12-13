@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clampDetailHeight,
+  clickSelection,
+  MIN_DETAIL_HEIGHT,
+  MIN_LIST_HEIGHT,
   LOAD_MORE_THRESHOLD,
   OVERSCAN_ROWS,
   ROW_HEIGHT,
@@ -213,5 +217,28 @@ describe('indexOfHash', () => {
     expect(indexOfHash(list, 'b')).toBe(1);
     expect(indexOfHash(list, 'z')).toBe(-1);
     expect(indexOfHash(list, undefined)).toBe(-1);
+  });
+});
+
+describe('clickSelection', () => {
+  it('selects one commit on a plain click', () => {
+    expect(clickSelection(['a', 'b'], 'c', false)).toEqual(['c']);
+    expect(clickSelection([], 'c', true)).toEqual(['c']);
+  });
+
+  it('adds, replaces and removes the second commit with Cmd/Ctrl', () => {
+    expect(clickSelection(['a'], 'b', true)).toEqual(['a', 'b']);
+    expect(clickSelection(['a', 'b'], 'c', true)).toEqual(['a', 'c']);
+    expect(clickSelection(['a', 'b'], 'a', true)).toEqual(['b']);
+    expect(clickSelection(['a'], 'a', true)).toEqual(['a']);
+  });
+});
+
+describe('clampDetailHeight', () => {
+  it('keeps both areas visible', () => {
+    expect(clampDetailHeight(200, 600)).toBe(200);
+    expect(clampDetailHeight(10, 600)).toBe(MIN_DETAIL_HEIGHT);
+    expect(clampDetailHeight(900, 600)).toBe(600 - MIN_LIST_HEIGHT);
+    expect(clampDetailHeight(200, 50)).toBe(MIN_DETAIL_HEIGHT);
   });
 });

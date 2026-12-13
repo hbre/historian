@@ -9,11 +9,15 @@
 // - Argument lists come from `gitArgs.ts` only; this file contains no Git argument strings.
 // - Search (`loadCommits`): `author:<q>` → author search, otherwise message search. A hash prefix
 //   (4–40 hex characters) is additionally resolved as a revision and prepended, if it exists.
+//   The parsing lives in `searchQuery.ts`. The log view uses the two halves separately
+//   (`loadBlock` and `findCommit`), because it has to page without counting the prepended hit.
 // - Empty repository (no commits): `loadCommits` returns `[]` instead of an error.
-// - `configuredDiffTool` returns `undefined` if `diff.tool` is not set (exit code 1).
+// - `startPoints` takes a snapshot of the start revisions of a scope; `loadBlock` with `starts`
+//   walks from it (`--stdin`), so that new commits do not shift the blocks of an open view.
+// - `configuredDiffTool` returns the tool `git difftool` would start, `undefined` if none.
 
 import type { Commit, CommitDetails, FileChange } from '../shared/types';
-import { parseNameStatus } from './diffTreeParser';
+import { parseBinaryPaths, parseNameStatus } from './diffTreeParser';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import {
   commitDetails as commitDetailsArgs,
@@ -22,11 +26,18 @@ import {
   filesOfCommit as filesOfCommitArgs,
   filesVsWorktree as filesVsWorktreeArgs,
   logBlock,
+  numstatBetween,
+  numstatOfCommit,
+  numstatVsWorktree,
   revParseCommit,
   revParseToplevel,
   showFile as showFileArgs,
+  startPoints as startPointsArgs,
 } from './gitArgs';
 import { parseCommitDetails, parseLog } from './logParser';
+import { parseSearchQuery } from './searchQuery';
+
+export { parseSearchQuery };
 
 export interface CallOptions {
   /** Cancellation of the Git call. */
@@ -35,43 +46,55 @@ export interface CallOptions {
   timeoutMs?: number;
 }
 
-/** Interpretation of the search field of the log view. */
-export interface SearchQuery {
-  /** Text for `--grep` (message). */
+/** One block of the log, search text already interpreted (see `logBlock`). */
+export interface BlockQuery {
+  /** Number of commits to skip (paging). */
+  skip: number;
+  /** Block size; default of `logBlock` if omitted. */
+  maxCount?: number;
+  /** `--all` instead of `HEAD`. */
+  allBranches: boolean;
+  /** Only commits that touch this path (relative to the root). */
+  path?: string;
+  /** Message search; never together with `author`. */
   grep?: string;
-  /** Text for `--author`. */
+  /** Author search; never together with `grep`. */
   author?: string;
-  /** Lowercase hash prefix (4–40 hex characters) that is additionally searched as a revision. */
-  revision?: string;
+  /** Start commits of an earlier `startPoints`, instead of the current refs. */
+  starts?: readonly string[];
+  /** `false`: date order, which starts at once but may put a parent above its child. */
+  topoOrder?: boolean;
 }
 
-const HASH_PREFIX_RE = /^[0-9a-f]{4,40}$/i;
-const AUTHOR_PREFIX_RE = /^author:/i;
+/** A log that is walked once and read block by block (`openLog`). */
+export interface LogStream {
+  /** The next `count` commits, fewer only at the end of the history. */
+  read(count: number): Promise<Commit[]>;
+  /** Stops Git. */
+  close(): void;
+}
+
 // Git's wording for an unborn HEAD differs between versions ("ambiguous argument", "bad revision", …).
 const EMPTY_REPO_RE =
   /(?:bad|unknown) revision 'HEAD'|ambiguous argument 'HEAD'|does not have any commits yet/i;
 
-/**
- * Splits the search text into the parts that are passed to `logBlock`.
- *
- * - `author:<q>` → `author` (empty `<q>` → no search)
- * - otherwise `grep` (fixed text, case-insensitive)
- * - a hash prefix (not in `author:` form) is additionally `revision`
- */
-export function parseSearchQuery(query: string): SearchQuery {
-  const text = query.trim();
-  if (text.length === 0) {
-    return {};
+const FULL_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/** Stdin of `log --stdin`; only hashes, a line starting with `-` would be read as an option. */
+function revisionLines(starts: readonly string[]): string {
+  if (!starts.every((start) => FULL_HASH.test(start))) {
+    throw new Error('Start revisions must be full commit hashes');
   }
-  if (AUTHOR_PREFIX_RE.test(text)) {
-    const author = text.replace(AUTHOR_PREFIX_RE, '').trim();
-    return author.length > 0 ? { author } : {};
+  return starts.map((start) => `${start}\n`).join('');
+}
+
+/** Whether `difftool` uses the GUI tool without `--gui` (`difftool.guiDefault`). */
+function isGuiDefault(value: string | undefined): boolean {
+  const flag = value?.toLowerCase();
+  if (flag === 'auto') {
+    return (process.env.DISPLAY ?? '') !== '';
   }
-  const result: SearchQuery = { grep: text };
-  if (HASH_PREFIX_RE.test(text)) {
-    result.revision = text.toLowerCase();
-  }
-  return result;
+  return flag !== undefined && ['true', 'yes', 'on', '1'].includes(flag);
 }
 
 function decode(buffer: Buffer): string {
@@ -112,7 +135,99 @@ export class GitService {
   }
 
   /**
-   * One block of the log (`logBlock`). Empty repository → `[]`.
+   * The commits the log of this scope currently starts from (`startPoints`), for the `starts`
+   * of `loadBlock`. Empty repository → `[]`.
+   */
+  async startPoints(allBranches: boolean, options: CallOptions = {}): Promise<string[]> {
+    try {
+      const out = await this.text(startPointsArgs(allBranches), options);
+      return out.split('\n').filter((line) => line !== '');
+    } catch (error) {
+      if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * The log from `query.skip` on as one running `git log`: the history is walked once, further
+   * blocks come out of the pipe, instead of one walk per `--skip` (DESIGN "Git calls"). The
+   * caller must `close` it (or abort `options.signal`). Empty repository → no commits.
+   */
+  openLog(query: Omit<BlockQuery, 'maxCount'>, options: CallOptions = {}): LogStream {
+    const { starts, ...block } = query;
+    if (starts !== undefined && starts.length === 0) {
+      return { read: async () => [], close: () => undefined };
+    }
+    const input = starts === undefined ? undefined : revisionLines(starts);
+    const args = logBlock({
+      ...block,
+      maxCount: null,
+      path: nonEmpty(query.path),
+      stdin: input !== undefined,
+    });
+    const run = runOptions(options, this.root);
+    const stream = this.runner.stream(args, input === undefined ? run : { ...run, input });
+    return {
+      read: async (count) => {
+        try {
+          return parseLog(decode(await stream.read(count)));
+        } catch (error) {
+          if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
+            return [];
+          }
+          throw error;
+        }
+      },
+      close: () => stream.close(),
+    };
+  }
+
+  /** One block of the log (`logBlock`). Empty repository → `[]`. */
+  async loadBlock(query: BlockQuery, options: CallOptions = {}): Promise<Commit[]> {
+    const { starts, ...block } = query;
+    // Without any revision on stdin, `log` would fall back to HEAD.
+    if (starts !== undefined && starts.length === 0) {
+      return [];
+    }
+    const input = starts === undefined ? undefined : revisionLines(starts);
+    const args = logBlock({ ...block, path: nonEmpty(query.path), stdin: input !== undefined });
+    try {
+      return parseLog(await this.text(args, options, input));
+    } catch (error) {
+      if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * The commit named by a revision (hash prefix), or `undefined` if it is unknown, ambiguous or,
+   * with a path, does not touch that path.
+   */
+  async findCommit(
+    revision: string,
+    path?: string,
+    options: CallOptions = {},
+  ): Promise<Commit | undefined> {
+    const hash = await this.resolveCommit(revision, options);
+    if (hash === undefined) {
+      return undefined;
+    }
+    const [hit] = parseLog(
+      await this.text(
+        logBlock({ allBranches: false, revision: hash, maxCount: 1, path: nonEmpty(path) }),
+        options,
+      ),
+    );
+    // With a path, `log` walks on to the nearest ancestor that touches it; that is not a hit.
+    return hit?.hash === hash ? hit : undefined;
+  }
+
+  /**
+   * One block of the log for a search text. Empty repository → `[]`.
    *
    * @param skip number of commits to skip (paging)
    * @param allBranches `--all` instead of `HEAD`
@@ -126,44 +241,16 @@ export class GitService {
     query?: string,
     options: CallOptions = {},
   ): Promise<Commit[]> {
-    const pathArg = path === undefined || path.length === 0 ? undefined : path;
     const search = parseSearchQuery(query ?? '');
-    let commits: Commit[];
-    try {
-      commits = parseLog(
-        await this.text(
-          logBlock({
-            allBranches,
-            skip,
-            path: pathArg,
-            grep: search.grep,
-            author: search.author,
-          }),
-          options,
-        ),
-      );
-    } catch (error) {
-      if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
-        return [];
-      }
-      throw error;
+    const commits = await this.loadBlock(
+      { skip, allBranches, path, grep: search.grep, author: search.author },
+      options,
+    );
+    if (search.revision === undefined || skip !== 0) {
+      return commits;
     }
-
-    if (search.revision !== undefined && skip === 0) {
-      const hash = await this.resolveCommit(search.revision, options);
-      if (hash !== undefined) {
-        const [hit] = parseLog(
-          await this.text(
-            logBlock({ allBranches: false, revision: hash, maxCount: 1, path: pathArg }),
-            options,
-          ),
-        );
-        if (hit !== undefined) {
-          commits = [hit, ...commits.filter((c) => c.hash !== hit.hash)];
-        }
-      }
-    }
-    return commits;
+    const hit = await this.findCommit(search.revision, path, options);
+    return hit === undefined ? commits : [hit, ...commits.filter((c) => c.hash !== hit.hash)];
   }
 
   /**
@@ -176,12 +263,12 @@ export class GitService {
     isMerge: boolean,
     options: CallOptions = {},
   ): Promise<FileChange[]> {
-    return parseNameStatus(await this.text(filesOfCommitArgs(sha, isMerge), options));
+    return this.files(filesOfCommitArgs(sha, isMerge), numstatOfCommit(sha, isMerge), options);
   }
 
   /** Files between two revisions (`filesBetween`), order `a` → `b`. */
   async filesBetween(a: string, b: string, options: CallOptions = {}): Promise<FileChange[]> {
-    return parseNameStatus(await this.text(filesBetweenArgs(a, b), options));
+    return this.files(filesBetweenArgs(a, b), numstatBetween(a, b), options);
   }
 
   /**
@@ -190,7 +277,7 @@ export class GitService {
    * and may run clean filters configured in the repository (see DESIGN, Workspace Trust).
    */
   async filesVsWorktree(sha: string, options: CallOptions = {}): Promise<FileChange[]> {
-    return parseNameStatus(await this.text(filesVsWorktreeArgs(sha), options));
+    return this.files(filesVsWorktreeArgs(sha), numstatVsWorktree(sha), options);
   }
 
   /** Commit details (`commitDetails`), fields as in `CommitDetails`. */
@@ -210,20 +297,29 @@ export class GitService {
   }
 
   /**
-   * Configured diff tool (`config --get diff.tool`), `undefined` if not set.
+   * The tool `git difftool` starts without `--tool` (see `configuredDiffTool` in gitArgs.ts),
+   * `undefined` if none is configured.
    */
   async configuredDiffTool(options: CallOptions = {}): Promise<string | undefined> {
+    let out: string;
     try {
-      const value = decode(
-        await this.runner.run(configuredDiffToolArgs(), runOptions(options, this.root)),
-      ).trim();
-      return value.length > 0 ? value : undefined;
+      out = await this.text(configuredDiffToolArgs(), options);
     } catch (error) {
       if (error instanceof GitFailed && error.exitCode === 1) {
         return undefined;
       }
       throw error;
     }
+    // `key\nvalue\0` per entry, keys in lower case; the last value of a key wins.
+    const config = new Map<string, string>();
+    for (const entry of out.split('\0').filter((e) => e !== '')) {
+      const [key = '', ...value] = entry.split('\n');
+      // A boolean without value is true.
+      config.set(key, value.length === 0 ? 'true' : value.join('\n').trim());
+    }
+    const gui = isGuiDefault(config.get('difftool.guidefault'));
+    const keys = [...(gui ? ['diff.guitool', 'merge.guitool'] : []), 'diff.tool', 'merge.tool'];
+    return keys.map((key) => config.get(key)).find((tool) => tool !== undefined && tool !== '');
   }
 
   /** Full hash of a revision (prefix or ref) if it is a commit; otherwise `undefined`. */
@@ -243,9 +339,34 @@ export class GitService {
     }
   }
 
-  private async text(args: readonly string[], options: CallOptions): Promise<string> {
-    return decode(await this.runner.run(args, runOptions(options, this.root)));
+  /** File list with binary files marked (a second call, `--name-status` does not tell). */
+  private async files(
+    nameStatus: readonly string[],
+    numstat: readonly string[],
+    options: CallOptions,
+  ): Promise<FileChange[]> {
+    const [status, counts] = await Promise.all([
+      this.text(nameStatus, options),
+      this.text(numstat, options),
+    ]);
+    const binary = parseBinaryPaths(counts);
+    return parseNameStatus(status).map((file) =>
+      binary.has(file.path) ? { ...file, binary: true } : file,
+    );
   }
+
+  private async text(
+    args: readonly string[],
+    options: CallOptions,
+    input?: string,
+  ): Promise<string> {
+    const run = runOptions(options, this.root);
+    return decode(await this.runner.run(args, input === undefined ? run : { ...run, input }));
+  }
+}
+
+function nonEmpty(path: string | undefined): string | undefined {
+  return path === undefined || path.length === 0 ? undefined : path;
 }
 
 function runOptions(options: CallOptions, cwd: string): RunOptions {

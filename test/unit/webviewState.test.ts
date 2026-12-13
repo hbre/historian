@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { ToWebview } from '../../src/shared/protocol';
-import type { Commit, GraphRow } from '../../src/shared/types';
+import type { Commit, CommitDetails, GraphRow } from '../../src/shared/types';
 import {
   applyMessage,
+  compareWorktree,
+  detailRequest,
   initialState,
-  selectHash,
+  requestAfter,
+  select,
   setLoading,
+  setScope,
   type ListState,
 } from '../../src/webview/state';
 
@@ -77,16 +81,16 @@ describe('applyMessage', () => {
 
   it('keeps the selection after a replace if the commit still exists', () => {
     let state = applyMessage(initialState(), commitsMessage(0, 3));
-    state = selectHash(state, hash(1));
+    state = select(state, [hash(1)]);
     state = applyMessage(state, commitsMessage(0, 2));
-    expect(state.selectedHash).toBe(hash(1));
+    expect(state.selected).toEqual([hash(1)]);
   });
 
   it('clears the selection after a replace if the commit is gone', () => {
     let state = applyMessage(initialState(), commitsMessage(0, 3));
-    state = selectHash(state, hash(2));
+    state = select(state, [hash(2)]);
     state = applyMessage(state, commitsMessage(0, 2));
-    expect(state.selectedHash).toBeUndefined();
+    expect(state.selected).toEqual([]);
   });
 
   it('stores errors and stops loading', () => {
@@ -98,22 +102,127 @@ describe('applyMessage', () => {
     expect(state.loading).toBe(false);
   });
 
-  it('ignores files messages (detail view, later task)', () => {
-    const state = initialState();
-    expect(applyMessage(state, { type: 'files', left: 'a', right: 'b', files: [] })).toBe(state);
+  it('keeps the remaining commit of a pair and clears the detail', () => {
+    let state = applyMessage(initialState(), commitsMessage(0, 3));
+    state = select(state, [hash(0), hash(2)]);
+    state = applyMessage(state, commitsMessage(0, 2));
+    expect(state.selected).toEqual([hash(0)]);
+    expect(state.detail).toEqual({ status: 'loading' });
+  });
+
+  it('takes only the file list of the current selection', () => {
+    let state = select(applyMessage(initialState(), commitsMessage(0, 3)), [hash(1)]);
+    const details = { hash: hash(1) } as CommitDetails;
+    const single: ToWebview = {
+      type: 'files',
+      left: `${hash(1)}^1`,
+      right: hash(1),
+      details,
+      files: [],
+    };
+    const range: ToWebview = { type: 'files', left: hash(2), right: hash(0), files: [] };
+    const tree: ToWebview = { ...single, left: hash(1), right: 'WORKTREE' };
+
+    expect(applyMessage(state, single).detail.status).toBe('ready');
+    expect(applyMessage(state, range)).toBe(state);
+    expect(applyMessage(state, tree)).toBe(state);
+
+    state = select(state, [hash(0), hash(2)]);
+    expect(applyMessage(state, single)).toBe(state);
+    expect(applyMessage(state, range).detail.status).toBe('ready');
+
+    state = compareWorktree(state, hash(1));
+    expect(applyMessage(state, single)).toBe(state);
+    expect(applyMessage(state, tree).detail.status).toBe('ready');
+  });
+
+  it('shows a detail error only while something is selected', () => {
+    const start = applyMessage(initialState(), commitsMessage(0, 2));
+    const message: ToWebview = { type: 'detailError', message: 'no' };
+    expect(applyMessage(start, message)).toBe(start);
+    expect(applyMessage(select(start, [hash(0)]), message).detail).toEqual({
+      status: 'error',
+      message: 'no',
+    });
   });
 });
 
-describe('selectHash and setLoading', () => {
-  it('selects a loaded commit and ignores unknown hashes', () => {
+describe('select, detailRequest and setLoading', () => {
+  it('selects loaded commits and drops unknown hashes', () => {
     const state = applyMessage(initialState(), commitsMessage(0, 2));
-    expect(selectHash(state, hash(1)).selectedHash).toBe(hash(1));
-    expect(selectHash(state, hash(9)).selectedHash).toBeUndefined();
-    expect(selectHash(state, undefined).selectedHash).toBeUndefined();
+    expect(select(state, [hash(1)]).selected).toEqual([hash(1)]);
+    expect(select(state, [hash(9)]).detail).toEqual({ status: 'none' });
+    expect(select(state, [hash(9)]).selected).toEqual([]);
+  });
+
+  it('asks the host for what is selected', () => {
+    const state = applyMessage(initialState(), commitsMessage(0, 2));
+    expect(detailRequest(state)).toBeUndefined();
+    expect(detailRequest(select(state, [hash(0), hash(1)]))).toEqual({
+      type: 'selectCommits',
+      hashes: [hash(0), hash(1)],
+    });
+    expect(detailRequest(compareWorktree(state, hash(1)))).toEqual({
+      type: 'compareWorkingTree',
+      hash: hash(1),
+    });
   });
 
   it('toggles the loading flag', () => {
     expect(setLoading(initialState(), true).loading).toBe(true);
     expect(setLoading(setLoading(initialState(), true), false).loading).toBe(false);
+  });
+});
+
+describe('setScope', () => {
+  it('keeps the chosen scope across blocks, so "All branches" can be switched on again', () => {
+    let state = setScope(initialState(), false);
+    state = applyMessage(setLoading(state, true), commitsMessage(0, 2));
+    expect(state.allBranches).toBe(false);
+    state = setScope(state, true);
+    expect(applyMessage(state, commitsMessage(0, 2)).allBranches).toBe(true);
+  });
+});
+
+describe('preliminary list', () => {
+  it('keeps loading until the final list replaces it', () => {
+    let state = applyMessage(initialState(), {
+      ...commitsMessage(0, 2, false),
+      preliminary: true,
+    });
+    expect(state.commits).toHaveLength(2);
+    expect(state.loading).toBe(true);
+    state = select(state, [hash(1)]);
+    state = applyMessage(state, commitsMessage(0, 3));
+    expect(state.loading).toBe(false);
+    expect(state.selected).toEqual([hash(1)]);
+  });
+});
+
+describe('failed topological list after a preview', () => {
+  const failed: ToWebview = { type: 'error', message: 'boom' };
+
+  it('requests the loading detail again and keeps the list marked as preliminary', () => {
+    let state = applyMessage(initialState(), commitsMessage(0, 3));
+    state = select(state, [hash(0), hash(2)]);
+    const preview: ToWebview = { ...commitsMessage(0, 2, false), preliminary: true };
+    state = applyMessage(state, preview);
+    expect(state.detail).toEqual({ status: 'loading' });
+    expect(requestAfter(state, preview)).toBeUndefined();
+
+    state = applyMessage(state, failed);
+    expect(state).toMatchObject({ loading: false, preliminary: true, error: 'boom' });
+    expect(requestAfter(state, failed)).toEqual({ type: 'selectCommits', hashes: [hash(0)] });
+  });
+
+  it('requests nothing without a loading detail, and the final list ends the preview', () => {
+    const preview: ToWebview = { ...commitsMessage(0, 2, false), preliminary: true };
+    let state = applyMessage(initialState(), preview);
+    expect(requestAfter(applyMessage(state, failed), failed)).toBeUndefined();
+    const final = commitsMessage(0, 2);
+    state = applyMessage(state, final);
+    expect(state.preliminary).toBe(false);
+    state = select(state, [hash(1)]);
+    expect(requestAfter(state, final)).toEqual({ type: 'selectCommits', hashes: [hash(1)] });
   });
 });

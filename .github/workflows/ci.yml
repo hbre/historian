@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.x"
 
-      # Die lokalen Hooks (prettier, eslint) brauchen node_modules
+      # The local hooks (prettier, eslint) need node_modules
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
@@ -52,3 +52,12 @@ jobs:
       - run: npm run build
 
       - run: npm run test:coverage
+
+      - run: sh test/shell/tgit_test.sh
+
+      # VS Code needs a display on Linux
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:integration
+
+      - if: runner.os != 'Linux'
+        run: npm run test:integration

@@ -1,9 +1,12 @@
 // Virtualized commit list: only the rows in view are in the DOM, each positioned by index
 // with a fixed row height. Keyboard: ArrowUp/ArrowDown/Home/End/PageUp/PageDown move the
 // selection, Enter activates it. The list is DOM only; the index math lives in listModel.ts.
-import type { Commit } from '../shared/types';
+import { laneCount } from '../core/graphLayout';
+import type { Commit, GraphRow } from '../shared/types';
+import { createGraphSvg, graphWidth, isHeadCommit } from './graphRenderer';
 import {
   ROW_HEIGHT,
+  clickSelection,
   indexOfHash,
   isListKey,
   nextIndex,
@@ -12,10 +15,12 @@ import {
 } from './listModel';
 
 export interface CommitListCallbacks {
-  /** The selection moved to this commit (click or arrow keys). */
-  onSelect(hash: string): void;
+  /** The selection changed (click, Cmd/Ctrl-click or arrow keys). */
+  onSelect(hashes: string[]): void;
   /** Enter on the selected commit. */
-  onActivate(hash: string): void;
+  onActivate(): void;
+  /** Right click or the context menu key on a commit. */
+  onContextMenu(hash: string, x: number, y: number): void;
   /** The visible window changed; `lastVisibleIndex` is -1 for an empty list. */
   onWindowChanged(lastVisibleIndex: number): void;
 }
@@ -32,12 +37,18 @@ export function formatDate(unixSeconds: number): string {
 
 export class CommitList {
   private commits: readonly Commit[] = [];
-  private selectedIndex = -1;
+  /** One graph row per commit; empty while the graph is hidden (search). */
+  private graphRows: readonly GraphRow[] = [];
+  /** Lane count over all loaded rows, the common width of the graph column. */
+  private lanes = 0;
+  /** Selected hashes; the last one is where the keyboard is. */
+  private selected: readonly string[] = [];
   private frameRequested = false;
   private readonly content: HTMLElement;
   private readonly onScroll = (): void => this.scheduleRender();
   private readonly onKeyDown = (event: KeyboardEvent): void => this.handleKey(event);
   private readonly onClick = (event: MouseEvent): void => this.handleClick(event);
+  private readonly onContext = (event: MouseEvent): void => this.handleContextMenu(event);
   private readonly resizeObserver: ResizeObserver | undefined;
 
   constructor(
@@ -53,23 +64,34 @@ export class CommitList {
     viewport.addEventListener('scroll', this.onScroll);
     viewport.addEventListener('keydown', this.onKeyDown);
     viewport.addEventListener('click', this.onClick);
+    viewport.addEventListener('contextmenu', this.onContext);
+    viewport.setAttribute('aria-multiselectable', 'true');
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.scheduleRender());
       this.resizeObserver.observe(viewport);
     }
   }
 
-  /** Replaces the rows. `selectedHash` is selected if it is in the list. */
-  setCommits(commits: readonly Commit[], selectedHash?: string): void {
+  /**
+   * Replaces the rows. `graphRows` belongs to `commits` index by index (empty = no graph).
+   * `selected` are the hashes of the selected commits.
+   */
+  setCommits(
+    commits: readonly Commit[],
+    graphRows: readonly GraphRow[],
+    selected: readonly string[] = [],
+  ): void {
     this.commits = commits;
-    this.selectedIndex = indexOfHash(commits, selectedHash);
+    this.graphRows = graphRows;
+    this.lanes = laneCount(graphRows);
+    this.selected = selected;
     this.content.style.height = `${commits.length * ROW_HEIGHT}px`;
     this.render();
   }
 
   /** Sets the selection without emitting `onSelect` (e.g. after a refresh). */
-  setSelectedHash(hash: string | undefined): void {
-    this.selectedIndex = indexOfHash(this.commits, hash);
+  setSelection(selected: readonly string[]): void {
+    this.selected = selected;
     this.render();
   }
 
@@ -88,6 +110,7 @@ export class CommitList {
     this.viewport.removeEventListener('scroll', this.onScroll);
     this.viewport.removeEventListener('keydown', this.onKeyDown);
     this.viewport.removeEventListener('click', this.onClick);
+    this.viewport.removeEventListener('contextmenu', this.onContext);
     this.resizeObserver?.disconnect();
   }
 
@@ -126,17 +149,24 @@ export class CommitList {
     row.dataset.index = String(index);
     row.dataset.hash = commit.hash;
     row.setAttribute('role', 'option');
-    row.setAttribute('aria-selected', String(index === this.selectedIndex));
-    if (index === this.selectedIndex) {
+    const selected = this.selected.includes(commit.hash);
+    row.setAttribute('aria-selected', String(selected));
+    if (selected) {
       row.classList.add('selected');
     }
     row.style.transform = `translateY(${index * ROW_HEIGHT}px)`;
     row.style.height = `${ROW_HEIGHT}px`;
 
-    // Graph column: filled by the graph renderer (T10).
-    const graph = doc.createElement('span');
-    graph.className = 'cell cell-graph';
-    row.appendChild(graph);
+    if (this.lanes > 0) {
+      const graph = doc.createElement('span');
+      graph.className = 'cell cell-graph';
+      graph.style.width = `${graphWidth(this.lanes)}px`;
+      const graphRow = this.graphRows[index];
+      if (graphRow !== undefined) {
+        graph.appendChild(createGraphSvg(doc, graphRow, this.lanes, isHeadCommit(commit)));
+      }
+      row.appendChild(graph);
+    }
 
     const message = doc.createElement('span');
     message.className = 'cell cell-message';
@@ -162,15 +192,46 @@ export class CommitList {
     return cell;
   }
 
-  private handleClick(event: MouseEvent): void {
+  private rowIndex(event: Event): number | undefined {
     const target = event.target instanceof Element ? event.target.closest('.commit-row') : null;
     if (!(target instanceof HTMLElement)) {
-      return;
+      return undefined;
     }
     const index = Number(target.dataset.index);
-    if (Number.isInteger(index)) {
-      this.select(index);
+    return Number.isInteger(index) ? index : undefined;
+  }
+
+  private handleClick(event: MouseEvent): void {
+    const index = this.rowIndex(event);
+    if (index !== undefined) {
+      this.select(index, event.metaKey || event.ctrlKey);
     }
+  }
+
+  private handleContextMenu(event: MouseEvent): void {
+    event.preventDefault();
+    let index = this.rowIndex(event);
+    let { clientX: x, clientY: y } = event;
+    if (index === undefined && event.button !== 2) {
+      // Context menu key: the event targets the list, not a row.
+      index = this.cursor();
+      if (index < 0) {
+        return;
+      }
+      this.ensureVisible(index);
+      const box = this.viewport.getBoundingClientRect();
+      x = box.left + 40;
+      y = box.top + (index + 1) * ROW_HEIGHT - this.viewport.scrollTop;
+    }
+    const commit = index === undefined ? undefined : this.commits[index];
+    if (commit !== undefined) {
+      this.callbacks.onContextMenu(commit.hash, x, y);
+    }
+  }
+
+  /** Index of the commit the keyboard moves from, or -1. */
+  private cursor(): number {
+    return indexOfHash(this.commits, this.selected[this.selected.length - 1]);
   }
 
   private handleKey(event: KeyboardEvent): void {
@@ -179,26 +240,25 @@ export class CommitList {
     }
     event.preventDefault();
     if (event.key === 'Enter') {
-      const commit = this.commits[this.selectedIndex];
-      if (commit !== undefined) {
-        this.callbacks.onActivate(commit.hash);
+      if (this.cursor() >= 0) {
+        this.callbacks.onActivate();
       }
       return;
     }
-    const next = nextIndex(this.selectedIndex, event.key, this.commits.length, PAGE_ROWS);
+    const next = nextIndex(this.cursor(), event.key, this.commits.length, PAGE_ROWS);
     if (next !== undefined) {
-      this.select(next);
+      this.select(next, false);
     }
   }
 
-  private select(index: number): void {
+  private select(index: number, additive: boolean): void {
     const commit = this.commits[index];
     if (commit === undefined) {
       return;
     }
-    this.selectedIndex = index;
+    this.selected = clickSelection(this.selected, commit.hash, additive);
     this.ensureVisible(index);
     this.render();
-    this.callbacks.onSelect(commit.hash);
+    this.callbacks.onSelect([...this.selected]);
   }
 }

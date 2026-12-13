@@ -1,7 +1,21 @@
 // Webview state and its reducer. Pure: no DOM, no VS Code API.
-import type { ToWebview } from '../shared/protocol';
-import type { Commit, GraphRow } from '../shared/types';
+import { WORKTREE } from '../core/gitArgs';
+import type { ToHost, ToWebview } from '../shared/protocol';
+import type { Commit, CommitDetails, FileChange, GraphRow } from '../shared/types';
 import { indexOfHash } from './listModel';
+
+/** What the detail area shows for the selection. */
+export type Detail =
+  | { status: 'none' }
+  | { status: 'loading' }
+  | {
+      status: 'ready';
+      left: string;
+      right: string;
+      details?: CommitDetails;
+      files: FileChange[];
+    }
+  | { status: 'error'; message: string };
 
 export interface ListState {
   repoName: string;
@@ -15,8 +29,13 @@ export interface ListState {
   hasMore: boolean;
   /** A request to the host is in flight. */
   loading: boolean;
-  /** Hash of the selected commit, if it is in the list. */
-  selectedHash?: string;
+  /** The list is a preview in date order; the topological one has not arrived. */
+  preliminary: boolean;
+  /** Selected commits of the list (at most two); the last one is where the keyboard is. */
+  selected: string[];
+  /** The single selected commit is compared with the working tree. */
+  worktree: boolean;
+  detail: Detail;
   /** Last error message from the host, cleared by the next successful block. */
   error?: string;
 }
@@ -29,6 +48,10 @@ export function initialState(): ListState {
     rows: [],
     hasMore: false,
     loading: false,
+    preliminary: false,
+    selected: [],
+    worktree: false,
+    detail: { status: 'none' },
   };
 }
 
@@ -36,12 +59,15 @@ export function initialState(): ListState {
  * Applies a message from the host.
  *
  * - `init` sets repo name, path and scope.
- * - `commits` with `skip === 0` replaces the list (refresh, search, scope change). The selection
- *   is kept if the commit still exists (SPEC F2.6), otherwise it is cleared.
+ * - `commits` with `skip === 0` replaces the list (refresh, search, scope change). The selected
+ *   commits that still exist stay selected (SPEC F2.6). If the selection changes, the file list
+ *   of the old selection is dropped.
  * - `commits` with `skip > 0` appends a block. A block whose `skip` does not match the number of
  *   loaded commits is stale and ignored.
- * - `error` stops loading and shows the message.
- * - `files` belongs to the detail view (T11) and does not change the list state.
+ * - `error` stops loading and shows the message. A preliminary list stays marked as such; a
+ *   `loading` detail area is then requested by `requestAfter`.
+ * - `files` and `detailError` fill the detail area; a file list that does not belong to the
+ *   current selection is stale and ignored.
  */
 export function applyMessage(state: ListState, message: ToWebview): ListState {
   switch (message.type) {
@@ -55,18 +81,20 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
     case 'commits': {
       if (message.skip === 0) {
         const commits = message.commits;
-        const kept =
-          state.selectedHash !== undefined && indexOfHash(commits, state.selectedHash) >= 0
-            ? state.selectedHash
-            : undefined;
+        const kept = state.selected.filter((hash) => indexOfHash(commits, hash) >= 0);
+        const unchanged = kept.length === state.selected.length;
         return {
           ...state,
           commits,
           rows: message.rows,
           hasMore: message.hasMore,
-          loading: false,
+          // The final list of a preliminary one is still on its way.
+          loading: message.preliminary === true,
+          preliminary: message.preliminary === true,
           error: undefined,
-          selectedHash: kept,
+          selected: kept,
+          worktree: unchanged && state.worktree,
+          detail: unchanged ? state.detail : { status: kept.length === 0 ? 'none' : 'loading' },
         };
       }
       if (message.skip !== state.commits.length) {
@@ -83,17 +111,85 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
     }
     case 'error':
       return { ...state, loading: false, error: message.message };
-    case 'files':
-      return state;
+    case 'files': {
+      if (!belongsToSelection(state, message)) {
+        return state;
+      }
+      const { left, right, details, files } = message;
+      return { ...state, detail: { status: 'ready', left, right, details, files } };
+    }
+    case 'detailError':
+      return state.selected.length === 0
+        ? state
+        : { ...state, detail: { status: 'error', message: message.message } };
   }
 }
 
-/** Selects the commit with this hash; an unknown hash clears the selection. */
-export function selectHash(state: ListState, hash: string | undefined): ListState {
-  if (hash === undefined || indexOfHash(state.commits, hash) < 0) {
-    return { ...state, selectedHash: undefined };
+function belongsToSelection(
+  state: ListState,
+  message: Extract<ToWebview, { type: 'files' }>,
+): boolean {
+  const { left, right, details } = message;
+  const [first, second] = state.selected;
+  if (first === undefined) {
+    return false;
   }
-  return { ...state, selectedHash: hash };
+  if (state.worktree) {
+    return left === first && right === WORKTREE;
+  }
+  if (second === undefined) {
+    return right === first && details !== undefined;
+  }
+  return (left === first && right === second) || (left === second && right === first);
+}
+
+/**
+ * The request to send after `message` was applied, if any.
+ *
+ * - After a new list, the kept selection is loaded again (the working tree may differ). Not for a
+ *   preliminary list, which is replaced soon.
+ * - After an error, a detail area that is still loading may wait for nothing: the preview had
+ *   dropped a selected commit, and the final list that would have triggered the request failed.
+ */
+export function requestAfter(state: ListState, message: ToWebview): ToHost | undefined {
+  const needed =
+    (message.type === 'commits' && message.skip === 0 && message.preliminary !== true) ||
+    (message.type === 'error' && state.detail.status === 'loading');
+  return needed ? detailRequest(state) : undefined;
+}
+
+/** Selects commits; unknown hashes are dropped. The file list of the selection is awaited. */
+export function select(state: ListState, hashes: readonly string[]): ListState {
+  const selected = hashes.filter((hash) => indexOfHash(state.commits, hash) >= 0).slice(0, 2);
+  return {
+    ...state,
+    selected,
+    worktree: false,
+    detail: { status: selected.length === 0 ? 'none' : 'loading' },
+  };
+}
+
+/** Selects one commit for the comparison with the working tree. */
+export function compareWorktree(state: ListState, hash: string): ListState {
+  const next = select(state, [hash]);
+  return { ...next, worktree: next.selected.length === 1 };
+}
+
+/** The message that asks the host for the file list of the selection, if there is one. */
+export function detailRequest(state: ListState): ToHost | undefined {
+  const [first, second] = state.selected;
+  if (first === undefined) {
+    return undefined;
+  }
+  if (state.worktree) {
+    return { type: 'compareWorkingTree', hash: first };
+  }
+  return { type: 'selectCommits', hashes: second === undefined ? [first] : [first, second] };
+}
+
+/** The scope toggle; the host only reports the scope in `init`, so the webview keeps it itself. */
+export function setScope(state: ListState, allBranches: boolean): ListState {
+  return { ...state, allBranches };
 }
 
 /** Marks a request as in flight or finished. */

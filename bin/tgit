@@ -1,0 +1,162 @@
+#!/bin/sh
+# tgit: open the Historian log view in VS Code from the terminal.
+#
+# Install by symlinking this file into a directory on PATH (see README.md).
+# The script needs no files next to it, so it works through a symlink.
+set -eu
+unset CDPATH
+
+EXTENSION_ID='hbre.historian'
+
+usage() {
+  cat <<'USAGE'
+Usage: tgit log [path]
+       tgit --help
+
+Opens the Historian log view in VS Code for the Git repository that contains
+the current directory.
+
+  log          log of the whole repository
+  log <path>   log of a file or directory, relative to the current directory
+USAGE
+}
+
+die() {
+  printf 'tgit: %s\n' "$1" >&2
+  exit 1
+}
+
+usage_error() {
+  printf 'tgit: %s\n\n' "$1" >&2
+  usage >&2
+  exit 2
+}
+
+# Percent-encodes $1 twice, byte by byte (same result as
+# encodeURIComponent(encodeURIComponent($1)) for the bytes kept literal here).
+# VS Code decodes the query once, parseLaunchUri decodes it a second time.
+encode_twice() {
+  for byte in $(printf '%s' "$1" | od -An -v -tx1 | tr 'a-f' 'A-F'); do
+    case $byte in
+    # - . _ ~ 0-9 A-Z a-z stay literal
+    2D | 2E | 5F | 7E | 3[0-9] | 4[1-9A-F] | 5[0-9A] | 6[1-9A-F] | 7[0-9A])
+      code=$((0x$byte))
+      printf '%b' "\\0$((code / 64))$((code / 8 % 8))$((code % 8))"
+      ;;
+    *) printf '%%25%s' "$byte" ;;
+    esac
+  done
+}
+
+# Prints the working tree root that contains the directory $1, or nothing.
+toplevel_of() {
+  git -C "$1" rev-parse --show-toplevel 2>/dev/null || true
+}
+
+# Prints the path $2 (relative to the current directory, or absolute) relative to
+# the repository root $1; prints nothing for the root itself.
+# Git resolves the directories, so symlinked directories end up at their real
+# location. A symlink or nested repository named by the last component is kept
+# as the entry that the repository tracks. The path need not exist (deleted files).
+repo_relative() {
+  root=$1
+  case $2 in
+  /*) target=$2 ;;
+  *) target=./$2 ;;
+  esac
+
+  dir=$target
+  rest=''
+  case $(basename -- "$target") in
+  . | ..) ;;
+  *)
+    if [ -L "$target" ] || [ ! -d "$target" ] || [ -e "$target/.git" ]; then
+      rest=$(basename -- "$target")
+      dir=$(dirname -- "$target")
+    fi
+    ;;
+  esac
+  while [ ! -d "$dir" ]; do
+    name=$(basename -- "$dir")
+    case $name in
+    ..) die "path does not exist: $2" ;;
+    .) ;;
+    *) rest=$name${rest:+/$rest} ;;
+    esac
+    dir=$(dirname -- "$dir")
+  done
+
+  top=$(toplevel_of "$dir")
+  # The root itself, or a symlink from outside that points into the repository.
+  if [ "$top" != "$root" ] && [ -d "$target" ]; then
+    dir=$target
+    rest=''
+    top=$(toplevel_of "$dir")
+  fi
+  [ "$top" = "$root" ] || die "path is not part of the repository $root: $2"
+
+  prefix=$(git -C "$dir" rev-parse --show-prefix)
+  if [ -n "$rest" ]; then
+    printf '%s' "$prefix$rest"
+  else
+    printf '%s' "${prefix%/}"
+  fi
+}
+
+open_uri() {
+  case $(uname -s) in
+  Darwin) opener=open ;;
+  *) opener=xdg-open ;;
+  esac
+  command -v "$opener" >/dev/null 2>&1 || die "'$opener' not found, cannot open $1"
+  "$opener" "$1" || die "'$opener' failed to open $1"
+}
+
+show_log() {
+  log_path=''
+  have_path=0
+  parse_options=1
+  for arg in "$@"; do
+    if [ "$parse_options" = 1 ]; then
+      case $arg in
+      --)
+        parse_options=0
+        continue
+        ;;
+      -h | --help)
+        usage
+        return 0
+        ;;
+      -*) usage_error "unknown option: $arg" ;;
+      esac
+    fi
+    [ "$have_path" = 0 ] || usage_error 'only one path is supported'
+    [ -n "$arg" ] || usage_error 'the path must not be empty'
+    log_path=$arg
+    have_path=1
+  done
+
+  command -v git >/dev/null 2>&1 || die 'git not found'
+  root=$(git rev-parse --show-toplevel) || die "not inside a Git working tree: $PWD"
+
+  rel=''
+  if [ "$have_path" = 1 ]; then
+    rel=$(repo_relative "$root" "$log_path")
+  fi
+
+  uri="vscode://$EXTENSION_ID/log?repo=$(encode_twice "$root")"
+  if [ -n "$rel" ]; then
+    uri="$uri&path=$(encode_twice "$rel")"
+  fi
+  open_uri "$uri"
+}
+
+case ${1-} in
+log)
+  shift
+  show_log "$@"
+  ;;
+-h | --help | help) usage ;;
+'') usage_error 'missing subcommand' ;;
+*) usage_error "unknown subcommand: $1" ;;
+esac

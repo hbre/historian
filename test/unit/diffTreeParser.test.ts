@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseNameStatus } from '../../src/core/diffTreeParser';
+import { parseBinaryPaths, parseNameStatus } from '../../src/core/diffTreeParser';
 
 /** Reads a Git output recorded with test/fixtures/record.sh. */
 function fixture(name: string): string {
@@ -126,5 +126,14 @@ describe('parseNameStatus with inline outputs', () => {
     expect(() => parseNameStatus('M\0')).toThrow('path missing');
     expect(() => parseNameStatus('R100\0old\0')).toThrow('new path missing');
     expect(() => parseNameStatus('A\0\0')).toThrow('path missing');
+  });
+});
+
+describe('parseBinaryPaths', () => {
+  it('returns the paths without line counts, the new one for renames', () => {
+    const output =
+      '-\t-\tlogo.bin\x003\t1\ta\tb.txt\x00-\t-\t\x00old.png\x00new.png\x000\t0\t\x00x\x00y\x00';
+    expect([...parseBinaryPaths(output)]).toEqual(['logo.bin', 'new.png']);
+    expect(parseBinaryPaths('').size).toBe(0);
   });
 });

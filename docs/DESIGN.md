@@ -57,15 +57,21 @@ src/
     launchRequest.ts         URI parsing, pending request, expiry, workspace matching
     exec.ts                  Runner interface, error classes, execFile runner (Node, no vscode)
     gitService.ts            GitService: typed read-only Git calls, repo detection (T06)
+    contentUri.ts            historian-git: URI parts (T11)
+    externalGit.ts           detached git difftool (T11)
     searchQuery.ts           search field → grep / author / revision (T09)
+    repository.ts            path → repo + relative path, realpath, error wording (T08)
   vscode/
     uriHandler.ts
     launchService.ts         globalState, openFolder, request execution
     panelManager.ts          one panel per (repo, path)
+    detailController.ts      detail area and context menu messages (T11)
     logPanel.ts              webview host, message routing
     diffService.ts           internal/external
     gitContentProvider.ts    historian-git:<repo>?ref=<sha>&path=<p>
     config.ts                read settings in a typed way
+    trust.ts                 Workspace Trust per repository, restricted runner
+    testApi.ts               hook for the integration tests, test host only (T12)
   webview/
     main.ts
     state.ts
@@ -73,12 +79,15 @@ src/
     listModel.ts             pure helpers: virtualization window, load trigger, keys, ref classes (T09)
     graphRenderer.ts
     detailView.ts
+    detailModel.ts           pure helpers of the detail area (T11)
+    splitter.ts
     contextMenu.ts
     styles.css
 test/
   unit/                      Vitest, *.test.ts
   fixtures/                  recorded git output + script to create test repos
   integration/               @vscode/test-electron
+  perf/                      synthetic big repo and measurement scripts (T13, not part of npm test)
 docs/
 ```
 
@@ -129,25 +138,28 @@ export interface CommitDetails {
 
 ## Git calls (`src/core/gitArgs.ts`)
 
-All calls run without a shell, with the global prefix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false` before the subcommand, and the equivalent of `--no-pager` (`execFile` provides no TTY anyway).
+All calls run without a shell, with the global prefix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never` before the subcommand, and the equivalent of `--no-pager` (`execFile` provides no TTY anyway).
 
 | Purpose                 | Arguments                                                                                                                                                                                                                                                                                                      |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Repo root               | `rev-parse --show-toplevel`                                                                                                                                                                                                                                                                                    |
+| Start commits of a list | `log <revisions of the log block> --no-walk=unsorted --no-show-signature --format=%H --`                                                                                                                                                                                                                       |
 | Log block               | `log --exclude=refs/notes/* --exclude=refs/prefetch/* --all\|HEAD --topo-order --parents --no-show-signature --decorate=full -z --format=%H%n%P%n%an%n%ae%n%at%n%D%n%s --skip=<n> --max-count=500 [--regexp-ignore-case --fixed-strings --grep=<q>\|--author=<q>] -- [<path>]` (`--exclude` only with `--all`) |
 | Files of a commit       | `diff-tree -r -z --name-status -M --root --no-commit-id <sha> --` (merge: `<sha>^1 <sha>`)                                                                                                                                                                                                                     |
 | Two commits             | `diff -z --name-status -M <a> <b> --`                                                                                                                                                                                                                                                                          |
 | Commit ↔ working tree   | `diff -z --name-status -M <sha> --` (plus untracked files, not in the MVP)                                                                                                                                                                                                                                     |
+| Binary files of a list  | `diff-tree -r -z --numstat -M --root --no-commit-id <revs> --` or `diff -z --numstat -M --no-ext-diff --no-textconv <revs> --`                                                                                                                                                                                 |
 | Commit details          | `show -s --no-show-signature -z --format=%H%n%P%n%an%n%ae%n%at%n%cn%n%ce%n%ct%n%B <sha> --`                                                                                                                                                                                                                    |
 | File content            | `show <sha>:<path> --`                                                                                                                                                                                                                                                                                         |
-| Determine diff tool     | `config --get diff.tool`                                                                                                                                                                                                                                                                                       |
+| Determine diff tool     | `config -z --get-regexp ^(diff\.(tool\|guitool)\|merge\.(tool\|guitool)\|difftool\.guidefault)$`                                                                                                                                                                                                               |
 | Resolve hash prefix     | `rev-parse --verify --quiet <sha>^{commit}` (exit code 1 if unknown; T06)                                                                                                                                                                                                                                      |
 | External file diff      | `difftool --no-prompt [-M] [--tool=<t>] <a> [<b>] -- [<alt>] <path>` (`-M` and `<alt>` only on rename)                                                                                                                                                                                                         |
 | External directory diff | `difftool --dir-diff --no-prompt [--tool=<t>] <a> [<b>] --`                                                                                                                                                                                                                                                    |
 
 Implementation (T02):
 
-- Every function returns the complete argument list including `GLOBAL_PREFIX` (`--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false`). `--literal-pathspecs` makes paths literal (`[ab].txt` does not match `a.txt`, no `:(magic)` prefixes) and, via the environment, also applies to subprocesses of `difftool`; `core.fsmonitor=false` prevents a fsmonitor hook configured in the repo from starting.
+- Every function returns the complete argument list including `GLOBAL_PREFIX` (`--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never`). `protocol.allow=never` enforces N1: Git uses no transport, so a partial clone does not fetch missing objects (also in a trusted repository; such a diff then fails), whatever the Git version. `--literal-pathspecs` makes paths literal (`[ab].txt` does not match `a.txt`, no `:(magic)` prefixes) and, via the environment, also applies to subprocesses of `difftool`; `core.fsmonitor=false` prevents a fsmonitor hook configured in the repo from starting.
+- Paging: `--skip` counts from the start commits, so a new list takes a snapshot of them (`startPoints`) and all its blocks pass it to `log --stdin` (on stdin because of argument length limits) instead of `--all`/`HEAD`. Otherwise commits made while the view is open would cause duplicate rows, gaps and phantom lanes. Ref badges (`%D`) still show the current refs.
 - `log` always sets `--parents`: with a path filter, `%P` would otherwise show the real instead of the rewritten parents, and the file log would create a new graph lane per commit. With `--parents`, `%P` refers only to commits in the same output (or is empty).
 - `--no-show-signature` for `log` and `show -s`, so that `log.showSignature` from the configuration does not disturb the format.
 - `--exclude=refs/notes/* --exclude=refs/prefetch/*` directly before `--all`, otherwise notes commits and the not yet fetched remote commits created by `git maintenance` (prefetch) appear as branch heads without a badge in the history.
@@ -168,20 +180,24 @@ Parser (T03):
 - Deviating records (field count, hash, timestamp, unknown status) throw an `Error` instead of silently delivering an incomplete history. Unknown decorations (`grafted`, `refs/notes/…`) are skipped.
 - `test/fixtures/record.sh` records the real outputs to `test/fixtures/git/*.txt` (byte-exact, excluded in `.gitattributes` and pre-commit). If the arguments in `gitArgs.ts` change, adapt the script and run it again.
 
-Field separator `%n` (line break), record separator `\0` via `-z`. No field before the last one can contain `\n` (ident fields come from header lines of the commit object; `%s` joins subject lines with spaces). `%x1f` was unsuitable because author names and emails may contain control characters such as `\x1f`, and a single such commit made the whole log unreadable (review R1). `--skip` is slow for very large repos; alternative (later): stream with `git log` without `--max-count`, read output line by line and pause as needed. For the MVP, `--skip` with blocks of 500 is sufficient, measured in T13.
+Field separator `%n` (line break), record separator `\0` via `-z`. No field before the last one can contain `\n` (ident fields come from header lines of the commit object; `%s` joins subject lines with spaces). `%x1f` was unsuitable because author names and emails may contain control characters such as `\x1f`, and a single such commit made the whole log unreadable (review R1). `--skip` repeats the history walk for every block, therefore the log view streams (T13, [PERFORMANCE.md](PERFORMANCE.md)):
+
+- `GitService.openLog` runs the log block without `--max-count` (`Runner.stream`, `spawn`) and reads it block by block; while nothing is read, the pipe is not drained and Git blocks. The view's `CommitSource` (`createCommitSource`) keeps one such process per list, restarts it with `--skip` if a request does not continue it, and stops it on close of the view and after 2 minutes without a read. The timeout applies to each read.
+- Preview: `logBlock` with `topoOrder: false` yields the block in date order without a walk up front. `LogPanel` shows it (`commits` with `preliminary: true`) if the first `--topo-order` block of a new, unfiltered list of the whole repository takes more than 300 ms (`PREVIEW_DELAY_MS`), and replaces it with that block. Meanwhile the webview shows "loading" and requests no further block. If that block fails, the preview stays, marked as "preliminary order", and a file list still awaited for a kept selection is requested again (`requestAfter` in `state.ts`).
 
 Empty tree for the root commit: `4b825dc642cb6eb9a060e54bf8d69288fbee4904`, or `git hash-object -t tree /dev/null`; `diff-tree --root` covers the file list, and for the diff content the left side is delivered empty.
 
 GitService (T06):
 
-- `src/core/exec.ts`: `Runner` interface (`run(args, { cwd?, signal?, timeoutMs? }) → Promise<Buffer>`), error classes `GitNotFound`, `NotARepository` and `GitFailed` (properties `exitCode`, `stderr`), and `createExecRunner({ gitPath?, env? })` based on `execFile`. Deviation from the directory structure above: the execFile runner lives in `src/core/` and not in `src/vscode/`, so that the Git calls are tested in Vitest against real Git. The module uses only Node APIs, never `vscode`.
+- `src/core/exec.ts`: `Runner` interface (`run(args, { cwd?, signal?, timeoutMs? }) → Promise<Buffer>`), error classes `GitNotFound`, `NotARepository` and `GitFailed` (properties `exitCode`, `stderr`), and `createExecRunner({ gitPath?, env? })` based on `execFile`. `Runner.stream(args, options) → RecordStream` (`read(count)`, `close()`, based on `spawn`) delivers NUL-terminated records on demand; see "Git calls" above. Deviation from the directory structure above: the execFile runner lives in `src/core/` and not in `src/vscode/`, so that the Git calls are tested in Vitest against real Git. The module uses only Node APIs, never `vscode`.
 - Output is returned as a Buffer (binary content of `showFile` stays byte-exact). Limits: output 64 MB, timeout 60 s by default, cancellation via `AbortSignal` (rejects with an `AbortError`).
 - Environment of every call: `LC_ALL=C` (stable messages for the error mapping), `GIT_OPTIONAL_LOCKS=0` (read-only calls do not write the index), `GIT_TERMINAL_PROMPT=0`. `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` are removed from the inherited environment, the repository is always determined by the cwd.
 - Error mapping: no `git` executable → `GitNotFound`; stderr "not a git repository" or "must be run in a work tree" → `NotARepository`; any other exit code ≠ 0, timeout or exceeded output limit → `GitFailed`.
-- `src/core/gitService.ts`: class `GitService`, bound to a repository root (`new GitService(root, runner)`); `GitService.findRoot(startPath, runner)` is static. Methods: `loadCommits(skip, allBranches, path?, query?)`, `filesOfCommit(sha, isMerge)`, `filesBetween(a, b)`, `filesVsWorktree(sha)`, `commitDetails(sha)`, `showFile(rev, path)` (returns a Buffer; a path that does not exist at `rev` raises `GitFailed`, the caller delivers empty content for A/D), `configuredDiffTool()` (`undefined` if not set, i.e. exit code 1). Each method takes optional `{ signal?, timeoutMs? }` as last parameter. Deviation: the file is in `src/core/` and not in `src/vscode/`; the VS Code adapter (T08, T11) wraps it.
+- `src/core/gitService.ts`: class `GitService`, bound to a repository root (`new GitService(root, runner)`); `GitService.findRoot(startPath, runner)` is static. Methods: `loadCommits(skip, allBranches, path?, query?)`, `filesOfCommit(sha, isMerge)`, `filesBetween(a, b)`, `filesVsWorktree(sha)`, `commitDetails(sha)`, `showFile(rev, path)` (returns a Buffer; a path that does not exist at `rev` raises `GitFailed`, the caller delivers empty content for A/D), `configuredDiffTool()` (the tool `difftool` would start: `diff.tool`, then `merge.tool`, with `difftool.guiDefault` first `diff.guitool` and `merge.guitool`; `undefined` if none), `startPoints(allBranches)` (snapshot for `loadBlock({ starts })`), `openLog(query)` (one running log without `--max-count`, read block by block through `Runner.stream`, see "Git calls"). Each method takes optional `{ signal?, timeoutMs? }` as last parameter. Deviation: the file is in `src/core/` and not in `src/vscode/`; the VS Code adapter (T08, T11) wraps it.
 - Search: `parseSearchQuery(query)` splits the search text. `author:<q>` → `--author=<q>`, otherwise `--grep=<q>`; a hash prefix (4–40 hex characters) is additionally resolved as a revision (`revParseCommit`, new row in the table above). If it exists and `skip` is 0, the commit is put first in the result, unless it is already in the list. For this, `logBlock` got the option `revision` that replaces `HEAD`/`--all`.
 - Empty repository (unborn HEAD): `loadCommits` returns `[]` instead of an error. Git's wording for this case differs between versions and is recognized by pattern.
 - `loadCommits` returns at most `maxCount` (500) commits per call; whether more are available is determined by the caller via the number of results (T09).
+- `loadBlock({ skip, maxCount, allBranches, path?, grep?, author? })` and `findCommit(revision, path?)` are what the log view uses (block size = `historian.pageSize`); `loadCommits` combines the two.
 - Not in the GitService, to be handled by the caller: Workspace Trust (see "Notes for wave 2"), and `EMPTY_TREE` for SHA-256 repositories, which no method needs so far.
 - Tests: `test/unit/gitService.test.ts` creates the fixture repo with `make-repo.sh` in a temporary directory and checks the methods against real Git, without VS Code.
 
@@ -208,7 +224,15 @@ Implementation (T04):
 - The first parent takes over the commit lane even if another lane already expects it; both lanes only meet at the parent.
 - No compaction: new occupancies take the smallest free lane; free lanes at the right edge are cut off. Parents that never appear (`--max-count`, path filter) keep their lane as long as the state is continued.
 
-Rendering in the webview: one small inline SVG per visible row (width = `laneCount(rows) * 14px`). With a virtualized list, only about 50 rows are in the DOM at a time, which is fast enough. Canvas only if T13 shows problems.
+Rendering in the webview: one small inline SVG per visible row (width = `laneCount(rows) * 14px`). With a virtualized list, only about 50 rows are in the DOM at a time, which is fast enough. Canvas only if T13 shows problems (it did not, [PERFORMANCE.md](PERFORMANCE.md)).
+
+Implementation (T10):
+
+- `src/webview/graphRenderer.ts`: pure geometry (`segmentPath`, `rowGeometry`) plus `createGraphSvg`. Lane `n` is centered at x = `n * 14 + 7`; the SVG is `ROW_HEIGHT` high. A lane change is an S curve with vertical tangents at both ends, so adjacent rows join smoothly. Segments of one color are combined into one `<path>`.
+- Width: `laneCount` over all loaded rows, the same for every row. It can grow when a further block is appended and is recomputed on refresh. The column is at most 40% of the row; lanes beyond that are clipped.
+- With empty `rows` (search) the graph column is not created.
+- Colors: classes `graph-c0` … `graph-c9` in `styles.css` map to theme variables, so a theme change needs no re-render.
+- HEAD (`kind: 'head'` or `isCurrent`): the commit dot gets an additional ring in the foreground color.
 
 ## Message protocol (`src/shared/protocol.ts`)
 
@@ -234,7 +258,7 @@ Extension → webview:
 ```ts
 type ToWebview =
   | { type: 'init'; repoName: string; path?: string; allBranches: boolean }
-  | { type: 'commits'; skip: number; commits: Commit[]; rows: GraphRow[]; hasMore: boolean }
+  | { type: 'commits'; skip: number; commits: Commit[]; rows: GraphRow[]; hasMore: boolean; preliminary?: boolean }
   | { type: 'files'; left: string; right: string; details?: CommitDetails; files: FileChange[] }
   | { type: 'error'; message: string };
 ```
@@ -244,20 +268,42 @@ type ToWebview =
 Implementation (T09):
 
 - `LogPanel` (`src/vscode/logPanel.ts`) does not import `vscode`. It gets the panel as `PanelWebview` (subset of `vscode.Webview`) and the commits from a `CommitSource` with `loadCommits(query: CommitQuery): Promise<Commit[]>`. `CommitQuery` = `{ skip, maxCount, allBranches, path?, grep?, author? }` and maps 1:1 to `logBlock` in `gitArgs.ts`. GitService (T06) implements `CommitSource` (`logBlock` + `parseLog`) and must reject on errors.
-- Routing: `ready` → `init`, then the first block; `loadMore` only if `skip` equals the loaded count and no request is in flight; `refresh`, `setScope`, `search` reload from skip 0 (replace). Other messages go to `onUnhandled` (selection validation, diffs, copy are T11). Incoming messages are validated by `parseToHost`; invalid ones are dropped.
+- Routing: `ready` → `init`, then the first block; `loadMore` only if `skip` equals the loaded count and no request is in flight; `refresh`, `setScope`, `search` reload from skip 0 (replace) with a new snapshot (`CommitSource.snapshot`). `refresh` loads max(`pageSize`, loaded) commits in one block, so that a selection beyond the first block survives (F2.6). Other messages go to `onUnhandled` (selection validation, diffs, copy are T11). Incoming messages are validated by `parseToHost`; invalid ones are dropped.
 - Stale responses: each load gets a generation number; a response of a superseded request is dropped.
-- `hasMore` = the block is full (`commits.length >= pageSize`).
+- `hasMore` = the block is full (as many commits as requested).
 - Graph rows are computed in `LogPanel` with `layoutBlock`, one block at a time; `skip 0` resets the layout. With an active search no rows are sent (`rows: []`), and the layout is not continued.
-- Search (`parseSearchQuery`, `src/core/searchQuery.ts`): `author:<q>` → `author`, otherwise `grep`; a hash prefix (4–40 hex) additionally yields `revision`. **Not yet implemented:** looking up the revision. `CommitQuery` has no revision field yet, so a hash search currently only matches via `--grep`. To be added with T06/T11.
+- Search (`parseSearchQuery`, `src/core/searchQuery.ts`, also used by GitService): `author:<q>` → `author`, otherwise `grep`; a hash prefix additionally yields `revision`. `CommitSource.findCommit(revision, path?)` looks it up (`GitService.findCommit`; with a path only if the commit itself touches it). LogPanel puts the hit first, drops it from later blocks and counts `--skip` separately from the number of commits shown; `hasMore` refers to the block read from Git.
+- A second `ready` means the webview was reloaded: LogPanel sends `init` again, clears the search and reloads from skip 0.
+- An unfiltered first block without commits is followed by an `error` message (no commits in the repository / current branch / for the path).
+- The scope reaches the webview only with `init`; on a change of the checkbox the webview updates its own state (`setScope`).
 - Webview: `src/webview/state.ts` (reducer), `listModel.ts` (pure helpers), `commitList.ts` (DOM, fixed row height `ROW_HEIGHT = 24`, only rows in view are rendered). Keyboard: ↑/↓/Home/End/PageUp/PageDown move and select (`selectCommits`), Enter sends `selectCommits` for the selected commit again.
 - Styles: `main.ts` imports `styles.css`; esbuild emits `dist/webview/main.css` next to the bundle, and the host links it (`asWebviewUri`). No separate copy step.
 - Markup of the webview is generated in `buildHtml` (`logPanel.ts`) with the element IDs from `src/shared/webviewIds.ts`. CSP exactly as in "Security" (`style-src <cspSource> 'unsafe-inline'`, no `img-src`).
-- Multi-selection (Ctrl/Cmd-click) and the graph rendering are not part of T09; the graph column in the row is an empty placeholder for T10.
+- Multi-selection (Ctrl/Cmd-click) is not part of T09; the graph column is rendered by T10.
+
+Changes from T14 (found in the packaged extension):
+
+- Every row is its own flex line, so no column width may depend on the content: the message has basis 0 (at least 14em), author and date have fixed bases.
+- `historian.openInNewWindow` moves the panel only after the first list for the first `ready` was posted (`LogPanelOptions.onReady`; a preview counts, so does an error instead of the list), and reveals it before. A webview moved while it still loads stays blank in the new window. The move reloads the webview, so the list is read a second time; a read that is still running is stopped and started again.
+- The `.vsix` contains `dist/`, `package.json`, the README and `images/` (its screenshots). The extension page of a locally installed `.vsix` shows no README images (VS Code resolves no relative paths there and strips `data:` URIs); they show in the repository.
 
 ## Diffs
 
 - **Internal**: `vscode.commands.executeCommand('vscode.diff', leftUri, rightUri, title)`. URIs in our own scheme `historian-git:/<path>?repo=<root>&ref=<rev>`; the `GitContentProvider` delivers the content via `git show`. `WORKTREE` → normal `file:` URI. If the file is missing on one side (A/D), empty content is delivered.
 - **External**: `DiffService` builds the arguments via `gitArgs`, starts `git` with `spawn(..., { detached: true, stdio: 'ignore' })` and `unref()`. For `WORKTREE` the right revision is dropped (`git difftool <a> -- <p>`).
+
+Implementation (T11):
+
+- `DetailController` (`src/vscode/detailController.ts`) handles the messages `LogPanel` does not, with `DiffService`; neither imports `vscode` at runtime. `LogSession` also has `signal` and `commit(hash)` (the commits of the list the webview has). Hashes must be delivered commits; `openDiff`, `openDirDiff` and `openFileAtRevision` must name the revisions and a path of the file list delivered last; `copy` accepts only such a hash or path. A newer file list request aborts the older one.
+- A single commit is compared using the parents from `show -s`, not from the log (with a path filter those are rewritten). Two commits: the lower row is the older one; if one is a pinned search hit, the committer dates decide.
+- SHA-256: the empty tree is a second constant chosen by hash length (`emptyTreeFor`). Deviation from "Notes for wave 2": no `hash-object` call.
+- `FileChange.binary` comes from a second `--numstat` call per file list.
+- Protocol additions: `compareCommit { hash }` (directory diff of one commit against its first parent), `openFileAtRevision.hash` may be `WORKTREE`, and `detailError { message }` to the webview.
+- Internal diff: `historian-git:/<path>?repo=<root>&ref=<sha|sha^1|empty>` (`src/core/contentUri.ts`); `ref=empty` is the missing side of A/D and root commits. Diffs open beside the log as a preview, and the log keeps the focus. The content is decoded as UTF-8.
+- External diff (`src/core/externalGit.ts`): detached, but stderr is piped instead of `stdio: 'ignore'`, so a non-zero exit can be reported. The hint appears if `historian.externalDiffTool` is empty and Git has no tool configured either (`configuredDiffTool`). Tool names containing anything but letters, digits, `_ . + -` are rejected, because Git's mergetool scripts read a file named after the tool.
+- Workspace Trust: `untrustedWorkspaces: limited`, `historian.externalDiffTool` is a restricted configuration. Trust is decided per repository (`src/vscode/trust.ts`), because a view can show a repository outside the workspace (e.g. an unpacked archive with a `.git`): trusted = `workspace.isTrusted` and a workspace folder equals the repository, contains it or lies inside it (real paths). A trusted subfolder thus also trusts the parent repository and its `.git/config` (a deliberate choice: opening a subfolder is common). For an untrusted repository ("Restricted Mode"), difftool and the working tree comparison are blocked, and Git runs with `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL` (which, unlike `protocol.allow`, the repository configuration cannot override). The log, commit diffs and the content provider use no filters or textconv.
+- The content provider only reads repositories that have an open view or lie in a workspace folder (the latter covers diff tabs restored after a restart).
+- "Copy path" copies the repo-relative path. "Open file in this version" is disabled for deleted files; in a working tree comparison it opens the working file.
 
 ## Start flow (URI and `tgit`)
 
@@ -286,6 +332,23 @@ Implementation (T05):
 - `workspaceContains(folders, repo)` (direct path in the UriHandler): true if a workspace folder equals the repo, lies inside it, or contains it; comparison by whole path segments, Windows paths case-insensitive.
 - `takePending` returns `{ request?, discard }`: expired or invalid entries are discarded; valid ones for another window remain until they expire. A request only matches if a workspace folder equals the repo or lies inside it, not if it merely contains the repo (otherwise a window with a parent folder such as `~` would pick up the request meant for the new window).
 - Symlinks are not resolved in `core`. The caller passes real paths (`fs.realpathSync.native`) for the repo and the workspace folders, both for `workspaceContains` in the UriHandler and when storing and in `takePending`, because `tgit` supplies the real path; otherwise a repo opened via a symlink would open a second window.
+
+Implementation (T07):
+
+- `bin/tgit` uses the fixed extension ID `hbre.historian`, and `open` if `uname -s` is `Darwin`, otherwise `xdg-open`. It encodes byte by byte (`od`/`printf`); only `A-Za-z0-9-._~` stay literal.
+- The repo is the one containing the current directory. A path is made repo-relative with `git -C <dir> rev-parse --show-toplevel/--show-prefix` (no string prefix comparison), so symlinked directories resolve to real paths. A symlink or nested repository (submodule) named by the last component stays unresolved, as the entry the repo tracks; a symlink pointing to the repo root from outside is followed.
+- Paths that do not exist are passed on (deleted files); `..` after a missing directory is an error. Paths in another or nested repository are errors.
+- Exit codes: 0 success, 1 runtime error, 2 usage error.
+- Tests: `test/shell/tgit_test.sh` (CI job `build-test`), round trip through `parseLaunchUri`.
+- `bin/**` is excluded from the `.vsix`; `tgit` is installed by symlink from a clone.
+
+Implementation (T08):
+
+- `LaunchService` and `PanelManager` do not import `vscode` at runtime; `extension.ts` supplies the editor functions.
+- URI and stored requests pass `resolveRequest`: the folder must exist and be in a work tree; the real repo root is used, and a subfolder given as `repo` is rebased into `path`.
+- `showLog` takes the repo of the active file, otherwise of the first workspace folder that is in a repo. `showFileLog` treats a symlink as the tracked link, unless only its target is in a repo.
+- On window focus, `checkPending` runs at once and again after 1 s, because the stored request may reach the other window's `globalState` after the focus event.
+- Panels use `retainContextWhenHidden`. Closing a panel aborts its running Git calls.
 
 Known risk: a URI call goes to the most recently focused window. If the repo is not open there, a new window is created; if the folder is already open in *another* window, VS Code focuses that window (openFolder with an existing window). The request is then not picked up automatically there, because the extension is already active. Solution: additionally check `takePending` on `vscode.window.onDidChangeWindowState` (focused). Implemented in T08 and tested manually in T14.
 
@@ -317,4 +380,12 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 - **Unit (Vitest, target ≥ 80 %)**: `logParser`, `diffTreeParser`, `refParser`, `graphLayout` (snapshot cases: linear, branch + merge, octopus, multiple roots, block boundaries), `launchRequest`, `gitArgs`.
 - **Fixtures**: `test/fixtures/make-repo.sh` creates deterministic test repos (fixed data via `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`).
 - **Integration (@vscode/test-electron)**: activation, command opens panel, `GitService` against fixture repo, ContentProvider delivers content.
-- **Manual (T14)**: checklist from the acceptance criteria of the SPEC.
+- **Manual (T14)**: [ACCEPTANCE.md](ACCEPTANCE.md), the parts of the SPEC that the automated tests do not prove.
+
+Implementation (T12):
+
+- `npm run test:integration` builds, compiles `test/integration/` with `tsconfig.integration.json` to `out/` and runs Mocha in VS Code (`.vscode-test.mjs`). `VSCODE_PATH` names the executable of an installed VS Code (macOS: `/Applications/Visual Studio Code.app/Contents/MacOS/Code`); without it the stable version is downloaded. CI runs the tests in `build-test` (ubuntu with `xvfb-run`, macos).
+- Isolation: the config creates a directory in `/tmp` (short, because of the socket path limit) with two fixture repos (workspace and one outside of it), `HOME`, user data, extensions and shared data directory; installed extensions and Workspace Trust are disabled. It is removed afterwards.
+- Test API (addition to the design): in `ExtensionMode.Test` only, `activate` returns `TestApi` (`src/vscode/testApi.ts`): the URI handler, and per panel the messages received from the real webview and posted to it, plus `send` to handle a message as if the webview had sent it (a test cannot click in a webview). In all other modes `activate` returns `undefined` and nothing is recorded.
+- Proof that the webview runs: with `historian.pageSize = 3` its script has to send `ready`, render the delivered commits and then request the further blocks by itself.
+- Not covered automatically: clicks, keys and rendering inside the webview, opening another window (`openFolder`, stored requests, window focus), delivery of a `vscode://` URI by the operating system, the external diff tool and Restricted Mode.

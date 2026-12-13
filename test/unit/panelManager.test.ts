@@ -1,0 +1,336 @@
+// PanelManager with fake panels; config and the GitService connection.
+import { describe, expect, it, vi } from 'vitest';
+import { GitFailed, NotARepository, type Runner } from '../../src/core/exec';
+import { GitService } from '../../src/core/gitService';
+import type { ToWebview } from '../../src/shared/protocol';
+import { readConfig, type HistorianConfig } from '../../src/vscode/config';
+import { PREVIEW_DELAY_MS } from '../../src/vscode/logPanel';
+import {
+  createCommitSource,
+  PanelManager,
+  panelTitle,
+  type PanelHandle,
+} from '../../src/vscode/panelManager';
+
+const HASH = 'a'.repeat(40);
+const record = `${HASH}\n\nAda\nada@example.com\n1700000000\n\nfirst\0`;
+
+function fakeRunner(reply: (args: readonly string[]) => string | Error): {
+  runner: Runner;
+  calls: string[][];
+} {
+  const calls: string[][] = [];
+  return {
+    calls,
+    runner: {
+      async run(args) {
+        calls.push([...args]);
+        const result = reply(args);
+        if (result instanceof Error) {
+          throw result;
+        }
+        return Buffer.from(result);
+      },
+      stream(args) {
+        calls.push([...args]);
+        let done = false;
+        return {
+          async read() {
+            const result = done ? '' : reply(args);
+            done = true;
+            if (result instanceof Error) {
+              throw result;
+            }
+            return Buffer.from(result);
+          },
+          close() {},
+        };
+      },
+    },
+  };
+}
+
+const gitReply = (args: readonly string[]): string =>
+  args.includes('--no-walk=unsorted') ? `${HASH}\n` : record;
+
+function setup(config: Partial<HistorianConfig> = {}, git = fakeRunner(gitReply)) {
+  const { runner, calls } = git;
+  const panels: {
+    title: string;
+    revealed: number;
+    moved: number;
+    posted: ToWebview[];
+    send(message: unknown): void;
+    close(): void;
+  }[] = [];
+  const unhandled: unknown[] = [];
+  const manager = new PanelManager({
+    createPanel(title) {
+      let receive: (message: unknown) => void = () => undefined;
+      let disposed: () => void = () => undefined;
+      const fake = {
+        title,
+        revealed: 0,
+        moved: 0,
+        posted: [] as ToWebview[],
+        send: (message: unknown) => receive(message),
+        close: () => disposed(),
+      };
+      panels.push(fake);
+      const handle: PanelHandle = {
+        webview: {
+          html: '',
+          cspSource: 'csp',
+          async postMessage(message: unknown) {
+            fake.posted.push(message as ToWebview);
+            return true;
+          },
+          onDidReceiveMessage(listener) {
+            receive = listener;
+            return { dispose: () => undefined };
+          },
+        },
+        assets: { scriptUri: 's', styleUri: 'c' },
+        reveal: () => fake.revealed++,
+        moveToNewWindow: async () => fake.moved++,
+        onDidDispose: (listener) => (disposed = listener),
+        dispose: () => fake.close(),
+      };
+      return handle;
+    },
+    createService: (repo) => new GitService(repo, runner),
+    config: () => ({ ...readConfig({ get: () => undefined }), ...config }),
+    onUnhandled: (message, session) => unhandled.push([message.type, session.repo]),
+  });
+  return { manager, panels, calls, unhandled };
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('PanelManager', () => {
+  it('titles the panel after the repository or the file', () => {
+    expect(panelTitle({ repo: '/x/repo' })).toBe('Log: repo');
+    expect(panelTitle({ repo: '/x/repo', path: 'src/a.txt' })).toBe('Log: a.txt');
+  });
+
+  it('keeps one panel per repository and path until it is closed', async () => {
+    const { manager, panels } = setup();
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    expect(panels).toHaveLength(2);
+    expect(panels[0]?.revealed).toBe(1);
+    expect(panels[0]?.moved).toBe(0);
+
+    panels[0]?.close();
+    await manager.show({ repo: '/x/repo' });
+    expect(panels).toHaveLength(3);
+    manager.dispose();
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    expect(panels).toHaveLength(4);
+  });
+
+  it('knows the repositories that have an open view', async () => {
+    const { manager, panels } = setup();
+    expect(manager.hasRepo('/x/repo')).toBe(false);
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    expect(manager.hasRepo('/x/repo')).toBe(true);
+    expect(manager.hasRepo('/x/rep')).toBe(false);
+    panels[0]?.close();
+    expect(manager.hasRepo('/x/repo')).toBe(false);
+  });
+
+  it('feeds the view from Git with the configured page size', async () => {
+    const { manager, panels, calls, unhandled } = setup({ pageSize: 1, openInNewWindow: true });
+    await manager.show({ repo: '/x/repo' });
+    // A webview that is moved before it runs stays blank.
+    expect(panels[0]?.moved).toBe(0);
+    panels[0]?.send({ type: 'ready' });
+    await flush();
+    // The move reloads the webview; that must not move it again.
+    panels[0]?.send({ type: 'ready' });
+    await flush();
+    panels[0]?.send({ type: 'copy', text: 'x' });
+    await flush();
+
+    expect(panels[0]?.moved).toBe(1);
+    expect(panels[0]?.revealed).toBe(1);
+    expect(calls[0]).toContain('--no-walk=unsorted');
+    expect(calls[1]).toContain('--stdin');
+    expect(panels[0]?.posted[1]).toMatchObject({ type: 'commits', hasMore: true });
+    expect(unhandled).toEqual([['copy', '/x/repo']]);
+  });
+
+  it('moves after the preview and restarts the walk that the reload interrupts', async () => {
+    // Streams that deliver only when the test says so, like a walk through a huge history.
+    const walks: { closed: boolean; finish(): void }[] = [];
+    const git = fakeRunner(gitReply);
+    git.runner.stream = () => {
+      let settle: (result: Buffer | Error) => void = () => undefined;
+      const output = new Promise<Buffer | Error>((resolve) => (settle = resolve));
+      const walk = { closed: false, finish: () => settle(Buffer.from(record)) };
+      walks.push(walk);
+      return {
+        async read() {
+          const result = await output;
+          if (result instanceof Error) {
+            throw result;
+          }
+          return result;
+        },
+        close() {
+          walk.closed = true;
+          settle(new Error('Git call aborted'));
+        },
+      };
+    };
+    const { manager, panels } = setup({ openInNewWindow: true }, git);
+    vi.useFakeTimers();
+    try {
+      await manager.show({ repo: '/x/repo' });
+      panels[0]?.send({ type: 'ready' });
+      await vi.advanceTimersByTimeAsync(PREVIEW_DELAY_MS);
+      expect(panels[0]?.moved).toBe(1);
+
+      panels[0]?.send({ type: 'ready' });
+      await vi.advanceTimersByTimeAsync(PREVIEW_DELAY_MS);
+      expect(walks.map((w) => w.closed)).toEqual([true, false]);
+      walks[1]?.finish();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(panels[0]?.moved).toBe(1);
+      expect(panels[0]?.posted.map((m) => m.type)).not.toContain('error');
+      const last = panels[0]?.posted.at(-1);
+      expect(last).toMatchObject({ type: 'commits', skip: 0 });
+      expect(last).not.toHaveProperty('preliminary');
+    } finally {
+      vi.useRealTimers();
+      manager.dispose();
+    }
+  });
+});
+
+describe('createCommitSource', () => {
+  it('words Git errors for the user', async () => {
+    const { runner } = fakeRunner(() => new NotARepository('fatal: not a git repository'));
+    const source = createCommitSource(new GitService('/x/repo', runner));
+    await expect(source.loadCommits({ skip: 0, maxCount: 1, allBranches: true })).rejects.toThrow(
+      '"/x/repo" is not inside a Git repository.',
+    );
+  });
+
+  it('returns no hit for an unknown hash', async () => {
+    const { runner } = fakeRunner(() => new GitFailed('unknown', [], 1, ''));
+    const source = createCommitSource(new GitService('/x/repo', runner));
+    expect(await source.findCommit?.('abcd')).toBeUndefined();
+  });
+
+  it('returns a hit only if the commit itself touches the path', async () => {
+    const other = 'b'.repeat(40);
+    const { runner } = fakeRunner((args) => (args.includes('rev-parse') ? `${other}\n` : record));
+    const source = createCommitSource(new GitService('/x/repo', runner));
+    expect(await source.findCommit?.('bbbb', 'a.txt')).toBeUndefined();
+  });
+});
+
+describe('readConfig', () => {
+  it('reads the settings', () => {
+    const values: Record<string, unknown> = {
+      defaultDiff: 'external',
+      externalDiffTool: ' bc ',
+      openInNewWindow: true,
+      pageSize: 50,
+    };
+    expect(readConfig({ get: (key) => values[key] })).toEqual({
+      defaultDiff: 'external',
+      externalDiffTool: 'bc',
+      openInNewWindow: true,
+      pageSize: 50,
+    });
+  });
+
+  it('falls back to the defaults for missing or invalid values', () => {
+    const defaults = {
+      defaultDiff: 'internal',
+      externalDiffTool: '',
+      openInNewWindow: false,
+      pageSize: 500,
+    };
+    expect(readConfig({ get: () => undefined })).toEqual(defaults);
+    for (const pageSize of [0, 1.5, -3, '10']) {
+      expect(readConfig({ get: (key) => (key === 'pageSize' ? pageSize : 7) })).toEqual(defaults);
+    }
+  });
+});
+
+describe('createCommitSource: one git log per list', () => {
+  const query = { skip: 0, maxCount: 2, allBranches: true };
+
+  function walking(total = 10) {
+    const opened: { skip: string; closed: boolean }[] = [];
+    const runner: Runner = {
+      run: async () => Buffer.from(''),
+      stream(args) {
+        const skip = args.find((a) => a.startsWith('--skip='))?.slice(7) ?? '';
+        const state = { skip, closed: false };
+        opened.push(state);
+        let next = Number(skip);
+        return {
+          async read(count) {
+            const records = Array.from({ length: Math.min(count, total - next) }, () => record);
+            next += records.length;
+            return Buffer.from(records.join(''));
+          },
+          close() {
+            state.closed = true;
+          },
+        };
+      },
+    };
+    return { opened, service: new GitService('/x/repo', runner) };
+  }
+
+  it('continues the walk for the next block and restarts it otherwise', async () => {
+    const { opened, service } = walking();
+    const source = createCommitSource(service);
+    await source.loadCommits(query);
+    await source.loadCommits({ ...query, skip: 2 });
+    expect(opened).toHaveLength(1);
+    await source.loadCommits({ ...query, skip: 6 });
+    await source.loadCommits({ ...query, skip: 8, grep: 'x' });
+    await source.loadCommits(query);
+    expect(opened.map((o) => o.skip)).toEqual(['0', '6', '8', '0']);
+    expect(opened.map((o) => o.closed)).toEqual([true, true, true, false]);
+  });
+
+  it('stops Git at the end of the history, on close of the view and when idle', async () => {
+    const { opened, service } = walking(3);
+    await createCommitSource(service).loadCommits({ ...query, maxCount: 5 });
+    expect(opened[0]?.closed).toBe(true);
+
+    const abort = new AbortController();
+    await createCommitSource(service, abort.signal).loadCommits(query);
+    abort.abort();
+    expect(opened[1]?.closed).toBe(true);
+
+    vi.useFakeTimers();
+    try {
+      const idle = createCommitSource(service, undefined, 1000);
+      await idle.loadCommits(query);
+      expect(opened[2]?.closed).toBe(false);
+      vi.advanceTimersByTime(1000);
+      expect(opened[2]?.closed).toBe(true);
+      await idle.loadCommits({ ...query, skip: 2 });
+      expect(opened[3]?.skip).toBe('2');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for the preview in date order', async () => {
+    const { runner, calls } = fakeRunner(() => record);
+    await createCommitSource(new GitService('/x/repo', runner)).preview?.(query);
+    expect(calls[0]).not.toContain('--topo-order');
+    expect(calls[0]).toContain('--max-count=2');
+  });
+});

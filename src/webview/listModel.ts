@@ -132,3 +132,32 @@ export function indexOfHash(hashes: readonly { hash: string }[], hash: string | 
   }
   return hashes.findIndex((item) => item.hash === hash);
 }
+
+/**
+ * Selection after a click (SPEC F3.1): a plain click selects one commit, Cmd/Ctrl-click adds a
+ * second one, replaces the second one or removes one of two. The last entry is the one the
+ * keyboard moves from.
+ */
+export function clickSelection(
+  current: readonly string[],
+  clicked: string,
+  additive: boolean,
+): string[] {
+  const [first] = current;
+  if (!additive || first === undefined) {
+    return [clicked];
+  }
+  if (current.includes(clicked)) {
+    return current.length > 1 ? current.filter((hash) => hash !== clicked) : [clicked];
+  }
+  return [first, clicked];
+}
+
+/** Smallest heights of the commit list and of the detail area in CSS pixels. */
+export const MIN_LIST_HEIGHT = 3 * ROW_HEIGHT;
+export const MIN_DETAIL_HEIGHT = 80;
+
+/** Height of the detail area within `available` pixels (commit list plus detail area). */
+export function clampDetailHeight(desired: number, available: number): number {
+  return Math.max(MIN_DETAIL_HEIGHT, Math.min(desired, available - MIN_LIST_HEIGHT));
+}

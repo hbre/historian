@@ -1,0 +1,204 @@
+// One log view per (repo, path) (SPEC F2.1, F2.2). No runtime `vscode` import: the panel is
+// created by a factory (extension.ts), so the bookkeeping is testable with Vitest.
+import { basename } from 'node:path';
+import type { ToHost } from '../shared/protocol';
+import type { Commit } from '../shared/types';
+import type { GitService, LogStream } from '../core/gitService';
+import type { LaunchRequest } from '../core/launchRequest';
+import { describeError } from '../core/repository';
+import type { HistorianConfig } from './config';
+import {
+  LogPanel,
+  type CommitQuery,
+  type CommitSource,
+  type DeliveredCommit,
+  type PanelWebview,
+  type WebviewAssets,
+} from './logPanel';
+
+/** A webview panel, as far as the manager needs it. */
+export interface PanelHandle {
+  webview: PanelWebview;
+  assets: WebviewAssets;
+  reveal(): void;
+  /** Moves the panel, which must be the active editor, into its own window. */
+  moveToNewWindow(): PromiseLike<unknown>;
+  onDidDispose(listener: () => void): unknown;
+  dispose(): void;
+}
+
+/** What a handler of further webview messages needs to know about its view. */
+export interface LogSession {
+  repo: string;
+  path?: string;
+  service: GitService;
+  webview: PanelWebview;
+  /** Aborted when the panel is closed. */
+  signal: AbortSignal;
+  /** A commit of the list that the webview currently has (validation of its messages). */
+  commit(hash: string): DeliveredCommit | undefined;
+}
+
+export interface PanelManagerDeps {
+  createPanel(title: string): PanelHandle;
+  createService(repo: string): GitService;
+  /** Read for every new panel. */
+  config(): HistorianConfig;
+  /** Messages that LogPanel does not handle (selection, diffs, copy). */
+  onUnhandled?: (message: ToHost, session: LogSession) => void;
+}
+
+/** `Log: <repo-name>` or `Log: <file>` (SPEC F2.1). */
+export function panelTitle(request: LaunchRequest): string {
+  return `Log: ${basename(request.path ?? request.repo)}`;
+}
+
+/**
+ * A paused `git log` keeps its walk in memory (hundreds of MB in a very large repository);
+ * it is stopped when nothing is read for this long. The next block then starts a new walk.
+ */
+export const LOG_IDLE_MS = 2 * 60_000;
+
+/**
+ * Connects a GitService to the log view; errors are worded for the user.
+ *
+ * The blocks of one list are read from one running `git log` (`GitService.openLog`), so that the
+ * history is walked once. A request that does not continue it (new list, other query) stops it
+ * and starts another one with `--skip`.
+ */
+export function createCommitSource(
+  service: GitService,
+  signal?: AbortSignal,
+  idleMs: number = LOG_IDLE_MS,
+): CommitSource {
+  const run = async <T>(call: () => Promise<T>): Promise<T> => {
+    try {
+      return await call();
+    } catch (error) {
+      throw new Error(describeError(error, service.root), { cause: error });
+    }
+  };
+
+  interface Walk {
+    key: string;
+    /** Commits read or skipped so far. */
+    position: number;
+    log: LogStream;
+    idle?: ReturnType<typeof setTimeout>;
+  }
+  let walk: Walk | undefined;
+  const stop = (): void => {
+    clearTimeout(walk?.idle);
+    walk?.log.close();
+    walk = undefined;
+  };
+  signal?.addEventListener('abort', stop, { once: true });
+
+  const read = async (query: CommitQuery): Promise<Commit[]> => {
+    const { skip, maxCount, ...rest } = query;
+    const key = JSON.stringify(rest);
+    // `skip === 0` is a new list, also with the same query: the refs may have changed.
+    if (walk === undefined || skip === 0 || walk.key !== key || walk.position !== skip) {
+      stop();
+      walk = { key, position: skip, log: service.openLog({ ...rest, skip }, { signal }) };
+    }
+    const current = walk;
+    clearTimeout(current.idle);
+    try {
+      const commits = await current.log.read(maxCount);
+      current.position += commits.length;
+      if (walk === current) {
+        if (commits.length < maxCount) {
+          stop();
+        } else {
+          current.idle = setTimeout(stop, idleMs);
+          current.idle.unref?.();
+        }
+      }
+      return commits;
+    } catch (error) {
+      if (walk === current) {
+        stop();
+      }
+      throw error;
+    }
+  };
+
+  return {
+    loadCommits: (query) => run(() => read(query)),
+    preview: (query) => run(() => service.loadBlock({ ...query, topoOrder: false }, { signal })),
+    snapshot: (allBranches) => run(() => service.startPoints(allBranches, { signal })),
+    findCommit: (revision, path) => run(() => service.findCommit(revision, path, { signal })),
+  };
+}
+
+export class PanelManager {
+  private readonly panels = new Map<string, PanelHandle>();
+
+  constructor(private readonly deps: PanelManagerDeps) {}
+
+  /**
+   * Focuses the view of this repo and path, or creates it.
+   *
+   * @param request with the real repository root (see `resolveRequest`)
+   */
+  async show(request: LaunchRequest): Promise<void> {
+    const { repo, path } = request;
+    const key = `${repo}\0${path ?? ''}`;
+    const existing = this.panels.get(key);
+    if (existing !== undefined) {
+      existing.reveal();
+      return;
+    }
+
+    const config = this.deps.config();
+    const service = this.deps.createService(repo);
+    const panel = this.deps.createPanel(panelTitle(request));
+    const abort = new AbortController();
+    const { onUnhandled } = this.deps;
+    // One object per view: handlers may keep state for it.
+    const session: LogSession = {
+      repo,
+      path,
+      service,
+      webview: panel.webview,
+      signal: abort.signal,
+      commit: (hash) => logPanel.commit(hash),
+    };
+    const logPanel: LogPanel = new LogPanel({
+      webview: panel.webview,
+      assets: panel.assets,
+      source: createCommitSource(service, abort.signal),
+      repoName: basename(repo),
+      path,
+      pageSize: config.pageSize,
+      onUnhandled: onUnhandled && ((message) => onUnhandled(message, session)),
+      // Not before: a webview that is moved while it still loads stays blank in the new window.
+      onReady: config.openInNewWindow
+        ? () => {
+            // The command moves the active editor; another one may have been opened meanwhile.
+            panel.reveal();
+            void panel.moveToNewWindow();
+          }
+        : undefined,
+    });
+    this.panels.set(key, panel);
+    panel.onDidDispose(() => {
+      this.panels.delete(key);
+      logPanel.dispose();
+      abort.abort();
+    });
+  }
+
+  /** Whether a view of this repository is open. */
+  hasRepo(repo: string): boolean {
+    return [...this.panels.keys()].some((key) => key.startsWith(`${repo}\0`));
+  }
+
+  /** Closes all views. */
+  dispose(): void {
+    for (const panel of [...this.panels.values()]) {
+      panel.dispose();
+    }
+  }
+}

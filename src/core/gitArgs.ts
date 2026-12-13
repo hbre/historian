@@ -4,10 +4,17 @@
 
 /**
  * Hash of the empty tree (`git hash-object -t tree /dev/null`), left side for the root commit.
- * Only valid for SHA-1 repos; for SHA-256 repos the GitService determines the value via
- * `git hash-object -t tree /dev/null` (see DESIGN "Notes for wave 2").
+ * Only valid for SHA-1 repos, see `emptyTreeFor`.
  */
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+/** The empty tree of SHA-256 repositories. */
+export const EMPTY_TREE_SHA256 = '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321';
+
+/** The empty tree that matches the object format of this repository, told by one of its hashes. */
+export function emptyTreeFor(hash: string): string {
+  return hash.length === EMPTY_TREE_SHA256.length ? EMPTY_TREE_SHA256 : EMPTY_TREE;
+}
 
 /** Pseudo-revision for the working tree; never passed to Git as a revision. */
 export const WORKTREE = 'WORKTREE';
@@ -20,6 +27,8 @@ export const WORKTREE = 'WORKTREE';
  * - `core.quotepath=off`: paths unchanged (UTF-8).
  * - `color.ui=never`: no color codes.
  * - `core.fsmonitor=false`: no start of a fsmonitor hook configured in the repo configuration.
+ * - `protocol.allow=never`: no network access (SPEC N1), e.g. no lazy fetch of a partial clone,
+ *   also with a Git that does not know `GIT_NO_LAZY_FETCH` (< 2.44).
  */
 export const GLOBAL_PREFIX: readonly string[] = [
   '--literal-pathspecs',
@@ -29,6 +38,8 @@ export const GLOBAL_PREFIX: readonly string[] = [
   'color.ui=never',
   '-c',
   'core.fsmonitor=false',
+  '-c',
+  'protocol.allow=never',
 ];
 
 /** Default block size when loading the log. */
@@ -139,16 +150,42 @@ export interface LogBlockOptions {
   allBranches: boolean;
   /** Start revision instead of `HEAD`/`--all` (e.g. a resolved hash for the search by hash). */
   revision?: string;
+  /** Start revisions are read from stdin (`--stdin`, see `startPoints`), instead of the above. */
+  stdin?: boolean;
   /** Number of skipped commits (`--skip`), default 0. */
   skip?: number;
-  /** Block size (`--max-count`), default 500. */
-  maxCount?: number;
+  /** Block size (`--max-count`), default 500; `null` for the whole history (read as a stream). */
+  maxCount?: number | null;
+  /** `--topo-order` (default). Without it Git's date order, which needs no walk up front. */
+  topoOrder?: boolean;
   /** Only commits that touch this path (after `--`). */
   path?: string;
   /** Search in the message (`--grep=<q>`, fixed text, case-insensitive). Not with `author`. */
   grep?: string;
   /** Search by author (`--author=<q>`, fixed text, case-insensitive). Not with `grep`. */
   author?: string;
+}
+
+/** The start revisions of the log: all branches (without notes and prefetch refs) or `HEAD`. */
+function scopeRevisions(allBranches: boolean): string[] {
+  return allBranches ? ['--exclude=refs/notes/*', '--exclude=refs/prefetch/*', '--all'] : ['HEAD'];
+}
+
+/**
+ * The commits the log of this scope starts from, one hash per line: `log --no-walk=unsorted
+ * --format=%H <revisions> --`. Same revisions and order as `logBlock`, so the blocks of one view
+ * can walk from the same snapshot with `--stdin`. Covers what `--all` covers (peeled tags,
+ * detached HEADs, also of other worktrees).
+ */
+export function startPoints(allBranches: boolean): string[] {
+  return git(
+    'log',
+    ...scopeRevisions(allBranches),
+    '--no-walk=unsorted',
+    '--no-show-signature',
+    '--format=%H',
+    '--',
+  );
 }
 
 /**
@@ -173,7 +210,10 @@ export interface LogBlockOptions {
  */
 export function logBlock(options: LogBlockOptions): string[] {
   const skip = assertCount(options.skip ?? 0, 'skip', 0);
-  const maxCount = assertCount(options.maxCount ?? DEFAULT_MAX_COUNT, 'maxCount', 1);
+  const maxCount =
+    options.maxCount === null
+      ? null
+      : assertCount(options.maxCount ?? DEFAULT_MAX_COUNT, 'maxCount', 1);
   const grep = options.grep !== undefined && options.grep.length > 0 ? options.grep : undefined;
   const author =
     options.author !== undefined && options.author.length > 0 ? options.author : undefined;
@@ -182,19 +222,19 @@ export function logBlock(options: LogBlockOptions): string[] {
   }
   const args = git(
     'log',
-    ...(options.revision !== undefined
-      ? [assertRevision(options.revision)]
-      : options.allBranches
-        ? ['--exclude=refs/notes/*', '--exclude=refs/prefetch/*', '--all']
-        : ['HEAD']),
-    '--topo-order',
+    ...(options.stdin === true
+      ? ['--stdin']
+      : options.revision !== undefined
+        ? [assertRevision(options.revision)]
+        : scopeRevisions(options.allBranches)),
+    ...(options.topoOrder === false ? [] : ['--topo-order']),
     '--parents',
     '--no-show-signature',
     '--decorate=full',
     '-z',
     `--format=${LOG_FORMAT}`,
     `--skip=${skip}`,
-    `--max-count=${maxCount}`,
+    ...(maxCount === null ? [] : [`--max-count=${maxCount}`]),
   );
   if (grep !== undefined) {
     args.push('--regexp-ignore-case', '--fixed-strings', `--grep=${grep}`);
@@ -238,6 +278,33 @@ export function filesVsWorktree(sha: string): string[] {
   return git('diff', '-z', '--name-status', '-M', assertRevision(sha), '--');
 }
 
+const NUMSTAT = ['-z', '--numstat', '-M'] as const;
+
+/** Line counts of a commit (`-` for binary files), same revisions as `filesOfCommit`. */
+export function numstatOfCommit(sha: string, isMerge: boolean): string[] {
+  assertRevision(sha, 'Hash');
+  const revs = isMerge ? [parentOf(sha, true), sha] : [sha];
+  return git('diff-tree', '-r', ...NUMSTAT, '--root', '--no-commit-id', ...revs, '--');
+}
+
+/** Line counts between two revisions, same as `filesBetween`. */
+export function numstatBetween(a: string, b: string): string[] {
+  return git(
+    'diff',
+    ...NUMSTAT,
+    '--no-ext-diff',
+    '--no-textconv',
+    assertRevision(a),
+    assertRevision(b),
+    '--',
+  );
+}
+
+/** Line counts between a revision and the working tree, same as `filesVsWorktree`. */
+export function numstatVsWorktree(sha: string): string[] {
+  return git('diff', ...NUMSTAT, '--no-ext-diff', '--no-textconv', assertRevision(sha), '--');
+}
+
 /** Commit details: `show -s --no-show-signature -z --format=… <sha>`. */
 export function commitDetails(sha: string): string[] {
   return git(
@@ -268,9 +335,18 @@ export function revParseCommit(rev: string): string[] {
   return git('rev-parse', '--verify', '--quiet', `${assertRevision(rev)}^{commit}`);
 }
 
-/** Configured diff tool: `config --get diff.tool` (exit code 1 if not set). */
+/**
+ * The settings that decide which tool `git difftool` starts without `--tool`: `diff.tool`, then
+ * `merge.tool`; with `difftool.guiDefault` first `diff.guitool` and `merge.guitool`
+ * (`config -z --get-regexp`, exit code 1 if none is set).
+ */
 export function configuredDiffTool(): string[] {
-  return git('config', '--get', 'diff.tool');
+  return git(
+    'config',
+    '-z',
+    '--get-regexp',
+    '^(diff\\.(tool|guitool)|merge\\.(tool|guitool)|difftool\\.guidefault)$',
+  );
 }
 
 export interface DifftoolFileOptions {

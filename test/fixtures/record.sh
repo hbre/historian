@@ -47,7 +47,8 @@ DETAILS_FORMAT='%H%n%P%n%an%n%ae%n%at%n%cn%n%ce%n%ct%n%B'
 
 gp() {
   git --literal-pathspecs -c core.quotepath=off -c color.ui=never \
-    -c core.fsmonitor=false "$@"
+    -c core.fsmonitor=false \
+    -c protocol.allow=never "$@"
 }
 
 rev() {

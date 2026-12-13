@@ -86,13 +86,13 @@ Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 - Methods: `findRoot`, `loadCommits(skip, allBranches, path?, query?)`, `filesOfCommit`, `filesBetween`, `filesVsWorktree`, `commitDetails`, `showFile`, `configuredDiffTool`.
 - Integration test against the fixture repo (Vitest, real Git, without VS Code).
 
-### [ ] T07 `bin/tgit`
+### [x] T07 `bin/tgit`
 
 - POSIX `sh` script as per SPEC F1.4 and DESIGN, own URL encoding without Python dependency (`od`/`printf`), `--help`, error message outside a repo.
 - Tests with `bats` or a simple shell test script in CI; `shellcheck` green.
 - README section: installation via symlink to `~/.local/bin/tgit`.
 
-### [ ] T08 Start: `uriHandler`, `launchService`, commands
+### [x] T08 Start: `uriHandler`, `launchService`, commands
 
 - URI handler, commands `historian.showLog` / `historian.showFileLog`, pending requests via `globalState`, check on activation and on window focus.
 - `PanelManager` (one panel per repo + path), initially with an empty webview.
@@ -102,11 +102,11 @@ Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 - `LogPanel` with CSP, message routing, loading in blocks.
 - Webview: toolbar (search, scope, refresh), virtualized commit list (fixed row height), ref badges, theme colors, keyboard navigation (↑/↓, Enter).
 
-### [ ] T10 Graph rendering
+### [x] T10 Graph rendering
 
 - `graphRenderer.ts`: inline SVG per row from `GraphRow`, colors from the theme palette.
 
-### [ ] T11 Details, file list, diffs
+### [x] T11 Details, file list, diffs
 
 - Detail area, movable splitter, file list with status icons, multi-selection of two commits, context menus as per SPEC F3.
 - `DiffService` (internal + external), `GitContentProvider` (`historian-git:`), "Open file in this version".
@@ -117,17 +117,19 @@ ______________________________________________________________________
 
 ## Wave 3: Acceptance
 
-### [ ] T12 Integration tests
+### [x] T12 Integration tests
 
 - `@vscode/test-electron`: activation, `showLog` opens the panel, ContentProvider delivers content, URI handler with fixture repo.
 
-### [ ] T13 Performance
+### [x] T13 Performance
 
-- Measurement in a large repo (e.g. Linux kernel or the `git` repo): time to first display, loading more, scrolling. If > 1 s: implement streaming instead of `--skip` (see DESIGN).
+- Measurement in a large repo (e.g. Linux kernel or the `git` repo): time to first display, loading more, scrolling. If > 1 s: implement streaming instead of `--skip` (see DESIGN). Results in [PERFORMANCE.md](PERFORMANCE.md).
 
-### [ ] T14 Manual acceptance, package, README
+### [x] T14 Manual acceptance, package, README
 
 - Go through the checklist from the SPEC acceptance criteria (with Beyond Compare, `diff.tool=bc`).
 - `npm run package` → `.vsix`, installation instructions, screenshots in the README.
+
+Note: package, README and the checklist [ACCEPTANCE.md](ACCEPTANCE.md) are done; the `.vsix` was checked in a VS Code with a temporary profile. **The manual run of ACCEPTANCE.md by the user (including Beyond Compare) is still pending.**
 
 **Review R3** final acceptance.

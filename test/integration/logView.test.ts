@@ -1,0 +1,151 @@
+import * as assert from 'node:assert/strict';
+import { join } from 'node:path';
+import * as vscode from 'vscode';
+import type { FileChange } from '../../src/shared/types';
+import type { RecordedPanel, TestApi } from '../../src/vscode/testApi';
+import {
+  closeAllEditors,
+  git,
+  hashes,
+  loadedHashes,
+  logTabs,
+  repo,
+  testApi,
+  waitFor,
+} from './helpers';
+
+/** Smaller than the fixture repo, so that the webview has to ask for more blocks. */
+const PAGE_SIZE = 3;
+
+function setPageSize(value: number | undefined): Thenable<void> {
+  return vscode.workspace
+    .getConfiguration('historian')
+    .update('pageSize', value, vscode.ConfigurationTarget.Global);
+}
+
+/** Selects a commit and returns the file list that was posted for it. */
+async function select(panel: RecordedPanel, hash: string) {
+  panel.send({ type: 'selectCommits', hashes: [hash] });
+  return waitFor('the file list', () => {
+    for (const { message } of panel.posted) {
+      assert.notEqual(message.type, 'detailError');
+      if (message.type === 'files' && message.right === hash) {
+        return message;
+      }
+    }
+    return undefined;
+  });
+}
+
+/** Opens the internal diff as a double-click would and returns the texts of both sides. */
+async function openDiff(
+  panel: RecordedPanel,
+  left: string,
+  right: string,
+  file: FileChange,
+): Promise<{ original: vscode.Uri; before: string; after: string }> {
+  panel.send({ type: 'openDiff', mode: 'default', left, right, file });
+  const input = await waitFor('the diff editor', () => {
+    for (const tab of vscode.window.tabGroups.all.flatMap((group) => group.tabs)) {
+      if (
+        tab.input instanceof vscode.TabInputTextDiff &&
+        tab.input.modified.path.endsWith(`/${file.path}`)
+      ) {
+        return tab.input;
+      }
+    }
+    return undefined;
+  });
+  const text = async (uri: vscode.Uri) => (await vscode.workspace.openTextDocument(uri)).getText();
+  return {
+    original: input.original,
+    before: await text(input.original),
+    after: await text(input.modified),
+  };
+}
+
+suite('Log view', () => {
+  let api: TestApi;
+
+  suiteSetup(async () => {
+    api = await testApi();
+    await setPageSize(PAGE_SIZE);
+  });
+
+  suiteTeardown(async () => {
+    await closeAllEditors();
+    await setPageSize(undefined);
+  });
+
+  setup(closeAllEditors);
+
+  /** Runs a command that opens a new view and returns its record. */
+  async function open(command: string, ...args: unknown[]): Promise<RecordedPanel> {
+    const count = api.panels.length;
+    await vscode.commands.executeCommand(command, ...args);
+    assert.equal(api.panels.length, count + 1, 'no new panel');
+    return api.panels[count] as RecordedPanel;
+  }
+
+  test('showLog opens the panel, and the webview loads all commits', async () => {
+    const panel = await open('historian.showLog');
+    await waitFor('the log tab', () => logTabs().length === 1);
+    assert.equal(logTabs()[0]?.label, 'Log: repo');
+
+    const loaded = await loadedHashes(panel);
+    assert.deepEqual([...loaded].sort(), hashes('--all').sort());
+
+    // The script of the webview runs: it said `ready`, got `init` and the commits, and after
+    // rendering a block it asked for the next one by itself.
+    assert.equal(panel.received[0]?.type, 'ready');
+    assert.equal(panel.posted[0]?.message.type, 'init');
+    assert.equal(panel.posted[0]?.delivered, true);
+    const skips = panel.received.flatMap((m) => (m.type === 'loadMore' ? [m.skip] : []));
+    assert.equal(skips[0], PAGE_SIZE);
+    assert.equal(skips.length, Math.floor(loaded.length / PAGE_SIZE));
+  });
+
+  test('showLog a second time focuses the existing panel', async () => {
+    const panel = await open('historian.showLog');
+    await loadedHashes(panel);
+    const count = api.panels.length;
+    await vscode.commands.executeCommand('historian.showLog');
+    assert.equal(api.panels.length, count);
+    assert.equal(logTabs().length, 1);
+  });
+
+  test('showFileLog shows only the commits of the file', async () => {
+    const panel = await open('historian.showFileLog', vscode.Uri.file(join(repo, 'README.md')));
+    await waitFor('the log tab', () => logTabs()[0]?.label === 'Log: README.md');
+    const loaded = await loadedHashes(panel);
+    assert.deepEqual(loaded, hashes('--all', '--topo-order', '--', 'README.md'));
+    assert.ok(loaded.length < hashes('--all').length);
+  });
+
+  test('double-click on a changed file opens the internal diff', async () => {
+    const panel = await open('historian.showLog');
+    await loadedHashes(panel);
+    const commit = hashes('-1', '--all', '--grep=Extend app.txt')[0] as string;
+    const list = await select(panel, commit);
+    const file = list.files.find((f) => f.path === 'src/app.txt');
+    assert.ok(file);
+
+    const diff = await openDiff(panel, list.left, list.right, file);
+    assert.equal(diff.original.scheme, 'historian-git');
+    assert.equal(diff.before, git(repo, 'show', `${commit}^:src/app.txt`));
+    assert.equal(diff.after, git(repo, 'show', `${commit}:src/app.txt`));
+  });
+
+  test('the diff of an added file has an empty left side', async () => {
+    const panel = await open('historian.showLog');
+    await loadedHashes(panel);
+    const commit = hashes('-1', '--all', '--grep=Feature: new file')[0] as string;
+    const list = await select(panel, commit);
+    const file = list.files.find((f) => f.status === 'A');
+    assert.ok(file);
+
+    const diff = await openDiff(panel, list.left, list.right, file);
+    assert.equal(diff.before, '');
+    assert.equal(diff.after, 'Feature\n');
+  });
+});
