@@ -10,25 +10,18 @@ A read-only Git log for VS Code in the style of the TortoiseGit log dialog: comm
 
 ## Install
 
-Requirements: VS Code 1.95 or newer and Git; to build the package also Node.js (LTS).
+Requirements: VS Code 1.95 or newer (or a compatible editor) and Git.
 
-The extension is not on the Marketplace. Build the `.vsix` in a clone and install it:
-
-```bash
-npm ci
-npm run package
-code --install-extension historian-*.vsix
-```
-
-If `code` is not on your `PATH`, run "Shell Command: Install 'code' command in PATH" from the command palette, or use "Extensions: Install from VSIX...". After an update run the same commands again (add `--force` if the version did not change) and reload the window.
+Search for "Historian for Git" in the Extensions view. The extension is published as `hbre.historian` on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=hbre.historian) (VS Code) and on [Open VSX](https://open-vsx.org/extension/hbre/historian) (Kiro, VSCodium and other editors).
 
 ### `tgit`
 
-`bin/tgit` opens the log of the current repository in VS Code (the extension must be installed). It needs Git and `open` (macOS) or `xdg-open` (Linux). Install it by symlinking the script from your clone into a directory on your `PATH`, for example `~/.local/bin`. Run this in the root of the clone:
+`bin/tgit` opens the log of the current repository in VS Code (the extension must be installed). It is not part of the extension package. It needs Git and `open` (macOS) or `xdg-open` (Linux). Clone the repository and symlink the script into a directory on your `PATH`, for example `~/.local/bin`:
 
 ```bash
+git clone https://github.com/hbre/historian.git
 mkdir -p ~/.local/bin
-ln -s "$PWD/bin/tgit" ~/.local/bin/tgit
+ln -s "$PWD/historian/bin/tgit" ~/.local/bin/tgit
 ```
 
 | Command           | Opens                                                         |
@@ -80,6 +73,15 @@ Prerequisites: Node.js (LTS), Git, [pre-commit](https://pre-commit.com).
 npm ci
 pre-commit install
 ```
+
+To install a locally built package:
+
+```bash
+npm run package
+code --install-extension historian-*.vsix
+```
+
+If `code` is not on your `PATH`, run "Shell Command: Install 'code' command in PATH" from the command palette, or use "Extensions: Install from VSIX...". After an update run the same commands again (add `--force` if the version did not change) and reload the window.
 
 In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs automatically beforehand).
 
