@@ -630,3 +630,74 @@ Extension → webview:
 ### Tests
 
 Ranges, view options, follow paging and the working tree list are tested in Vitest against real Git with `make-repo.sh` extended by a rename, a merge and untracked files.
+
+## Cherry-pick, revert, reset, tags (iteration 4, SPEC F14 to F18)
+
+Same split as "Writing actions": `core` decides what needs confirmation, the VS Code side asks and reports. All writes use `WRITE_PREFIX` and the typed errors of `actionErrors.ts`.
+
+### Modules
+
+```
+core/operationState.ts     which operation is in progress, unresolved files (read-only)
+core/applyActions.ts       cherry-pick, revert, continue/skip/abort, reset
+core/tagActions.ts         create, push, delete
+vscode/actionController.ts extended (dialogs); split by topic if it grows too large
+webview/operationBar.ts    the bar of F16
+```
+
+`gitActions.ts` is already large; the new actions get their own modules and reuse its helpers.
+
+### Git calls
+
+| Purpose                  | Arguments                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| Operation state          | `rev-parse --git-path <file>` for `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `rebase-merge`, `rebase-apply`, `sequencer` |
+| Cherry-pick              | `cherry-pick [--no-commit] [-x] [-m 1] <sha>…`                                                                                 |
+| Revert                   | `revert --no-edit [--no-commit] [-m 1] <sha>…`, after `--no-commit` also `revert --quit`                                       |
+| Continue, skip, abort    | `cherry-pick\|revert --continue\|--skip\|--abort`; `--continue` with `GIT_EDITOR=true`                                         |
+| Undo after conflicts     | `reset --merge`                                                                                                                |
+| Lost commits             | `rev-list --count HEAD --not <target> <all branches and tags except the current branch>`                                       |
+| Files a hard reset loses | `diff -z --name-only HEAD --`; `diff -z --name-only --cached --diff-filter=D <target> --` filtered to paths that exist on disk |
+| Reset                    | `reset --soft\|--mixed\|--hard <sha> --`                                                                                       |
+| Create tag               | `check-ref-format refs/tags/<name>`; `tag --no-sign <name> <sha>` or `tag -a -m <text> <name> <sha>`                           |
+| Tag on a remote          | `ls-remote --tags <remote> refs/tags/<name>` (network, write prefix)                                                           |
+| Push tag                 | `push --no-follow-tags <remote> refs/tags/<name>:refs/tags/<name>`                                                             |
+| Delete tag               | `tag -d <name>`; `push --no-follow-tags --force-with-lease=refs/tags/<name>:<oid> <remote> :refs/tags/<name>`                  |
+
+### Decisions
+
+Verified with Git 2.54:
+
+- A conflicting `cherry-pick --no-commit` leaves no `CHERRY_PICK_HEAD`; `--abort` fails. Therefore "Apply without committing" requires no changes to tracked files, and `reset --merge` is then a safe "Undo".
+- `revert --no-commit` leaves `REVERT_HEAD`, so the bar would claim a revert in progress; `revert --quit` removes it and keeps the changes.
+- `reset --hard` silently overwrites an untracked file that the target tracks. The check of F17.2 also covers a file in place of an untracked folder and the reverse.
+- `-m 1` is accepted for non-merge commits, but it is only passed if one of the commits is a merge.
+- `tag --no-sign` avoids that `tag.gpgSign` turns a lightweight tag into a signed one that needs a message. Annotated tags follow the Git configuration.
+
+Further:
+
+- Every action reads the state again directly before writing, as `deleteBranch` does; a reset aborts if HEAD moved since the confirmation.
+- `<oid>` for remote tags is the object named by `ls-remote` (the tag object for annotated tags), not the commit.
+- The operation state is read together with each new list and after each action.
+
+### Protocol
+
+Webview → extension:
+
+```ts
+  | { type: 'commitAction'; action: 'cherryPick' | 'revert' | 'reset' | 'newTag'; hashes: [string] | [string, string] }
+  | { type: 'tagAction'; action: 'push' | 'delete'; hash: string; ref: Ref }
+  | { type: 'operationAction'; action: 'continue' | 'skip' | 'abort' | 'openScm' }
+```
+
+Extension → webview:
+
+```ts
+  | { type: 'operation'; operation?: { kind: 'cherry-pick' | 'revert' | 'merge' | 'rebase'; unresolved: number } }
+```
+
+The bar offers its buttons only for cherry-pick and revert. Trust and hash checks as for `refAction`.
+
+### Tests
+
+Vitest against real Git: conflicts, empty commits, merge commits, each reset mode with every kind of file of F17.2, tags against a bare remote including a moved tag.
