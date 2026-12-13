@@ -18,6 +18,19 @@ const runner = createExecRunner({
   env: { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
 });
 
+// Windows allows file symlinks only with developer mode or administrator rights
+const canLinkFiles = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'historian-symlink-'));
+  try {
+    symlinkSync(join(dir, 'target'), join(dir, 'link'), 'file');
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
+
 let tmp: string;
 let repo: string;
 let plain: string;
@@ -31,8 +44,10 @@ beforeAll(() => {
   writeFileSync(join(repo, 'src', 'a b.txt'), 'a');
   writeFileSync(join(plain, 'file.txt'), 'x');
   execFileSync('git', ['init', '-q', repo], { stdio: 'ignore' });
-  symlinkSync(repo, join(tmp, 'link'));
-  symlinkSync(join(plain, 'file.txt'), join(repo, 'pointer'));
+  symlinkSync(repo, join(tmp, 'link'), 'junction');
+  if (canLinkFiles) {
+    symlinkSync(join(plain, 'file.txt'), join(repo, 'pointer'));
+  }
 });
 
 afterAll(() => {
@@ -57,7 +72,7 @@ describe('locateTarget', () => {
     });
   });
 
-  it('keeps a symlinked file as the link itself', async () => {
+  it.skipIf(!canLinkFiles)('keeps a symlinked file as the link itself', async () => {
     expect(await locateTarget(join(repo, 'pointer'), runner)).toEqual({ repo, path: 'pointer' });
   });
 

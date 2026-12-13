@@ -27,7 +27,7 @@ beforeAll(() => {
   mkdirSync(plain);
   writeFileSync(join(repo, 'a.txt'), 'a');
   execFileSync('git', ['init', '-q', repo], { stdio: 'ignore' });
-  symlinkSync(repo, link);
+  symlinkSync(repo, link, 'junction');
 });
 
 afterAll(() => {
