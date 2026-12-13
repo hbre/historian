@@ -193,7 +193,7 @@
     "@types/node": "^22.0.0",
     "@types/vscode": "~1.95.0",
     "@vitest/coverage-v8": "^5.1.2",
-    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-cli": "^0.0.16",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
