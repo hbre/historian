@@ -21,7 +21,7 @@ Reload open VS Code windows. In VS Code, open `/tmp/hist-demo` once and trust it
 
 ## 1. `tgit log` with the installed extension (criterion 1)
 
-If VS Code asks whether Historian may open the link, allow it. In every case the tab is titled `Log: hist-demo` (or the file name), and the commits are listed.
+If VS Code asks whether Historian for Git may open the link, allow it. In every case the tab is titled `Log: hist-demo` (or the file name), and the commits are listed.
 
 - [ ] **VS Code closed** (`Cmd+Q`): `cd /tmp/hist-demo/src && tgit log`. VS Code starts and shows the log of the whole repository. A new window is opened unless the restored window already has the repository.
 - [ ] **VS Code running, repository open** in the window used last: `tgit log`. The log opens in that window; a second `tgit log` only focuses the tab.

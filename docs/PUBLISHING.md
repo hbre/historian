@@ -11,7 +11,7 @@ Nothing is published automatically. Every publication needs the explicit approva
 
 ## Open before the first publication
 
-- [ ] Choose a license, add `LICENSE`, set `license` in `package.json`, remove `--skip-license` from the `package` script.
+- [x] Choose a license, add `LICENSE`, set `license` in `package.json`, remove `--skip-license` from the `package` script.
 - [ ] Make the GitHub repository public. The README images, `repository`, `bugs` and `homepage` point to it, so they do not work while it is private.
 - [ ] Create the Marketplace publisher `hbre`, or confirm that it exists and belongs to us.
 - [ ] Create the Open VSX account, sign the publisher agreement and create the namespace `hbre`.
