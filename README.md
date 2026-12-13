@@ -12,7 +12,7 @@ A read-only Git log for VS Code in the style of the TortoiseGit log dialog: comm
 
 Requirements: VS Code 1.95 or newer (or a compatible editor) and Git.
 
-Search for "Historian for Git" in the Extensions view. The extension is published as `hbre.historian` on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=hbre.historian) (VS Code) and on [Open VSX](https://open-vsx.org/extension/hbre/historian) (Kiro, VSCodium and other editors).
+Search for "Historian for Git" in the Extensions view. The extension is published as `hbre.historian-for-git` on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=hbre.historian-for-git) (VS Code) and on [Open VSX](https://open-vsx.org/extension/hbre/historian-for-git) (Kiro, VSCodium and other editors).
 
 ### `tgit`
 
@@ -78,7 +78,7 @@ To install a locally built package:
 
 ```bash
 npm run package
-code --install-extension historian-*.vsix
+code --install-extension historian-for-git-*.vsix
 ```
 
 If `code` is not on your `PATH`, run "Shell Command: Install 'code' command in PATH" from the command palette, or use "Extensions: Install from VSIX...". After an update run the same commands again (add `--force` if the version did not change) and reload the window.

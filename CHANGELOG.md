@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- The extension ID is now `hbre.historian-for-git`, because the name `historian` is taken in the VS Code Marketplace. If you installed `hbre.historian`, uninstall it.
+
 ## 0.1.0
 
 First release.

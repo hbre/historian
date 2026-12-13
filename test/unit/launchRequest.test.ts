@@ -9,7 +9,7 @@ import {
   workspaceContains,
 } from '../../src/core/launchRequest';
 
-const EXT_ID = 'hbre.historian';
+const EXT_ID = 'hbre.historian-for-git';
 
 /** Returns the query part of a built URI (without `?`). */
 function queryOf(uri: string): string {
@@ -225,14 +225,16 @@ describe('parseLaunchUri', () => {
 describe('buildLaunchUri', () => {
   it('encodes each value twice', () => {
     expect(buildLaunchUri(EXT_ID, { repo: '/a/b', path: 'c d.txt' })).toBe(
-      'vscode://hbre.historian/log?repo=%252Fa%252Fb&path=c%2520d.txt',
+      'vscode://hbre.historian-for-git/log?repo=%252Fa%252Fb&path=c%2520d.txt',
     );
   });
 
   it('omits path if it is not set or empty', () => {
-    expect(buildLaunchUri(EXT_ID, { repo: '/a' })).toBe('vscode://hbre.historian/log?repo=%252Fa');
+    expect(buildLaunchUri(EXT_ID, { repo: '/a' })).toBe(
+      'vscode://hbre.historian-for-git/log?repo=%252Fa',
+    );
     expect(buildLaunchUri(EXT_ID, { repo: '/a', path: '' })).toBe(
-      'vscode://hbre.historian/log?repo=%252Fa',
+      'vscode://hbre.historian-for-git/log?repo=%252Fa',
     );
   });
 

@@ -31,12 +31,12 @@ Build one package from `main` and publish the same file to both registries:
 npm ci && npm run package
 ```
 
-1. Marketplace: on marketplace.visualstudio.com/manage, select publisher `hbre` and upload `historian-<version>.vsix`.
+1. Marketplace: on marketplace.visualstudio.com/manage, select publisher `hbre` and upload `historian-for-git-<version>.vsix`.
 2. Open VSX: `ovsx` reads the token from `OVSX_PAT`. Create the namespace once, then publish:
 
 ```bash
 npx ovsx create-namespace hbre
-npx ovsx publish historian-<version>.vsix
+npx ovsx publish historian-for-git-<version>.vsix
 ```
 
 3. For a verified namespace, claim it with an issue in [EclipseFdn/open-vsx.org](https://github.com/EclipseFdn/open-vsx.org).
@@ -44,4 +44,4 @@ npx ovsx publish historian-<version>.vsix
 
 Tokens never go into the repository.
 
-The display name must be unique in the Marketplace. "Historian" is taken, hence "Historian for Git".
+The Marketplace requires a unique display name and a unique extension name across all publishers. "Historian" is taken, hence "Historian for Git" and `historian-for-git`.
