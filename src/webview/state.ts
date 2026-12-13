@@ -166,6 +166,11 @@ export function detailRequest(state: ListState): ToHost | undefined {
   return { type: 'selectCommits', hashes: second === undefined ? [first] : [first, second] };
 }
 
+/** The scope toggle; the host only reports the scope in `init`, so the webview keeps it itself. */
+export function setScope(state: ListState, allBranches: boolean): ListState {
+  return { ...state, allBranches };
+}
+
 /** Marks a request as in flight or finished. */
 export function setLoading(state: ListState, loading: boolean): ListState {
   return { ...state, loading };

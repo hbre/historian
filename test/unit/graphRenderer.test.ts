@@ -167,3 +167,12 @@ describe('createGraphSvg', () => {
     expect(classes).toEqual(['graph-line graph-c1', 'graph-head-ring', 'graph-dot graph-c1']);
   });
 });
+
+describe('graph column', () => {
+  it('has a maximum width, so that many lanes leave room for the message', () => {
+    const css = readFileSync(new URL('../../src/webview/styles.css', import.meta.url), 'utf8');
+    const rule = /\.cell-graph \{[^}]*\}/.exec(css)?.[0];
+    expect(rule).toContain('max-width: 40%');
+    expect(rule).toContain('overflow: hidden');
+  });
+});

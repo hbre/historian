@@ -64,6 +64,8 @@ export interface RunOptions {
   signal?: AbortSignal;
   /** Timeout in milliseconds, default `DEFAULT_TIMEOUT_MS`. */
   timeoutMs?: number;
+  /** Written to stdin (`log --stdin`). */
+  input?: string;
 }
 
 /** Executes `git` with an argument array. Resolves with stdout on exit code 0. */
@@ -116,7 +118,7 @@ export function createExecRunner(options: ExecRunnerOptions = {}): Runner {
           reject(new Error(`Working directory does not exist: ${cwd}`));
           return;
         }
-        execFile(
+        const child = execFile(
           gitPath,
           [...args],
           {
@@ -176,6 +178,11 @@ export function createExecRunner(options: ExecRunnerOptions = {}): Runner {
             );
           },
         );
+        if (runOptions.input !== undefined) {
+          // A process that ends early closes the pipe; its exit code is reported above.
+          child.stdin?.on('error', () => undefined);
+          child.stdin?.end(runOptions.input);
+        }
       });
     },
   };

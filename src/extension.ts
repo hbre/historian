@@ -1,7 +1,6 @@
 // Registration and the VS Code side of the adapters; the logic is in src/vscode/ and src/core/.
 import * as vscode from 'vscode';
 import { CONTENT_SCHEME, contentUriParts } from './core/contentUri';
-import { createExecRunner, type Runner } from './core/exec';
 import { spawnDetached } from './core/externalGit';
 import { GitService } from './core/gitService';
 import { readConfig } from './vscode/config';
@@ -10,6 +9,7 @@ import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService'
 import { GitContentProvider } from './vscode/gitContentProvider';
 import { LaunchService } from './vscode/launchService';
 import { PanelManager, type PanelHandle } from './vscode/panelManager';
+import { createTrustRunner, isInWorkspace, isRepoTrusted } from './vscode/trust';
 import { createUriHandler } from './vscode/uriHandler';
 
 const VIEW_TYPE = 'historian.log';
@@ -43,18 +43,6 @@ function createPanel(extensionUri: vscode.Uri, title: string): PanelHandle {
 /** Path of a local file URI; other schemes (untitled, virtual) have no repository. */
 function localPath(uri: vscode.Uri | undefined): string | undefined {
   return uri?.scheme === 'file' ? uri.fsPath : undefined;
-}
-
-/**
- * In Restricted Mode Git must not fetch missing objects of a partial clone: the transport can run
- * commands from the repository configuration. Trust is checked for every call.
- */
-function createRunner(): Runner {
-  const trusted = createExecRunner();
-  const restricted = createExecRunner({ env: { GIT_NO_LAZY_FETCH: '1' } });
-  return {
-    run: (args, options) => (vscode.workspace.isTrusted ? trusted : restricted).run(args, options),
-  };
 }
 
 function contentUri(side: DiffSide): vscode.Uri {
@@ -95,9 +83,21 @@ function showRestricted(message: string): void {
   );
 }
 
+function workspaceFolders(): string[] {
+  return (vscode.workspace.workspaceFolders ?? []).flatMap((f) => localPath(f.uri) ?? []);
+}
+
+/** Trust of one repository: the window is trusted and the repository lies in its workspace. */
+function isTrusted(repo: string): boolean {
+  return isRepoTrusted(
+    { isWorkspaceTrusted: () => vscode.workspace.isTrusted, workspaceFolders },
+    repo,
+  );
+}
+
 function createDiffHost(): DiffHost {
   return {
-    isTrusted: () => vscode.workspace.isTrusted,
+    isTrusted,
     config: () => readConfig(vscode.workspace.getConfiguration('historian')),
     openDiff: (left, right, title) =>
       vscode.commands.executeCommand(
@@ -128,7 +128,7 @@ function createDiffHost(): DiffHost {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const runner = createRunner();
+  const runner = createTrustRunner(isTrusted);
   const createService = (repo: string) => new GitService(repo, runner);
   const diffHost = createDiffHost();
   const details = new DetailController(new DiffService(diffHost), {
@@ -147,8 +147,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const launch = new LaunchService(
     {
       state: context.globalState,
-      workspaceFolders: () =>
-        (vscode.workspace.workspaceFolders ?? []).flatMap((f) => localPath(f.uri) ?? []),
+      workspaceFolders,
       openFolderInNewWindow: (path) =>
         vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(path), {
           forceNewWindow: true,
@@ -166,7 +165,10 @@ export function activate(context: vscode.ExtensionContext): void {
     panels,
     vscode.workspace.registerTextDocumentContentProvider(
       CONTENT_SCHEME,
-      new GitContentProvider(createService),
+      new GitContentProvider(
+        createService,
+        (repo) => panels.hasRepo(repo) || isInWorkspace(workspaceFolders(), repo),
+      ),
     ),
     vscode.commands.registerCommand('historian.showLog', () =>
       launch.showLog(localPath(vscode.window.activeTextEditor?.document.uri)),

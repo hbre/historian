@@ -129,6 +129,9 @@ body {
 .cell-graph {
   flex: 0 0 auto;
   align-self: stretch;
+  /* Many lanes must not push the message out of the row. */
+  max-width: 40%;
+  overflow: hidden;
 }
 
 /* Graph (DESIGN "Graph layout"): the class graph-c<n> sets the theme color of color index n. */

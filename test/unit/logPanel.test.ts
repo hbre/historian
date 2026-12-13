@@ -496,7 +496,7 @@ describe('delivered commits', () => {
     await panel.handleMessage({ type: 'ready' });
     await panel.handleMessage({ type: 'loadMore', skip: 2 });
     expect(panel.commit(hash(3))).toEqual({ index: 3, pinned: false });
-    await panel.handleMessage({ type: 'refresh' });
+    await panel.handleMessage({ type: 'setScope', allBranches: false });
     expect(panel.commit(hash(3))).toBeUndefined();
     expect(panel.commit(hash(1))).toEqual({ index: 1, pinned: false });
   });
@@ -508,5 +508,56 @@ describe('parseToHost for the detail area', () => {
     expect(parseToHost(open)).toEqual(open);
     expect(parseToHost({ type: 'compareCommit', hash: hash(1) })).toBeDefined();
     expect(parseToHost({ type: 'compareCommit', hash: 'HEAD' })).toBeUndefined();
+  });
+});
+
+describe('refresh', () => {
+  it('loads as many commits as before in one block, then pages on (SPEC F2.6)', async () => {
+    const { source, calls } = pageSource(10);
+    const { fake, panel } = makePanel(source);
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'loadMore', skip: 2 });
+    await panel.handleMessage({ type: 'loadMore', skip: 4 });
+    await panel.handleMessage({ type: 'refresh' });
+
+    expect(calls.at(-1)).toMatchObject({ skip: 0, maxCount: 6 });
+    expect(fake.posted.at(-1)).toMatchObject({ type: 'commits', skip: 0, hasMore: true });
+    expect(panel.commit(hash(5))).toBeDefined();
+
+    await panel.handleMessage({ type: 'loadMore', skip: 6 });
+    expect(calls.at(-1)).toMatchObject({ skip: 6, maxCount: 2 });
+  });
+
+  it('reports no more commits if the larger block is not full', async () => {
+    let total = 4;
+    const { fake, panel } = makePanel({
+      loadCommits: async (query) => chain(total).slice(query.skip, query.skip + query.maxCount),
+    });
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'loadMore', skip: 2 });
+    total = 3;
+    await panel.handleMessage({ type: 'refresh' });
+    expect(fake.posted.at(-1)).toMatchObject({ type: 'commits', hasMore: false });
+  });
+});
+
+describe('snapshot of the start commits', () => {
+  it('is taken for every new list and used by its later blocks', async () => {
+    const { source, calls } = pageSource(10);
+    const scopes: boolean[] = [];
+    source.snapshot = async (allBranches) => {
+      scopes.push(allBranches);
+      return [hash(scopes.length)];
+    };
+    const { panel } = makePanel(source);
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'loadMore', skip: 2 });
+    await panel.handleMessage({ type: 'refresh' });
+    await panel.handleMessage({ type: 'setScope', allBranches: false });
+    await panel.handleMessage({ type: 'search', query: 'fix' });
+    await panel.handleMessage({ type: 'loadMore', skip: 2 });
+
+    expect(scopes).toEqual([true, true, false, false]);
+    expect(calls.map((q) => q.starts?.[0])).toEqual([1, 1, 2, 3, 4, 4].map(hash));
   });
 });

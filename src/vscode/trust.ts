@@ -1,0 +1,45 @@
+// Workspace Trust per repository (DESIGN "Diffs"): VS Code knows trust per window, but a view can
+// show a repository outside of every workspace folder. No runtime `vscode` import.
+import { createExecRunner, type ExecRunnerOptions, type Runner } from '../core/exec';
+import { folderContainsRepo } from '../core/launchRequest';
+import { realPath } from '../core/repository';
+
+/** Why something is not available; fits an untrusted workspace and a repository outside of it. */
+export const RESTRICTED_REASON =
+  'in Restricted Mode (the workspace is not trusted, or the repository is outside the workspace folders). Open the repository folder and trust it to enable this.';
+
+/**
+ * Git must not fetch missing objects of a partial clone: the transport can run commands from the
+ * repository configuration. `GIT_ALLOW_PROTOCOL` (empty: none) also overrides a
+ * `protocol.<name>.allow` of that configuration.
+ */
+const RESTRICTED_ENV = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' };
+
+export interface TrustHost {
+  /** `vscode.workspace.isTrusted`. */
+  isWorkspaceTrusted(): boolean;
+  /** Paths of the local workspace folders of this window. */
+  workspaceFolders(): string[];
+}
+
+/** Whether a workspace folder equals or contains the repository (real paths). */
+export function isInWorkspace(folders: readonly string[], repo: string): boolean {
+  return folderContainsRepo(folders.map(realPath), realPath(repo));
+}
+
+export function isRepoTrusted(host: TrustHost, repo: string): boolean {
+  return host.isWorkspaceTrusted() && isInWorkspace(host.workspaceFolders(), repo);
+}
+
+/** A runner that restricts Git in untrusted folders. Trust is checked for every call. */
+export function createTrustRunner(
+  isTrusted: (cwd: string) => boolean,
+  options: ExecRunnerOptions = {},
+): Runner {
+  const trusted = createExecRunner(options);
+  const restricted = createExecRunner({ ...options, env: { ...options.env, ...RESTRICTED_ENV } });
+  return {
+    run: (args, run) =>
+      (run?.cwd !== undefined && isTrusted(run.cwd) ? trusted : restricted).run(args, run),
+  };
+}

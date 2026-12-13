@@ -21,6 +21,7 @@ import {
   revParseCommit,
   revParseToplevel,
   showFile,
+  startPoints,
   WORKTREE,
 } from '../../src/core/gitArgs';
 
@@ -34,6 +35,8 @@ const P = [
   'color.ui=never',
   '-c',
   'core.fsmonitor=false',
+  '-c',
+  'protocol.allow=never',
 ];
 
 /** All arguments after the prefix that start with `-` must be known options. */
@@ -251,6 +254,30 @@ describe('filesBetween / filesVsWorktree', () => {
   });
 });
 
+describe('startPoints and log --stdin', () => {
+  it('lists the start commits of the same revisions as the log, without walking', () => {
+    expect(startPoints(true)).toEqual([
+      ...P,
+      'log',
+      '--exclude=refs/notes/*',
+      '--exclude=refs/prefetch/*',
+      '--all',
+      '--no-walk=unsorted',
+      '--no-show-signature',
+      '--format=%H',
+      '--',
+    ]);
+    expect(startPoints(false).slice(P.length, P.length + 2)).toEqual(['log', 'HEAD']);
+  });
+
+  it('reads the revisions from stdin instead of naming refs', () => {
+    const args = logBlock({ allBranches: true, stdin: true });
+    expect(args).toContain('--stdin');
+    expect(args).not.toContain('--all');
+    expect(args).not.toContain('HEAD');
+  });
+});
+
 describe('commitDetails / showFile / configuredDiffTool', () => {
   it('commitDetails', () => {
     expect(commitDetails(SHA)).toEqual([
@@ -280,7 +307,13 @@ describe('commitDetails / showFile / configuredDiffTool', () => {
     expect(() => showFile(SHA, '')).toThrow();
   });
   it('configuredDiffTool', () => {
-    expect(configuredDiffTool()).toEqual([...P, 'config', '--get', 'diff.tool']);
+    expect(configuredDiffTool()).toEqual([
+      ...P,
+      'config',
+      '-z',
+      '--get-regexp',
+      '^(diff\\.(tool|guitool)|merge\\.(tool|guitool)|difftool\\.guidefault)$',
+    ]);
   });
 });
 

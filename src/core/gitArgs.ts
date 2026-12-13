@@ -27,6 +27,8 @@ export const WORKTREE = 'WORKTREE';
  * - `core.quotepath=off`: paths unchanged (UTF-8).
  * - `color.ui=never`: no color codes.
  * - `core.fsmonitor=false`: no start of a fsmonitor hook configured in the repo configuration.
+ * - `protocol.allow=never`: no network access (SPEC N1), e.g. no lazy fetch of a partial clone,
+ *   also with a Git that does not know `GIT_NO_LAZY_FETCH` (< 2.44).
  */
 export const GLOBAL_PREFIX: readonly string[] = [
   '--literal-pathspecs',
@@ -36,6 +38,8 @@ export const GLOBAL_PREFIX: readonly string[] = [
   'color.ui=never',
   '-c',
   'core.fsmonitor=false',
+  '-c',
+  'protocol.allow=never',
 ];
 
 /** Default block size when loading the log. */
@@ -146,6 +150,8 @@ export interface LogBlockOptions {
   allBranches: boolean;
   /** Start revision instead of `HEAD`/`--all` (e.g. a resolved hash for the search by hash). */
   revision?: string;
+  /** Start revisions are read from stdin (`--stdin`, see `startPoints`), instead of the above. */
+  stdin?: boolean;
   /** Number of skipped commits (`--skip`), default 0. */
   skip?: number;
   /** Block size (`--max-count`), default 500. */
@@ -156,6 +162,28 @@ export interface LogBlockOptions {
   grep?: string;
   /** Search by author (`--author=<q>`, fixed text, case-insensitive). Not with `grep`. */
   author?: string;
+}
+
+/** The start revisions of the log: all branches (without notes and prefetch refs) or `HEAD`. */
+function scopeRevisions(allBranches: boolean): string[] {
+  return allBranches ? ['--exclude=refs/notes/*', '--exclude=refs/prefetch/*', '--all'] : ['HEAD'];
+}
+
+/**
+ * The commits the log of this scope starts from, one hash per line: `log --no-walk=unsorted
+ * --format=%H <revisions> --`. Same revisions and order as `logBlock`, so the blocks of one view
+ * can walk from the same snapshot with `--stdin`. Covers what `--all` covers (peeled tags,
+ * detached HEADs, also of other worktrees).
+ */
+export function startPoints(allBranches: boolean): string[] {
+  return git(
+    'log',
+    ...scopeRevisions(allBranches),
+    '--no-walk=unsorted',
+    '--no-show-signature',
+    '--format=%H',
+    '--',
+  );
 }
 
 /**
@@ -189,11 +217,11 @@ export function logBlock(options: LogBlockOptions): string[] {
   }
   const args = git(
     'log',
-    ...(options.revision !== undefined
-      ? [assertRevision(options.revision)]
-      : options.allBranches
-        ? ['--exclude=refs/notes/*', '--exclude=refs/prefetch/*', '--all']
-        : ['HEAD']),
+    ...(options.stdin === true
+      ? ['--stdin']
+      : options.revision !== undefined
+        ? [assertRevision(options.revision)]
+        : scopeRevisions(options.allBranches)),
     '--topo-order',
     '--parents',
     '--no-show-signature',
@@ -302,9 +330,18 @@ export function revParseCommit(rev: string): string[] {
   return git('rev-parse', '--verify', '--quiet', `${assertRevision(rev)}^{commit}`);
 }
 
-/** Configured diff tool: `config --get diff.tool` (exit code 1 if not set). */
+/**
+ * The settings that decide which tool `git difftool` starts without `--tool`: `diff.tool`, then
+ * `merge.tool`; with `difftool.guiDefault` first `diff.guitool` and `merge.guitool`
+ * (`config -z --get-regexp`, exit code 1 if none is set).
+ */
 export function configuredDiffTool(): string[] {
-  return git('config', '--get', 'diff.tool');
+  return git(
+    'config',
+    '-z',
+    '--get-regexp',
+    '^(diff\\.(tool|guitool)|merge\\.(tool|guitool)|difftool\\.guidefault)$',
+  );
 }
 
 export interface DifftoolFileOptions {

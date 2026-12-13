@@ -14,12 +14,13 @@ import {
 import type { GitService } from '../core/gitService';
 import type { FileChange } from '../shared/types';
 import type { HistorianConfig } from './config';
+import { RESTRICTED_REASON } from './trust';
 
 /** One side of an internal diff: a revision (`historian-git:`) or a file of the working tree. */
 export type DiffSide = ({ kind: 'git' } & ContentTarget) | { kind: 'file'; fsPath: string };
 
 export interface DiffHost {
-  isTrusted(): boolean;
+  isTrusted(repo: string): boolean;
   /** Read for every diff. */
   config(): HistorianConfig;
   openDiff(left: DiffSide, right: DiffSide, title: string): PromiseLike<unknown>;
@@ -111,8 +112,8 @@ export class DiffService {
     signal?: AbortSignal,
   ): Promise<void> {
     // difftool runs commands from the repository configuration.
-    if (!this.host.isTrusted()) {
-      this.host.showRestricted('The external diff tool is not available in Restricted Mode.');
+    if (!this.host.isTrusted(service.root)) {
+      this.host.showRestricted(`The external diff tool is not available ${RESTRICTED_REASON}`);
       return;
     }
     const tool = this.host.config().externalDiffTool;

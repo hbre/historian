@@ -396,7 +396,10 @@ describe.skipIf(process.platform === 'win32')('spawnDetached with git difftool',
 });
 
 describe.skipIf(process.platform === 'win32')('GitContentProvider', () => {
-  const provider = new GitContentProvider((root) => new GitService(root, runner));
+  const provider = new GitContentProvider(
+    (root) => new GitService(root, runner),
+    (root) => root === repo,
+  );
   const content = (ref: string, path: string) =>
     provider.provideTextDocumentContent(contentUriParts({ repo, ref, path }));
 
@@ -430,5 +433,21 @@ describe('emptyTreeFor', () => {
     } finally {
       rmSync(sha256, { recursive: true, force: true });
     }
+  });
+});
+
+describe('GitContentProvider and other repositories', () => {
+  it('does not read a repository that is neither open nor in the workspace', async () => {
+    let created = 0;
+    const provider = new GitContentProvider(
+      (root) => {
+        created++;
+        return new GitService(root, runner);
+      },
+      () => false,
+    );
+    const parts = contentUriParts({ repo: '/elsewhere', ref: 'a'.repeat(40), path: 'a' });
+    await expect(provider.provideTextDocumentContent(parts)).rejects.toThrow('open the log of');
+    expect(created).toBe(0);
   });
 });

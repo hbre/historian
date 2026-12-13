@@ -17,6 +17,7 @@ import {
   initialState,
   select,
   setLoading,
+  setScope,
   type ListState,
 } from './state';
 
@@ -206,7 +207,10 @@ elements.search.addEventListener('input', () => {
 });
 
 elements.scope.addEventListener('change', () => {
-  reload({ type: 'setScope', allBranches: elements.scope.checked });
+  const allBranches = elements.scope.checked;
+  // Before `reload`, which redraws the checkbox from the state.
+  state = setScope(state, allBranches);
+  reload({ type: 'setScope', allBranches });
 });
 
 elements.refresh.addEventListener('click', () => {

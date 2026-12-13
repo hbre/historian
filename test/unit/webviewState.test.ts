@@ -8,6 +8,7 @@ import {
   initialState,
   select,
   setLoading,
+  setScope,
   type ListState,
 } from '../../src/webview/state';
 
@@ -169,5 +170,15 @@ describe('select, detailRequest and setLoading', () => {
   it('toggles the loading flag', () => {
     expect(setLoading(initialState(), true).loading).toBe(true);
     expect(setLoading(setLoading(initialState(), true), false).loading).toBe(false);
+  });
+});
+
+describe('setScope', () => {
+  it('keeps the chosen scope across blocks, so "All branches" can be switched on again', () => {
+    let state = setScope(initialState(), false);
+    state = applyMessage(setLoading(state, true), commitsMessage(0, 2));
+    expect(state.allBranches).toBe(false);
+    state = setScope(state, true);
+    expect(applyMessage(state, commitsMessage(0, 2)).allBranches).toBe(true);
   });
 });

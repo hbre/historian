@@ -62,6 +62,7 @@ export function createCommitSource(service: GitService, signal?: AbortSignal): C
   };
   return {
     loadCommits: (query) => run(() => service.loadBlock(query, { signal })),
+    snapshot: (allBranches) => run(() => service.startPoints(allBranches, { signal })),
     findCommit: (revision, path) => run(() => service.findCommit(revision, path, { signal })),
   };
 }
@@ -117,6 +118,11 @@ export class PanelManager {
     if (config.openInNewWindow) {
       await panel.moveToNewWindow();
     }
+  }
+
+  /** Whether a view of this repository is open. */
+  hasRepo(repo: string): boolean {
+    return [...this.panels.keys()].some((key) => key.startsWith(`${repo}\0`));
   }
 
   /** Closes all views. */

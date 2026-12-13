@@ -26,6 +26,8 @@ export interface CommitQuery {
   grep?: string;
   /** Author search (`--author`); never together with `grep`. */
   author?: string;
+  /** Snapshot of the start commits (`CommitSource.snapshot`) that all blocks of a list walk from. */
+  starts?: readonly string[];
 }
 
 /**
@@ -34,6 +36,8 @@ export interface CommitQuery {
  */
 export interface CommitSource {
   loadCommits(query: CommitQuery): Promise<Commit[]>;
+  /** The commits the log of this scope starts from now, taken for every new list. */
+  snapshot?(allBranches: boolean): Promise<string[]>;
   /** The commit named by a hash prefix, `undefined` if there is none (for the search). */
   findCommit?(revision: string, path?: string): Promise<Commit | undefined>;
 }
@@ -239,7 +243,9 @@ function emptyMessage(allBranches: boolean, path: string | undefined): string {
 /**
  * One log view. Commits are loaded in blocks of `pageSize`: the first block on `ready`, further
  * blocks on `loadMore` (which must name the number of commits already loaded). `refresh`,
- * `setScope` and `search` replace the list (skip 0).
+ * `setScope` and `search` replace the list (skip 0) and take a new snapshot of the start commits,
+ * which the later blocks use: commits made meanwhile do not shift `--skip`. `refresh` loads as
+ * many commits as were loaded before in one block, so that the selection survives (SPEC F2.6).
  *
  * A search for a hash prefix puts the matching commit first. It does not count for `--skip`, and
  * it is dropped from later blocks, so `loaded` (shown) and `gitSkip` (read from Git) can differ.
@@ -261,6 +267,7 @@ export class LogPanel {
   private loaded = 0;
   private gitSkip = 0;
   private pinned: string | undefined;
+  private starts: readonly string[] | undefined;
   /** The commits of the current list; only these may be named by the webview. */
   private readonly delivered = new Map<string, DeliveredCommit>();
   private layout: LayoutState = createLayout();
@@ -312,7 +319,7 @@ export class LogPanel {
         await this.load(message.skip);
         return;
       case 'refresh':
-        await this.load(0);
+        await this.load(0, Math.max(this.options.pageSize, this.loaded));
         return;
       case 'setScope':
         this.allBranches = message.allBranches;
@@ -343,17 +350,23 @@ export class LogPanel {
    * Loads one block and sends it. `skip === 0` starts a new list: the graph layout is reset,
    * and with an active search no graph rows are produced (the parents are not rewritten by the search).
    */
-  private async load(skip: number): Promise<void> {
+  private async load(skip: number, maxCount = this.options.pageSize): Promise<void> {
     const generation = ++this.generation;
     this.busy = true;
     try {
       const search = this.search;
+      const allBranches = this.allBranches;
       const gitSkip = skip === 0 ? 0 : this.gitSkip;
+      const starts = skip === 0 ? await this.options.source.snapshot?.(allBranches) : this.starts;
+      if (this.disposed || generation !== this.generation) {
+        return;
+      }
       const [block, hit] = await Promise.all([
         this.options.source.loadCommits({
           skip: gitSkip,
-          maxCount: this.options.pageSize,
-          allBranches: this.allBranches,
+          maxCount,
+          starts,
+          allBranches,
           path: this.options.path,
           grep: search.grep,
           author: search.author,
@@ -388,12 +401,13 @@ export class LogPanel {
       this.loaded = skip + commits.length;
       this.gitSkip = gitSkip + block.length;
       this.pinned = pinned;
+      this.starts = starts;
       this.post({
         type: 'commits',
         skip,
         commits,
         rows,
-        hasMore: block.length >= this.options.pageSize,
+        hasMore: block.length >= maxCount,
       });
       if (skip === 0 && commits.length === 0 && !isFiltered(search)) {
         // After `commits`, which clears the error box of the webview.

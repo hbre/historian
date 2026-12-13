@@ -12,7 +12,9 @@
 //   The parsing lives in `searchQuery.ts`. The log view uses the two halves separately
 //   (`loadBlock` and `findCommit`), because it has to page without counting the prepended hit.
 // - Empty repository (no commits): `loadCommits` returns `[]` instead of an error.
-// - `configuredDiffTool` returns `undefined` if `diff.tool` is not set (exit code 1).
+// - `startPoints` takes a snapshot of the start revisions of a scope; `loadBlock` with `starts`
+//   walks from it (`--stdin`), so that new commits do not shift the blocks of an open view.
+// - `configuredDiffTool` returns the tool `git difftool` would start, `undefined` if none.
 
 import type { Commit, CommitDetails, FileChange } from '../shared/types';
 import { parseBinaryPaths, parseNameStatus } from './diffTreeParser';
@@ -30,6 +32,7 @@ import {
   revParseCommit,
   revParseToplevel,
   showFile as showFileArgs,
+  startPoints as startPointsArgs,
 } from './gitArgs';
 import { parseCommitDetails, parseLog } from './logParser';
 import { parseSearchQuery } from './searchQuery';
@@ -57,11 +60,32 @@ export interface BlockQuery {
   grep?: string;
   /** Author search; never together with `grep`. */
   author?: string;
+  /** Start commits of an earlier `startPoints`, instead of the current refs. */
+  starts?: readonly string[];
 }
 
 // Git's wording for an unborn HEAD differs between versions ("ambiguous argument", "bad revision", …).
 const EMPTY_REPO_RE =
   /(?:bad|unknown) revision 'HEAD'|ambiguous argument 'HEAD'|does not have any commits yet/i;
+
+const FULL_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/** Stdin of `log --stdin`; only hashes, a line starting with `-` would be read as an option. */
+function revisionLines(starts: readonly string[]): string {
+  if (!starts.every((start) => FULL_HASH.test(start))) {
+    throw new Error('Start revisions must be full commit hashes');
+  }
+  return starts.map((start) => `${start}\n`).join('');
+}
+
+/** Whether `difftool` uses the GUI tool without `--gui` (`difftool.guiDefault`). */
+function isGuiDefault(value: string | undefined): boolean {
+  const flag = value?.toLowerCase();
+  if (flag === 'auto') {
+    return (process.env.DISPLAY ?? '') !== '';
+  }
+  return flag !== undefined && ['true', 'yes', 'on', '1'].includes(flag);
+}
 
 function decode(buffer: Buffer): string {
   return buffer.toString('utf8');
@@ -100,10 +124,33 @@ export class GitService {
     return root;
   }
 
+  /**
+   * The commits the log of this scope currently starts from (`startPoints`), for the `starts`
+   * of `loadBlock`. Empty repository → `[]`.
+   */
+  async startPoints(allBranches: boolean, options: CallOptions = {}): Promise<string[]> {
+    try {
+      const out = await this.text(startPointsArgs(allBranches), options);
+      return out.split('\n').filter((line) => line !== '');
+    } catch (error) {
+      if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
   /** One block of the log (`logBlock`). Empty repository → `[]`. */
   async loadBlock(query: BlockQuery, options: CallOptions = {}): Promise<Commit[]> {
+    const { starts, ...block } = query;
+    // Without any revision on stdin, `log` would fall back to HEAD.
+    if (starts !== undefined && starts.length === 0) {
+      return [];
+    }
+    const input = starts === undefined ? undefined : revisionLines(starts);
+    const args = logBlock({ ...block, path: nonEmpty(query.path), stdin: input !== undefined });
     try {
-      return parseLog(await this.text(logBlock({ ...query, path: nonEmpty(query.path) }), options));
+      return parseLog(await this.text(args, options, input));
     } catch (error) {
       if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
         return [];
@@ -206,20 +253,29 @@ export class GitService {
   }
 
   /**
-   * Configured diff tool (`config --get diff.tool`), `undefined` if not set.
+   * The tool `git difftool` starts without `--tool` (see `configuredDiffTool` in gitArgs.ts),
+   * `undefined` if none is configured.
    */
   async configuredDiffTool(options: CallOptions = {}): Promise<string | undefined> {
+    let out: string;
     try {
-      const value = decode(
-        await this.runner.run(configuredDiffToolArgs(), runOptions(options, this.root)),
-      ).trim();
-      return value.length > 0 ? value : undefined;
+      out = await this.text(configuredDiffToolArgs(), options);
     } catch (error) {
       if (error instanceof GitFailed && error.exitCode === 1) {
         return undefined;
       }
       throw error;
     }
+    // `key\nvalue\0` per entry, keys in lower case; the last value of a key wins.
+    const config = new Map<string, string>();
+    for (const entry of out.split('\0').filter((e) => e !== '')) {
+      const [key = '', ...value] = entry.split('\n');
+      // A boolean without value is true.
+      config.set(key, value.length === 0 ? 'true' : value.join('\n').trim());
+    }
+    const gui = isGuiDefault(config.get('difftool.guidefault'));
+    const keys = [...(gui ? ['diff.guitool', 'merge.guitool'] : []), 'diff.tool', 'merge.tool'];
+    return keys.map((key) => config.get(key)).find((tool) => tool !== undefined && tool !== '');
   }
 
   /** Full hash of a revision (prefix or ref) if it is a commit; otherwise `undefined`. */
@@ -255,8 +311,13 @@ export class GitService {
     );
   }
 
-  private async text(args: readonly string[], options: CallOptions): Promise<string> {
-    return decode(await this.runner.run(args, runOptions(options, this.root)));
+  private async text(
+    args: readonly string[],
+    options: CallOptions,
+    input?: string,
+  ): Promise<string> {
+    const run = runOptions(options, this.root);
+    return decode(await this.runner.run(args, input === undefined ? run : { ...run, input }));
   }
 }
 

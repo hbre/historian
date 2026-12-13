@@ -35,7 +35,9 @@ function fakeRunner(reply: (args: readonly string[]) => string | Error): {
 }
 
 function setup(config: Partial<HistorianConfig> = {}) {
-  const { runner, calls } = fakeRunner(() => record);
+  const { runner, calls } = fakeRunner((args) =>
+    args.includes('--no-walk=unsorted') ? `${HASH}\n` : record,
+  );
   const panels: {
     title: string;
     revealed: number;
@@ -111,6 +113,16 @@ describe('PanelManager', () => {
     expect(panels).toHaveLength(4);
   });
 
+  it('knows the repositories that have an open view', async () => {
+    const { manager, panels } = setup();
+    expect(manager.hasRepo('/x/repo')).toBe(false);
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    expect(manager.hasRepo('/x/repo')).toBe(true);
+    expect(manager.hasRepo('/x/rep')).toBe(false);
+    panels[0]?.close();
+    expect(manager.hasRepo('/x/repo')).toBe(false);
+  });
+
   it('feeds the view from Git with the configured page size', async () => {
     const { manager, panels, calls, unhandled } = setup({ pageSize: 1, openInNewWindow: true });
     await manager.show({ repo: '/x/repo' });
@@ -120,7 +132,8 @@ describe('PanelManager', () => {
     await flush();
 
     expect(panels[0]?.moved).toBe(1);
-    expect(calls[0]).toContain('--max-count=1');
+    expect(calls[0]).toContain('--no-walk=unsorted');
+    expect(calls[1]).toEqual(expect.arrayContaining(['--stdin', '--max-count=1']));
     expect(panels[0]?.posted[1]).toMatchObject({ type: 'commits', hasMore: true });
     expect(unhandled).toEqual([['copy', '/x/repo']]);
   });

@@ -6,7 +6,14 @@ import type { GitService } from '../core/gitService';
 import { describeError } from '../core/repository';
 
 export class GitContentProvider {
-  constructor(private readonly createService: (repo: string) => GitService) {}
+  /**
+   * @param isAllowed the repository has an open view or lies in a workspace folder; anything
+   *   else (a link from elsewhere) is not read
+   */
+  constructor(
+    private readonly createService: (repo: string) => GitService,
+    private readonly isAllowed: (repo: string) => boolean,
+  ) {}
 
   async provideTextDocumentContent(uri: { path: string; query: string }): Promise<string> {
     const target = parseContentUri(uri.path, uri.query);
@@ -15,6 +22,9 @@ export class GitContentProvider {
     }
     if (target.ref === EMPTY_REF) {
       return '';
+    }
+    if (!this.isAllowed(target.repo)) {
+      throw new Error(`Historian: open the log of "${target.repo}" to show this document.`);
     }
     try {
       const content = await this.createService(target.repo).showFile(target.ref, target.path);

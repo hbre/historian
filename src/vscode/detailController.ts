@@ -10,9 +10,10 @@ import type { CommitDetails, FileChange } from '../shared/types';
 import type { DiffService } from './diffService';
 import type { HistorianConfig } from './config';
 import type { LogSession } from './panelManager';
+import { RESTRICTED_REASON } from './trust';
 
 export interface DetailHost {
-  isTrusted(): boolean;
+  isTrusted(repo: string): boolean;
   config(): HistorianConfig;
   copy(text: string): PromiseLike<unknown>;
   showError(message: string): void;
@@ -40,8 +41,7 @@ interface FileList {
   files: FileChange[];
 }
 
-const WORKTREE_RESTRICTED =
-  'The comparison with the working tree is not available in Restricted Mode.';
+const WORKTREE_RESTRICTED = `The comparison with the working tree is not available ${RESTRICTED_REASON}`;
 
 export class DetailController {
   private readonly views = new WeakMap<LogSession, ViewState>();
@@ -94,7 +94,7 @@ export class DetailController {
           return;
         }
         // Reading the working tree may run filters configured in the repository.
-        if (!this.host.isTrusted()) {
+        if (!this.host.isTrusted(session.repo)) {
           this.host.showRestricted(WORKTREE_RESTRICTED);
           this.view(session).pending?.abort();
           this.post(session, { type: 'detailError', message: WORKTREE_RESTRICTED });
