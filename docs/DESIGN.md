@@ -57,12 +57,15 @@ src/
     launchRequest.ts         URI parsing, pending request, expiry, workspace matching
     exec.ts                  Runner interface, error classes, execFile runner (Node, no vscode)
     gitService.ts            GitService: typed read-only Git calls, repo detection (T06)
+    contentUri.ts            historian-git: URI parts (T11)
+    externalGit.ts           detached git difftool (T11)
     searchQuery.ts           search field → grep / author / revision (T09)
     repository.ts            path → repo + relative path, realpath, error wording (T08)
   vscode/
     uriHandler.ts
     launchService.ts         globalState, openFolder, request execution
     panelManager.ts          one panel per (repo, path)
+    detailController.ts      detail area and context menu messages (T11)
     logPanel.ts              webview host, message routing
     diffService.ts           internal/external
     gitContentProvider.ts    historian-git:<repo>?ref=<sha>&path=<p>
@@ -74,6 +77,8 @@ src/
     listModel.ts             pure helpers: virtualization window, load trigger, keys, ref classes (T09)
     graphRenderer.ts
     detailView.ts
+    detailModel.ts           pure helpers of the detail area (T11)
+    splitter.ts
     contextMenu.ts
     styles.css
 test/
@@ -139,6 +144,7 @@ All calls run without a shell, with the global prefix `--literal-pathspecs -c co
 | Files of a commit       | `diff-tree -r -z --name-status -M --root --no-commit-id <sha> --` (merge: `<sha>^1 <sha>`)                                                                                                                                                                                                                     |
 | Two commits             | `diff -z --name-status -M <a> <b> --`                                                                                                                                                                                                                                                                          |
 | Commit ↔ working tree   | `diff -z --name-status -M <sha> --` (plus untracked files, not in the MVP)                                                                                                                                                                                                                                     |
+| Binary files of a list  | `diff-tree -r -z --numstat -M --root --no-commit-id <revs> --` or `diff -z --numstat -M --no-ext-diff --no-textconv <revs> --`                                                                                                                                                                                 |
 | Commit details          | `show -s --no-show-signature -z --format=%H%n%P%n%an%n%ae%n%at%n%cn%n%ce%n%ct%n%B <sha> --`                                                                                                                                                                                                                    |
 | File content            | `show <sha>:<path> --`                                                                                                                                                                                                                                                                                         |
 | Determine diff tool     | `config --get diff.tool`                                                                                                                                                                                                                                                                                       |
@@ -270,6 +276,18 @@ Implementation (T09):
 
 - **Internal**: `vscode.commands.executeCommand('vscode.diff', leftUri, rightUri, title)`. URIs in our own scheme `historian-git:/<path>?repo=<root>&ref=<rev>`; the `GitContentProvider` delivers the content via `git show`. `WORKTREE` → normal `file:` URI. If the file is missing on one side (A/D), empty content is delivered.
 - **External**: `DiffService` builds the arguments via `gitArgs`, starts `git` with `spawn(..., { detached: true, stdio: 'ignore' })` and `unref()`. For `WORKTREE` the right revision is dropped (`git difftool <a> -- <p>`).
+
+Implementation (T11):
+
+- `DetailController` (`src/vscode/detailController.ts`) handles the messages `LogPanel` does not, with `DiffService`; neither imports `vscode` at runtime. `LogSession` also has `signal` and `commit(hash)` (the commits of the list the webview has). Hashes must be delivered commits; `openDiff`, `openDirDiff` and `openFileAtRevision` must name the revisions and a path of the file list delivered last; `copy` accepts only such a hash or path. A newer file list request aborts the older one.
+- A single commit is compared using the parents from `show -s`, not from the log (with a path filter those are rewritten). Two commits: the lower row is the older one; if one is a pinned search hit, the committer dates decide.
+- SHA-256: the empty tree is a second constant chosen by hash length (`emptyTreeFor`). Deviation from "Notes for wave 2": no `hash-object` call.
+- `FileChange.binary` comes from a second `--numstat` call per file list.
+- Protocol additions: `compareCommit { hash }` (directory diff of one commit against its first parent), `openFileAtRevision.hash` may be `WORKTREE`, and `detailError { message }` to the webview.
+- Internal diff: `historian-git:/<path>?repo=<root>&ref=<sha|sha^1|empty>` (`src/core/contentUri.ts`); `ref=empty` is the missing side of A/D and root commits. Diffs open beside the log as a preview, and the log keeps the focus. The content is decoded as UTF-8.
+- External diff (`src/core/externalGit.ts`): detached, but stderr is piped instead of `stdio: 'ignore'`, so a non-zero exit can be reported. The hint appears if both `historian.externalDiffTool` and `diff.tool` are empty. Tool names containing anything but letters, digits, `_ . + -` are rejected, because Git's mergetool scripts read a file named after the tool.
+- Workspace Trust: `untrustedWorkspaces: limited`, `historian.externalDiffTool` is a restricted configuration. In Restricted Mode, difftool and the working tree comparison are blocked, and Git runs with `GIT_NO_LAZY_FETCH=1` (a partial clone fetch could run configured commands). The log, commit diffs and the content provider use no filters or textconv.
+- "Copy path" copies the repo-relative path. "Open file in this version" is disabled for deleted files; in a working tree comparison it opens the working file.
 
 ## Start flow (URI and `tgit`)
 

@@ -4,10 +4,17 @@
 
 /**
  * Hash of the empty tree (`git hash-object -t tree /dev/null`), left side for the root commit.
- * Only valid for SHA-1 repos; for SHA-256 repos the GitService determines the value via
- * `git hash-object -t tree /dev/null` (see DESIGN "Notes for wave 2").
+ * Only valid for SHA-1 repos, see `emptyTreeFor`.
  */
 export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+/** The empty tree of SHA-256 repositories. */
+export const EMPTY_TREE_SHA256 = '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321';
+
+/** The empty tree that matches the object format of this repository, told by one of its hashes. */
+export function emptyTreeFor(hash: string): string {
+  return hash.length === EMPTY_TREE_SHA256.length ? EMPTY_TREE_SHA256 : EMPTY_TREE;
+}
 
 /** Pseudo-revision for the working tree; never passed to Git as a revision. */
 export const WORKTREE = 'WORKTREE';
@@ -236,6 +243,33 @@ export function filesBetween(a: string, b: string): string[] {
 /** Files between a revision and the working tree: `diff -z --name-status -M <sha>`. */
 export function filesVsWorktree(sha: string): string[] {
   return git('diff', '-z', '--name-status', '-M', assertRevision(sha), '--');
+}
+
+const NUMSTAT = ['-z', '--numstat', '-M'] as const;
+
+/** Line counts of a commit (`-` for binary files), same revisions as `filesOfCommit`. */
+export function numstatOfCommit(sha: string, isMerge: boolean): string[] {
+  assertRevision(sha, 'Hash');
+  const revs = isMerge ? [parentOf(sha, true), sha] : [sha];
+  return git('diff-tree', '-r', ...NUMSTAT, '--root', '--no-commit-id', ...revs, '--');
+}
+
+/** Line counts between two revisions, same as `filesBetween`. */
+export function numstatBetween(a: string, b: string): string[] {
+  return git(
+    'diff',
+    ...NUMSTAT,
+    '--no-ext-diff',
+    '--no-textconv',
+    assertRevision(a),
+    assertRevision(b),
+    '--',
+  );
+}
+
+/** Line counts between a revision and the working tree, same as `filesVsWorktree`. */
+export function numstatVsWorktree(sha: string): string[] {
+  return git('diff', ...NUMSTAT, '--no-ext-diff', '--no-textconv', assertRevision(sha), '--');
 }
 
 /** Commit details: `show -s --no-show-signature -z --format=… <sha>`. */

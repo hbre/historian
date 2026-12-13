@@ -6,7 +6,13 @@ import type { GitService } from '../core/gitService';
 import type { LaunchRequest } from '../core/launchRequest';
 import { describeError } from '../core/repository';
 import type { HistorianConfig } from './config';
-import { LogPanel, type CommitSource, type PanelWebview, type WebviewAssets } from './logPanel';
+import {
+  LogPanel,
+  type CommitSource,
+  type DeliveredCommit,
+  type PanelWebview,
+  type WebviewAssets,
+} from './logPanel';
 
 /** A webview panel, as far as the manager needs it. */
 export interface PanelHandle {
@@ -25,6 +31,10 @@ export interface LogSession {
   path?: string;
   service: GitService;
   webview: PanelWebview;
+  /** Aborted when the panel is closed. */
+  signal: AbortSignal;
+  /** A commit of the list that the webview currently has (validation of its messages). */
+  commit(hash: string): DeliveredCommit | undefined;
 }
 
 export interface PanelManagerDeps {
@@ -80,16 +90,23 @@ export class PanelManager {
     const panel = this.deps.createPanel(panelTitle(request));
     const abort = new AbortController();
     const { onUnhandled } = this.deps;
-    const logPanel = new LogPanel({
+    // One object per view: handlers may keep state for it.
+    const session: LogSession = {
+      repo,
+      path,
+      service,
+      webview: panel.webview,
+      signal: abort.signal,
+      commit: (hash) => logPanel.commit(hash),
+    };
+    const logPanel: LogPanel = new LogPanel({
       webview: panel.webview,
       assets: panel.assets,
       source: createCommitSource(service, abort.signal),
       repoName: basename(repo),
       path,
       pageSize: config.pageSize,
-      onUnhandled:
-        onUnhandled &&
-        ((message) => onUnhandled(message, { repo, path, service, webview: panel.webview })),
+      onUnhandled: onUnhandled && ((message) => onUnhandled(message, session)),
     });
     this.panels.set(key, panel);
     panel.onDidDispose(() => {

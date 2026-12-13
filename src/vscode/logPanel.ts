@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import type { ToHost, ToWebview } from '../shared/protocol';
 import type { ChangeStatus, Commit, FileChange, GraphRow } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
+import { WORKTREE } from '../core/gitArgs';
 import { createLayout, layoutBlock, type LayoutState } from '../core/graphLayout';
 import { isFiltered, parseSearchQuery, type SearchSpec } from '../core/searchQuery';
 
@@ -43,6 +44,14 @@ export interface PanelWebview {
   readonly cspSource: string;
   postMessage(message: unknown): PromiseLike<boolean>;
   onDidReceiveMessage(listener: (message: unknown) => void): { dispose(): unknown };
+}
+
+/** A commit that was sent to the webview. */
+export interface DeliveredCommit {
+  /** Position in the list (newer commits come first, `--topo-order`). */
+  index: number;
+  /** The search hit that was put first, out of the Git order. */
+  pinned: boolean;
 }
 
 /** Resource URIs of the webview bundle, already converted with `asWebviewUri`. */
@@ -109,6 +118,11 @@ export function buildHtml(input: {
 </header>
 <div id="${ids.error}" class="error" hidden></div>
 <main id="${ids.list}" class="commit-list"></main>
+<div id="${ids.splitter}" role="separator" aria-orientation="horizontal" aria-label="Resize the detail area" tabindex="0"></div>
+<section id="${ids.detail}" aria-label="Commit details">
+<div id="${ids.commitInfo}"></div>
+<div id="${ids.fileList}"></div>
+</section>
 <script nonce="${input.nonce}" src="${escapeAttribute(input.scriptUri)}"></script>
 </body>
 </html>
@@ -186,8 +200,14 @@ export function parseToHost(raw: unknown): ToHost | undefined {
         ? { type: 'openDirDiff', left: raw.left, right: raw.right }
         : undefined;
     case 'openFileAtRevision':
-      return typeof raw.hash === 'string' && HASH.test(raw.hash) && typeof raw.path === 'string'
+      return typeof raw.hash === 'string' &&
+        (raw.hash === WORKTREE || HASH.test(raw.hash)) &&
+        typeof raw.path === 'string'
         ? { type: 'openFileAtRevision', hash: raw.hash, path: raw.path }
+        : undefined;
+    case 'compareCommit':
+      return typeof raw.hash === 'string' && HASH.test(raw.hash)
+        ? { type: 'compareCommit', hash: raw.hash }
         : undefined;
     case 'copy':
       return typeof raw.text === 'string' ? { type: 'copy', text: raw.text } : undefined;
@@ -241,6 +261,8 @@ export class LogPanel {
   private loaded = 0;
   private gitSkip = 0;
   private pinned: string | undefined;
+  /** The commits of the current list; only these may be named by the webview. */
+  private readonly delivered = new Map<string, DeliveredCommit>();
   private layout: LayoutState = createLayout();
   private started = false;
   private disposed = false;
@@ -305,6 +327,11 @@ export class LogPanel {
     }
   }
 
+  /** The commit with this hash in the list that the webview has, if any. */
+  commit(hash: string): DeliveredCommit | undefined {
+    return this.delivered.get(hash);
+  }
+
   /** Stops responding and releases the message listener. */
   dispose(): void {
     this.disposed = true;
@@ -352,6 +379,12 @@ export class LogPanel {
         this.layout = result.state;
         rows = result.rows;
       }
+      if (skip === 0) {
+        this.delivered.clear();
+      }
+      commits.forEach((commit, i) => {
+        this.delivered.set(commit.hash, { index: skip + i, pinned: commit.hash === pinned });
+      });
       this.loaded = skip + commits.length;
       this.gitSkip = gitSkip + block.length;
       this.pinned = pinned;

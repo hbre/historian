@@ -61,3 +61,27 @@ export function parseNameStatus(output: string): FileChange[] {
   }
   return changes;
 }
+
+/**
+ * Paths that `--numstat -z` reports as binary (`-\t-\t<path>\0`; for renames
+ * `-\t-\t\0<old>\0<new>\0`, the new path is returned).
+ */
+export function parseBinaryPaths(output: string): Set<string> {
+  const tokens = output.split('\0');
+  const paths = new Set<string>();
+  for (let i = 0; i < tokens.length; i++) {
+    const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(tokens[i] ?? '');
+    if (match === null) {
+      continue;
+    }
+    let path = match[3] ?? '';
+    if (path === '') {
+      i += 2;
+      path = tokens[i] ?? '';
+    }
+    if (match[1] === '-') {
+      paths.add(path);
+    }
+  }
+  return paths;
+}

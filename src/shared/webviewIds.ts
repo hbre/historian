@@ -9,4 +9,8 @@ export const WEBVIEW_IDS = {
   status: 'status',
   error: 'error',
   list: 'list',
+  splitter: 'splitter',
+  detail: 'detail',
+  commitInfo: 'commit-info',
+  fileList: 'file-list',
 } as const;

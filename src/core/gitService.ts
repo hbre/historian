@@ -15,7 +15,7 @@
 // - `configuredDiffTool` returns `undefined` if `diff.tool` is not set (exit code 1).
 
 import type { Commit, CommitDetails, FileChange } from '../shared/types';
-import { parseNameStatus } from './diffTreeParser';
+import { parseBinaryPaths, parseNameStatus } from './diffTreeParser';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import {
   commitDetails as commitDetailsArgs,
@@ -24,6 +24,9 @@ import {
   filesOfCommit as filesOfCommitArgs,
   filesVsWorktree as filesVsWorktreeArgs,
   logBlock,
+  numstatBetween,
+  numstatOfCommit,
+  numstatVsWorktree,
   revParseCommit,
   revParseToplevel,
   showFile as showFileArgs,
@@ -169,12 +172,12 @@ export class GitService {
     isMerge: boolean,
     options: CallOptions = {},
   ): Promise<FileChange[]> {
-    return parseNameStatus(await this.text(filesOfCommitArgs(sha, isMerge), options));
+    return this.files(filesOfCommitArgs(sha, isMerge), numstatOfCommit(sha, isMerge), options);
   }
 
   /** Files between two revisions (`filesBetween`), order `a` → `b`. */
   async filesBetween(a: string, b: string, options: CallOptions = {}): Promise<FileChange[]> {
-    return parseNameStatus(await this.text(filesBetweenArgs(a, b), options));
+    return this.files(filesBetweenArgs(a, b), numstatBetween(a, b), options);
   }
 
   /**
@@ -183,7 +186,7 @@ export class GitService {
    * and may run clean filters configured in the repository (see DESIGN, Workspace Trust).
    */
   async filesVsWorktree(sha: string, options: CallOptions = {}): Promise<FileChange[]> {
-    return parseNameStatus(await this.text(filesVsWorktreeArgs(sha), options));
+    return this.files(filesVsWorktreeArgs(sha), numstatVsWorktree(sha), options);
   }
 
   /** Commit details (`commitDetails`), fields as in `CommitDetails`. */
@@ -234,6 +237,22 @@ export class GitService {
       }
       throw error;
     }
+  }
+
+  /** File list with binary files marked (a second call, `--name-status` does not tell). */
+  private async files(
+    nameStatus: readonly string[],
+    numstat: readonly string[],
+    options: CallOptions,
+  ): Promise<FileChange[]> {
+    const [status, counts] = await Promise.all([
+      this.text(nameStatus, options),
+      this.text(numstat, options),
+    ]);
+    const binary = parseBinaryPaths(counts);
+    return parseNameStatus(status).map((file) =>
+      binary.has(file.path) ? { ...file, binary: true } : file,
+    );
   }
 
   private async text(args: readonly string[], options: CallOptions): Promise<string> {

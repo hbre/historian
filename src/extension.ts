@@ -1,8 +1,13 @@
 // Registration and the VS Code side of the adapters; the logic is in src/vscode/ and src/core/.
 import * as vscode from 'vscode';
-import { createExecRunner } from './core/exec';
+import { CONTENT_SCHEME, contentUriParts } from './core/contentUri';
+import { createExecRunner, type Runner } from './core/exec';
+import { spawnDetached } from './core/externalGit';
 import { GitService } from './core/gitService';
 import { readConfig } from './vscode/config';
+import { DetailController } from './vscode/detailController';
+import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService';
+import { GitContentProvider } from './vscode/gitContentProvider';
 import { LaunchService } from './vscode/launchService';
 import { PanelManager, type PanelHandle } from './vscode/panelManager';
 import { createUriHandler } from './vscode/uriHandler';
@@ -40,12 +45,104 @@ function localPath(uri: vscode.Uri | undefined): string | undefined {
   return uri?.scheme === 'file' ? uri.fsPath : undefined;
 }
 
+/**
+ * In Restricted Mode Git must not fetch missing objects of a partial clone: the transport can run
+ * commands from the repository configuration. Trust is checked for every call.
+ */
+function createRunner(): Runner {
+  const trusted = createExecRunner();
+  const restricted = createExecRunner({ env: { GIT_NO_LAZY_FETCH: '1' } });
+  return {
+    run: (args, options) => (vscode.workspace.isTrusted ? trusted : restricted).run(args, options),
+  };
+}
+
+function contentUri(side: DiffSide): vscode.Uri {
+  return side.kind === 'file'
+    ? vscode.Uri.file(side.fsPath)
+    : vscode.Uri.from({ scheme: CONTENT_SCHEME, ...contentUriParts(side) });
+}
+
+/** Next to the log, which keeps the focus for the next double-click. */
+const DIFF_OPTIONS: vscode.TextDocumentShowOptions = {
+  viewColumn: vscode.ViewColumn.Beside,
+  preview: true,
+  preserveFocus: true,
+};
+
+/** Shows a message with one button that runs a command. */
+async function offerCommand(
+  shown: Thenable<string | undefined>,
+  button: string,
+  command: string,
+  ...args: unknown[]
+): Promise<void> {
+  if ((await shown) === button) {
+    await vscode.commands.executeCommand(command, ...args);
+  }
+}
+
+function showError(message: string): void {
+  void vscode.window.showErrorMessage(`Historian: ${message}`);
+}
+
+function showRestricted(message: string): void {
+  const button = 'Manage Workspace Trust';
+  void offerCommand(
+    vscode.window.showWarningMessage(`Historian: ${message}`, button),
+    button,
+    'workbench.trust.manage',
+  );
+}
+
+function createDiffHost(): DiffHost {
+  return {
+    isTrusted: () => vscode.workspace.isTrusted,
+    config: () => readConfig(vscode.workspace.getConfiguration('historian')),
+    openDiff: (left, right, title) =>
+      vscode.commands.executeCommand(
+        'vscode.diff',
+        contentUri(left),
+        contentUri(right),
+        title,
+        DIFF_OPTIONS,
+      ),
+    openDocument: (side) =>
+      vscode.commands.executeCommand('vscode.open', contentUri(side), DIFF_OPTIONS),
+    launch: (args, cwd, onError) => spawnDetached(args, { cwd }, onError),
+    showError,
+    showRestricted,
+    showMissingTool: () => {
+      const button = 'Open Settings';
+      void offerCommand(
+        vscode.window.showInformationMessage(
+          'Historian: No external diff tool is configured. Set "historian.externalDiffTool" or "diff.tool" in Git.',
+          button,
+        ),
+        button,
+        'workbench.action.openSettings',
+        'historian.externalDiffTool',
+      );
+    },
+  };
+}
+
 export function activate(context: vscode.ExtensionContext): void {
-  const runner = createExecRunner();
+  const runner = createRunner();
+  const createService = (repo: string) => new GitService(repo, runner);
+  const diffHost = createDiffHost();
+  const details = new DetailController(new DiffService(diffHost), {
+    isTrusted: diffHost.isTrusted,
+    config: diffHost.config,
+    copy: (text) => vscode.env.clipboard.writeText(text),
+    showError,
+    showRestricted,
+  });
   const panels = new PanelManager({
     createPanel: (title) => createPanel(context.extensionUri, title),
-    createService: (repo) => new GitService(repo, runner),
-    config: () => readConfig(vscode.workspace.getConfiguration('historian')),
+    createService,
+    config: diffHost.config,
+    onUnhandled: (message, session) => void details.handle(message, session),
   });
   const launch = new LaunchService(
     {
@@ -57,7 +154,7 @@ export function activate(context: vscode.ExtensionContext): void {
           forceNewWindow: true,
         }),
       showPanel: (request) => panels.show(request),
-      showError: (message) => void vscode.window.showErrorMessage(`Historian: ${message}`),
+      showError,
     },
     runner,
   );
@@ -67,6 +164,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     panels,
+    vscode.workspace.registerTextDocumentContentProvider(
+      CONTENT_SCHEME,
+      new GitContentProvider(createService),
+    ),
     vscode.commands.registerCommand('historian.showLog', () =>
       launch.showLog(localPath(vscode.window.activeTextEditor?.document.uri)),
     ),

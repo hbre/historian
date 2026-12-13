@@ -106,7 +106,7 @@ Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 
 - `graphRenderer.ts`: inline SVG per row from `GraphRow`, colors from the theme palette.
 
-### [ ] T11 Details, file list, diffs
+### [x] T11 Details, file list, diffs
 
 - Detail area, movable splitter, file list with status icons, multi-selection of two commits, context menus as per SPEC F3.
 - `DiffService` (internal + external), `GitContentProvider` (`historian-git:`), "Open file in this version".

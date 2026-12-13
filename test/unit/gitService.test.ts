@@ -198,7 +198,7 @@ describe.skipIf(process.platform === 'win32')('GitService against the fixture re
       const v01 = find(all, 'Files with spaces, tab and umlaut');
       const files = await service.filesBetween(v01.hash, main[0]?.hash ?? 'HEAD');
       expect(files).toContainEqual({ status: 'A', path: 'feature.txt' });
-      expect(files).toContainEqual({ status: 'A', path: 'logo.bin' });
+      expect(files).toContainEqual({ status: 'A', path: 'logo.bin', binary: true });
       expect(files).toContainEqual({
         status: 'R',
         path: 'src/main.txt',

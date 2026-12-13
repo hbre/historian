@@ -480,3 +480,33 @@ describe('LogPanel', () => {
     expect(fake.posted).toHaveLength(0);
   });
 });
+
+describe('delivered commits', () => {
+  it('knows only the commits of the current list', async () => {
+    const fake = fakeWebview();
+    const { source } = pageSource(5);
+    const panel = new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'repo',
+      pageSize: 2,
+      assets: { scriptUri: 's', styleUri: 'c' },
+    });
+    expect(panel.commit(hash(0))).toBeUndefined();
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'loadMore', skip: 2 });
+    expect(panel.commit(hash(3))).toEqual({ index: 3, pinned: false });
+    await panel.handleMessage({ type: 'refresh' });
+    expect(panel.commit(hash(3))).toBeUndefined();
+    expect(panel.commit(hash(1))).toEqual({ index: 1, pinned: false });
+  });
+});
+
+describe('parseToHost for the detail area', () => {
+  it('accepts the working tree as revision of a file and a commit comparison', () => {
+    const open = { type: 'openFileAtRevision', hash: 'WORKTREE', path: 'a' };
+    expect(parseToHost(open)).toEqual(open);
+    expect(parseToHost({ type: 'compareCommit', hash: hash(1) })).toBeDefined();
+    expect(parseToHost({ type: 'compareCommit', hash: 'HEAD' })).toBeUndefined();
+  });
+});

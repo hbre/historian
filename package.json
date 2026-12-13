@@ -18,6 +18,15 @@
     "onUri"
   ],
   "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode the log and the internal diff between commits work. The external diff tool and the comparison with the working tree are disabled, because they can run commands configured in the repository.",
+      "restrictedConfigurations": [
+        "historian.externalDiffTool"
+      ]
+    }
+  },
   "contributes": {
     "commands": [
       {
