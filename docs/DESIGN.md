@@ -87,6 +87,7 @@ test/
   unit/                      Vitest, *.test.ts
   fixtures/                  recorded git output + script to create test repos
   integration/               @vscode/test-electron
+  perf/                      synthetic big repo and measurement scripts (T13, not part of npm test)
 docs/
 ```
 
@@ -179,7 +180,10 @@ Parser (T03):
 - Deviating records (field count, hash, timestamp, unknown status) throw an `Error` instead of silently delivering an incomplete history. Unknown decorations (`grafted`, `refs/notes/…`) are skipped.
 - `test/fixtures/record.sh` records the real outputs to `test/fixtures/git/*.txt` (byte-exact, excluded in `.gitattributes` and pre-commit). If the arguments in `gitArgs.ts` change, adapt the script and run it again.
 
-Field separator `%n` (line break), record separator `\0` via `-z`. No field before the last one can contain `\n` (ident fields come from header lines of the commit object; `%s` joins subject lines with spaces). `%x1f` was unsuitable because author names and emails may contain control characters such as `\x1f`, and a single such commit made the whole log unreadable (review R1). `--skip` is slow for very large repos; alternative (later): stream with `git log` without `--max-count`, read output line by line and pause as needed. For the MVP, `--skip` with blocks of 500 is sufficient, measured in T13.
+Field separator `%n` (line break), record separator `\0` via `-z`. No field before the last one can contain `\n` (ident fields come from header lines of the commit object; `%s` joins subject lines with spaces). `%x1f` was unsuitable because author names and emails may contain control characters such as `\x1f`, and a single such commit made the whole log unreadable (review R1). `--skip` repeats the history walk for every block, therefore the log view streams (T13, [PERFORMANCE.md](PERFORMANCE.md)):
+
+- `GitService.openLog` runs the log block without `--max-count` (`Runner.stream`, `spawn`) and reads it block by block; while nothing is read, the pipe is not drained and Git blocks. The view's `CommitSource` (`createCommitSource`) keeps one such process per list, restarts it with `--skip` if a request does not continue it, and stops it on close of the view and after 2 minutes without a read. The timeout applies to each read.
+- Preview: `logBlock` with `topoOrder: false` yields the block in date order without a walk up front. `LogPanel` shows it (`commits` with `preliminary: true`) if the first `--topo-order` block of a new, unfiltered list of the whole repository takes more than 300 ms (`PREVIEW_DELAY_MS`), and replaces it with that block. Meanwhile the webview shows "loading" and requests no further block.
 
 Empty tree for the root commit: `4b825dc642cb6eb9a060e54bf8d69288fbee4904`, or `git hash-object -t tree /dev/null`; `diff-tree --root` covers the file list, and for the diff content the left side is delivered empty.
 
@@ -220,7 +224,7 @@ Implementation (T04):
 - The first parent takes over the commit lane even if another lane already expects it; both lanes only meet at the parent.
 - No compaction: new occupancies take the smallest free lane; free lanes at the right edge are cut off. Parents that never appear (`--max-count`, path filter) keep their lane as long as the state is continued.
 
-Rendering in the webview: one small inline SVG per visible row (width = `laneCount(rows) * 14px`). With a virtualized list, only about 50 rows are in the DOM at a time, which is fast enough. Canvas only if T13 shows problems.
+Rendering in the webview: one small inline SVG per visible row (width = `laneCount(rows) * 14px`). With a virtualized list, only about 50 rows are in the DOM at a time, which is fast enough. Canvas only if T13 shows problems (it did not, [PERFORMANCE.md](PERFORMANCE.md)).
 
 Implementation (T10):
 
@@ -254,7 +258,7 @@ Extension → webview:
 ```ts
 type ToWebview =
   | { type: 'init'; repoName: string; path?: string; allBranches: boolean }
-  | { type: 'commits'; skip: number; commits: Commit[]; rows: GraphRow[]; hasMore: boolean }
+  | { type: 'commits'; skip: number; commits: Commit[]; rows: GraphRow[]; hasMore: boolean; preliminary?: boolean }
   | { type: 'files'; left: string; right: string; details?: CommitDetails; files: FileChange[] }
   | { type: 'error'; message: string };
 ```

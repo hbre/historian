@@ -84,7 +84,8 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
           commits,
           rows: message.rows,
           hasMore: message.hasMore,
-          loading: false,
+          // The final list of a preliminary one is still on its way.
+          loading: message.preliminary === true,
           error: undefined,
           selected: kept,
           worktree: unchanged && state.worktree,

@@ -190,6 +190,7 @@ function renderChrome(): void {
 
   let status: string;
   if (loading) {
+    // With commits of a preliminary list: the final order is still being computed.
     status = commits.length === 0 ? 'Loading…' : `${commits.length} commits, loading…`;
   } else if (commits.length === 0) {
     status = 'No commits';
@@ -225,7 +226,7 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
   const message = data as ToWebview;
   setState(applyMessage(state, message));
   // After a reload of the list, the kept selection is loaded again (the working tree may differ).
-  if (message.type === 'commits' && message.skip === 0) {
+  if (message.type === 'commits' && message.skip === 0 && message.preliminary !== true) {
     requestDetail(state);
   }
 });

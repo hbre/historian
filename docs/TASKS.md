@@ -121,9 +121,9 @@ ______________________________________________________________________
 
 - `@vscode/test-electron`: activation, `showLog` opens the panel, ContentProvider delivers content, URI handler with fixture repo.
 
-### [ ] T13 Performance
+### [x] T13 Performance
 
-- Measurement in a large repo (e.g. Linux kernel or the `git` repo): time to first display, loading more, scrolling. If > 1 s: implement streaming instead of `--skip` (see DESIGN).
+- Measurement in a large repo (e.g. Linux kernel or the `git` repo): time to first display, loading more, scrolling. If > 1 s: implement streaming instead of `--skip` (see DESIGN). Results in [PERFORMANCE.md](PERFORMANCE.md).
 
 ### [ ] T14 Manual acceptance, package, README
 

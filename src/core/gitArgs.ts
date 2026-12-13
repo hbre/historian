@@ -154,8 +154,10 @@ export interface LogBlockOptions {
   stdin?: boolean;
   /** Number of skipped commits (`--skip`), default 0. */
   skip?: number;
-  /** Block size (`--max-count`), default 500. */
-  maxCount?: number;
+  /** Block size (`--max-count`), default 500; `null` for the whole history (read as a stream). */
+  maxCount?: number | null;
+  /** `--topo-order` (default). Without it Git's date order, which needs no walk up front. */
+  topoOrder?: boolean;
   /** Only commits that touch this path (after `--`). */
   path?: string;
   /** Search in the message (`--grep=<q>`, fixed text, case-insensitive). Not with `author`. */
@@ -208,7 +210,10 @@ export function startPoints(allBranches: boolean): string[] {
  */
 export function logBlock(options: LogBlockOptions): string[] {
   const skip = assertCount(options.skip ?? 0, 'skip', 0);
-  const maxCount = assertCount(options.maxCount ?? DEFAULT_MAX_COUNT, 'maxCount', 1);
+  const maxCount =
+    options.maxCount === null
+      ? null
+      : assertCount(options.maxCount ?? DEFAULT_MAX_COUNT, 'maxCount', 1);
   const grep = options.grep !== undefined && options.grep.length > 0 ? options.grep : undefined;
   const author =
     options.author !== undefined && options.author.length > 0 ? options.author : undefined;
@@ -222,14 +227,14 @@ export function logBlock(options: LogBlockOptions): string[] {
       : options.revision !== undefined
         ? [assertRevision(options.revision)]
         : scopeRevisions(options.allBranches)),
-    '--topo-order',
+    ...(options.topoOrder === false ? [] : ['--topo-order']),
     '--parents',
     '--no-show-signature',
     '--decorate=full',
     '-z',
     `--format=${LOG_FORMAT}`,
     `--skip=${skip}`,
-    `--max-count=${maxCount}`,
+    ...(maxCount === null ? [] : [`--max-count=${maxCount}`]),
   );
   if (grep !== undefined) {
     args.push('--regexp-ignore-case', '--fixed-strings', `--grep=${grep}`);

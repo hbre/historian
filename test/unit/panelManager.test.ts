@@ -1,5 +1,5 @@
 // PanelManager with fake panels; config and the GitService connection.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GitFailed, NotARepository, type Runner } from '../../src/core/exec';
 import { GitService } from '../../src/core/gitService';
 import type { ToWebview } from '../../src/shared/protocol';
@@ -29,6 +29,21 @@ function fakeRunner(reply: (args: readonly string[]) => string | Error): {
           throw result;
         }
         return Buffer.from(result);
+      },
+      stream(args) {
+        calls.push([...args]);
+        let done = false;
+        return {
+          async read() {
+            const result = done ? '' : reply(args);
+            done = true;
+            if (result instanceof Error) {
+              throw result;
+            }
+            return Buffer.from(result);
+          },
+          close() {},
+        };
       },
     },
   };
@@ -133,7 +148,7 @@ describe('PanelManager', () => {
 
     expect(panels[0]?.moved).toBe(1);
     expect(calls[0]).toContain('--no-walk=unsorted');
-    expect(calls[1]).toEqual(expect.arrayContaining(['--stdin', '--max-count=1']));
+    expect(calls[1]).toContain('--stdin');
     expect(panels[0]?.posted[1]).toMatchObject({ type: 'commits', hasMore: true });
     expect(unhandled).toEqual([['copy', '/x/repo']]);
   });
@@ -189,5 +204,77 @@ describe('readConfig', () => {
     for (const pageSize of [0, 1.5, -3, '10']) {
       expect(readConfig({ get: (key) => (key === 'pageSize' ? pageSize : 7) })).toEqual(defaults);
     }
+  });
+});
+
+describe('createCommitSource: one git log per list', () => {
+  const query = { skip: 0, maxCount: 2, allBranches: true };
+
+  function walking(total = 10) {
+    const opened: { skip: string; closed: boolean }[] = [];
+    const runner: Runner = {
+      run: async () => Buffer.from(''),
+      stream(args) {
+        const skip = args.find((a) => a.startsWith('--skip='))?.slice(7) ?? '';
+        const state = { skip, closed: false };
+        opened.push(state);
+        let next = Number(skip);
+        return {
+          async read(count) {
+            const records = Array.from({ length: Math.min(count, total - next) }, () => record);
+            next += records.length;
+            return Buffer.from(records.join(''));
+          },
+          close() {
+            state.closed = true;
+          },
+        };
+      },
+    };
+    return { opened, service: new GitService('/x/repo', runner) };
+  }
+
+  it('continues the walk for the next block and restarts it otherwise', async () => {
+    const { opened, service } = walking();
+    const source = createCommitSource(service);
+    await source.loadCommits(query);
+    await source.loadCommits({ ...query, skip: 2 });
+    expect(opened).toHaveLength(1);
+    await source.loadCommits({ ...query, skip: 6 });
+    await source.loadCommits({ ...query, skip: 8, grep: 'x' });
+    await source.loadCommits(query);
+    expect(opened.map((o) => o.skip)).toEqual(['0', '6', '8', '0']);
+    expect(opened.map((o) => o.closed)).toEqual([true, true, true, false]);
+  });
+
+  it('stops Git at the end of the history, on close of the view and when idle', async () => {
+    const { opened, service } = walking(3);
+    await createCommitSource(service).loadCommits({ ...query, maxCount: 5 });
+    expect(opened[0]?.closed).toBe(true);
+
+    const abort = new AbortController();
+    await createCommitSource(service, abort.signal).loadCommits(query);
+    abort.abort();
+    expect(opened[1]?.closed).toBe(true);
+
+    vi.useFakeTimers();
+    try {
+      const idle = createCommitSource(service, undefined, 1000);
+      await idle.loadCommits(query);
+      expect(opened[2]?.closed).toBe(false);
+      vi.advanceTimersByTime(1000);
+      expect(opened[2]?.closed).toBe(true);
+      await idle.loadCommits({ ...query, skip: 2 });
+      expect(opened[3]?.skip).toBe('2');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks for the preview in date order', async () => {
+    const { runner, calls } = fakeRunner(() => record);
+    await createCommitSource(new GitService('/x/repo', runner)).preview?.(query);
+    expect(calls[0]).not.toContain('--topo-order');
+    expect(calls[0]).toContain('--max-count=2');
   });
 });

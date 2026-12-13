@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToHost, ToWebview } from '../../src/shared/protocol';
 import type { Commit } from '../../src/shared/types';
 import {
@@ -559,5 +559,84 @@ describe('snapshot of the start commits', () => {
 
     expect(scopes).toEqual([true, true, false, false]);
     expect(calls.map((q) => q.starts?.[0])).toEqual([1, 1, 2, 3, 4, 4].map(hash));
+  });
+});
+
+describe('LogPanel preview while the topological list is computed', () => {
+  function slowSource(total: number) {
+    const all = chain(total);
+    const real = deferred<Commit[]>();
+    const previews: CommitQuery[] = [];
+    const source: CommitSource = {
+      loadCommits: () => real.promise,
+      preview: async (query) => {
+        previews.push(query);
+        return all.slice(0, query.maxCount).reverse();
+      },
+    };
+    return { all, real, previews, source };
+  }
+
+  function panel(source: CommitSource, path?: string) {
+    const fake = fakeWebview();
+    new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'historian',
+      path,
+      pageSize: 2,
+      assets: { scriptUri: 'x', styleUri: 'y' },
+      previewDelayMs: 100,
+    });
+    return fake;
+  }
+
+  const commitsOf = (fake: Fake) =>
+    fake.posted.filter((m): m is Extract<ToWebview, { type: 'commits' }> => m.type === 'commits');
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('shows the preview after the delay and replaces it with the list', async () => {
+    const { all, real, source } = slowSource(2);
+    const fake = panel(source);
+    fake.receive({ type: 'ready' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(commitsOf(fake)).toMatchObject([{ skip: 0, preliminary: true, hasMore: false }]);
+    expect(commitsOf(fake)[0]?.commits.map((c) => c.hash)).toEqual([hash(1), hash(0)]);
+    fake.receive({ type: 'loadMore', skip: 2 });
+    real.resolve(all);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commitsOf(fake)).toHaveLength(2);
+    expect(commitsOf(fake)[1]).toMatchObject({ skip: 0, hasMore: true, commits: all });
+    expect(commitsOf(fake)[1]?.preliminary).toBeUndefined();
+  });
+
+  it('shows no preview for a fast list, a path, a search or a refresh', async () => {
+    const fast = slowSource(2);
+    const first = panel(fast.source);
+    fast.real.resolve(fast.all);
+    first.receive({ type: 'ready' });
+    await vi.advanceTimersByTimeAsync(100);
+    first.receive({ type: 'refresh' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fast.previews).toEqual([]);
+
+    const slow = slowSource(2);
+    panel(slow.source, 'a.txt').receive({ type: 'ready' });
+    panel(slow.source).receive({ type: 'search', query: 'x' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(slow.previews).toEqual([]);
+  });
+
+  it('drops the preview of a superseded request', async () => {
+    const { source, previews } = slowSource(2);
+    const fake = panel(source);
+    fake.receive({ type: 'ready' });
+    await vi.advanceTimersByTimeAsync(0);
+    fake.receive({ type: 'search', query: 'x' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(previews).toHaveLength(1);
+    expect(commitsOf(fake)).toEqual([]);
   });
 });

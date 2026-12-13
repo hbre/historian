@@ -615,3 +615,18 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
     expect(left).toBe(right);
   });
 });
+
+describe('logBlock for the streamed log and the preview', () => {
+  it('omits --max-count for the whole history', () => {
+    const args = logBlock({ allBranches: true, maxCount: null, skip: 500 });
+    expect(args.filter((a) => a.startsWith('--max-count'))).toEqual([]);
+    expect(args).toContain('--topo-order');
+    expect(args).toContain('--skip=500');
+  });
+
+  it('omits --topo-order on request', () => {
+    const args = logBlock({ allBranches: true, topoOrder: false });
+    expect(args).not.toContain('--topo-order');
+    expect(args).toContain('--max-count=500');
+  });
+});

@@ -41,8 +41,10 @@ export function createTrustRunner(
 ): Runner {
   const trusted = createExecRunner(options);
   const restricted = createExecRunner({ ...options, env: { ...options.env, ...RESTRICTED_ENV } });
+  const pick = (cwd: string | undefined): Runner =>
+    cwd !== undefined && isTrusted(cwd) ? trusted : restricted;
   return {
-    run: (args, run) =>
-      (run?.cwd !== undefined && isTrusted(run.cwd) ? trusted : restricted).run(args, run),
+    run: (args, run) => pick(run?.cwd).run(args, run),
+    stream: (args, run) => pick(run?.cwd).stream(args, run),
   };
 }

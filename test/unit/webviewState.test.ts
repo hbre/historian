@@ -182,3 +182,18 @@ describe('setScope', () => {
     expect(applyMessage(state, commitsMessage(0, 2)).allBranches).toBe(true);
   });
 });
+
+describe('preliminary list', () => {
+  it('keeps loading until the final list replaces it', () => {
+    let state = applyMessage(initialState(), {
+      ...commitsMessage(0, 2, false),
+      preliminary: true,
+    });
+    expect(state.commits).toHaveLength(2);
+    expect(state.loading).toBe(true);
+    state = select(state, [hash(1)]);
+    state = applyMessage(state, commitsMessage(0, 3));
+    expect(state.loading).toBe(false);
+    expect(state.selected).toEqual([hash(1)]);
+  });
+});

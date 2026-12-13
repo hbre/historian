@@ -27,7 +27,15 @@ export type ToHost =
 // Extension → Webview
 export type ToWebview =
   | { type: 'init'; repoName: string; path?: string; allBranches: boolean }
-  | { type: 'commits'; skip: number; commits: Commit[]; rows: GraphRow[]; hasMore: boolean }
+  // `preliminary`: date order, shown while the topological list is still computed and replaced by it.
+  | {
+      type: 'commits';
+      skip: number;
+      commits: Commit[];
+      rows: GraphRow[];
+      hasMore: boolean;
+      preliminary?: boolean;
+    }
   | { type: 'files'; left: string; right: string; details?: CommitDetails; files: FileChange[] }
   // The file list for the current selection could not be delivered.
   | { type: 'detailError'; message: string }

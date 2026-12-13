@@ -2,12 +2,14 @@
 // created by a factory (extension.ts), so the bookkeeping is testable with Vitest.
 import { basename } from 'node:path';
 import type { ToHost } from '../shared/protocol';
-import type { GitService } from '../core/gitService';
+import type { Commit } from '../shared/types';
+import type { GitService, LogStream } from '../core/gitService';
 import type { LaunchRequest } from '../core/launchRequest';
 import { describeError } from '../core/repository';
 import type { HistorianConfig } from './config';
 import {
   LogPanel,
+  type CommitQuery,
   type CommitSource,
   type DeliveredCommit,
   type PanelWebview,
@@ -51,8 +53,24 @@ export function panelTitle(request: LaunchRequest): string {
   return `Log: ${basename(request.path ?? request.repo)}`;
 }
 
-/** Connects a GitService to the log view; errors are worded for the user. */
-export function createCommitSource(service: GitService, signal?: AbortSignal): CommitSource {
+/**
+ * A paused `git log` keeps its walk in memory (hundreds of MB in a very large repository);
+ * it is stopped when nothing is read for this long. The next block then starts a new walk.
+ */
+export const LOG_IDLE_MS = 2 * 60_000;
+
+/**
+ * Connects a GitService to the log view; errors are worded for the user.
+ *
+ * The blocks of one list are read from one running `git log` (`GitService.openLog`), so that the
+ * history is walked once. A request that does not continue it (new list, other query) stops it
+ * and starts another one with `--skip`.
+ */
+export function createCommitSource(
+  service: GitService,
+  signal?: AbortSignal,
+  idleMs: number = LOG_IDLE_MS,
+): CommitSource {
   const run = async <T>(call: () => Promise<T>): Promise<T> => {
     try {
       return await call();
@@ -60,8 +78,55 @@ export function createCommitSource(service: GitService, signal?: AbortSignal): C
       throw new Error(describeError(error, service.root), { cause: error });
     }
   };
+
+  interface Walk {
+    key: string;
+    /** Commits read or skipped so far. */
+    position: number;
+    log: LogStream;
+    idle?: ReturnType<typeof setTimeout>;
+  }
+  let walk: Walk | undefined;
+  const stop = (): void => {
+    clearTimeout(walk?.idle);
+    walk?.log.close();
+    walk = undefined;
+  };
+  signal?.addEventListener('abort', stop, { once: true });
+
+  const read = async (query: CommitQuery): Promise<Commit[]> => {
+    const { skip, maxCount, ...rest } = query;
+    const key = JSON.stringify(rest);
+    // `skip === 0` is a new list, also with the same query: the refs may have changed.
+    if (walk === undefined || skip === 0 || walk.key !== key || walk.position !== skip) {
+      stop();
+      walk = { key, position: skip, log: service.openLog({ ...rest, skip }, { signal }) };
+    }
+    const current = walk;
+    clearTimeout(current.idle);
+    try {
+      const commits = await current.log.read(maxCount);
+      current.position += commits.length;
+      if (walk === current) {
+        if (commits.length < maxCount) {
+          stop();
+        } else {
+          current.idle = setTimeout(stop, idleMs);
+          current.idle.unref?.();
+        }
+      }
+      return commits;
+    } catch (error) {
+      if (walk === current) {
+        stop();
+      }
+      throw error;
+    }
+  };
+
   return {
-    loadCommits: (query) => run(() => service.loadBlock(query, { signal })),
+    loadCommits: (query) => run(() => read(query)),
+    preview: (query) => run(() => service.loadBlock({ ...query, topoOrder: false }, { signal })),
     snapshot: (allBranches) => run(() => service.startPoints(allBranches, { signal })),
     findCommit: (revision, path) => run(() => service.findCommit(revision, path, { signal })),
   };

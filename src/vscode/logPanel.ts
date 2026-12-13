@@ -40,7 +40,15 @@ export interface CommitSource {
   snapshot?(allBranches: boolean): Promise<string[]>;
   /** The commit named by a hash prefix, `undefined` if there is none (for the search). */
   findCommit?(revision: string, path?: string): Promise<Commit | undefined>;
+  /**
+   * The block in date order, which Git delivers without walking the whole history first. Shown
+   * while the first `--topo-order` block of a new list takes long.
+   */
+  preview?(query: CommitQuery): Promise<Commit[]>;
 }
+
+/** How long a new list waits for its first block before the preview is shown. */
+export const PREVIEW_DELAY_MS = 300;
 
 /** The part of vscode.Webview that LogPanel uses. */
 export interface PanelWebview {
@@ -77,6 +85,8 @@ export interface LogPanelOptions {
   onUnhandled?: (message: ToHost) => void;
   /** Nonce for the script tag; generated if omitted. */
   nonce?: string;
+  /** Default `PREVIEW_DELAY_MS`. */
+  previewDelayMs?: number;
 }
 
 /** Random nonce for the CSP (hex, so it is safe in an attribute). */
@@ -309,7 +319,7 @@ export class LogPanel {
           path: this.options.path,
           allBranches: this.allBranches,
         });
-        await this.load(0);
+        await this.load(0, this.options.pageSize, true);
         return;
       case 'loadMore':
         // Ignore a request while another one is in flight or if the skip does not match what is loaded.
@@ -323,11 +333,11 @@ export class LogPanel {
         return;
       case 'setScope':
         this.allBranches = message.allBranches;
-        await this.load(0);
+        await this.load(0, this.options.pageSize, true);
         return;
       case 'search':
         this.search = parseSearchQuery(message.query);
-        await this.load(0);
+        await this.load(0, this.options.pageSize, true);
         return;
       default:
         this.options.onUnhandled?.(message);
@@ -349,8 +359,15 @@ export class LogPanel {
   /**
    * Loads one block and sends it. `skip === 0` starts a new list: the graph layout is reset,
    * and with an active search no graph rows are produced (the parents are not rewritten by the search).
+   *
+   * With `preview`, a new unfiltered list of the whole repository shows the date-ordered block
+   * first if the topological one takes long (no commit-graph, DESIGN "Performance").
    */
-  private async load(skip: number, maxCount = this.options.pageSize): Promise<void> {
+  private async load(
+    skip: number,
+    maxCount = this.options.pageSize,
+    preview = false,
+  ): Promise<void> {
     const generation = ++this.generation;
     this.busy = true;
     try {
@@ -361,20 +378,26 @@ export class LogPanel {
       if (this.disposed || generation !== this.generation) {
         return;
       }
-      const [block, hit] = await Promise.all([
-        this.options.source.loadCommits({
-          skip: gitSkip,
-          maxCount,
-          starts,
-          allBranches,
-          path: this.options.path,
-          grep: search.grep,
-          author: search.author,
-        }),
+      const query: CommitQuery = {
+        skip: gitSkip,
+        maxCount,
+        starts,
+        allBranches,
+        path: this.options.path,
+        grep: search.grep,
+        author: search.author,
+      };
+      const loading = Promise.all([
+        this.options.source.loadCommits(query),
         skip === 0 && search.revision !== undefined
           ? this.options.source.findCommit?.(search.revision, this.options.path)
           : undefined,
       ]);
+      // A search or a path filter has to walk far in any order, so a preview would not help.
+      if (preview && !isFiltered(search) && this.options.path === undefined) {
+        this.schedulePreview(query, generation, loading);
+      }
+      const [block, hit] = await loading;
       if (this.disposed || generation !== this.generation) {
         return;
       }
@@ -422,6 +445,40 @@ export class LogPanel {
         this.busy = false;
       }
     }
+  }
+
+  /** Shows the preview of `query` unless the real block (`loading`) arrives first. */
+  private schedulePreview(query: CommitQuery, generation: number, loading: Promise<unknown>): void {
+    const { source, previewDelayMs = PREVIEW_DELAY_MS } = this.options;
+    if (source.preview === undefined) {
+      return;
+    }
+    let settled = false;
+    const show = async (): Promise<void> => {
+      const commits = await source.preview?.(query);
+      if (settled || this.disposed || generation !== this.generation || !commits?.length) {
+        return;
+      }
+      this.delivered.clear();
+      commits.forEach((commit, index) => {
+        this.delivered.set(commit.hash, { index, pinned: false });
+      });
+      this.post({
+        type: 'commits',
+        skip: 0,
+        commits,
+        rows: layoutBlock(createLayout(), commits).rows,
+        hasMore: false,
+        preliminary: true,
+      });
+    };
+    // Errors are those of the real block, which reports them.
+    const timer = setTimeout(() => void show().catch(() => undefined), previewDelayMs);
+    const done = (): void => {
+      settled = true;
+      clearTimeout(timer);
+    };
+    void loading.then(done, done);
   }
 
   private post(message: ToWebview): void {

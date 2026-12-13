@@ -62,6 +62,16 @@ export interface BlockQuery {
   author?: string;
   /** Start commits of an earlier `startPoints`, instead of the current refs. */
   starts?: readonly string[];
+  /** `false`: date order, which starts at once but may put a parent above its child. */
+  topoOrder?: boolean;
+}
+
+/** A log that is walked once and read block by block (`openLog`). */
+export interface LogStream {
+  /** The next `count` commits, fewer only at the end of the history. */
+  read(count: number): Promise<Commit[]>;
+  /** Stops Git. */
+  close(): void;
 }
 
 // Git's wording for an unborn HEAD differs between versions ("ambiguous argument", "bad revision", …).
@@ -138,6 +148,40 @@ export class GitService {
       }
       throw error;
     }
+  }
+
+  /**
+   * The log from `query.skip` on as one running `git log`: the history is walked once, further
+   * blocks come out of the pipe, instead of one walk per `--skip` (DESIGN "Git calls"). The
+   * caller must `close` it (or abort `options.signal`). Empty repository → no commits.
+   */
+  openLog(query: Omit<BlockQuery, 'maxCount'>, options: CallOptions = {}): LogStream {
+    const { starts, ...block } = query;
+    if (starts !== undefined && starts.length === 0) {
+      return { read: async () => [], close: () => undefined };
+    }
+    const input = starts === undefined ? undefined : revisionLines(starts);
+    const args = logBlock({
+      ...block,
+      maxCount: null,
+      path: nonEmpty(query.path),
+      stdin: input !== undefined,
+    });
+    const run = runOptions(options, this.root);
+    const stream = this.runner.stream(args, input === undefined ? run : { ...run, input });
+    return {
+      read: async (count) => {
+        try {
+          return parseLog(decode(await stream.read(count)));
+        } catch (error) {
+          if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
+            return [];
+          }
+          throw error;
+        }
+      },
+      close: () => stream.close(),
+    };
   }
 
   /** One block of the log (`logBlock`). Empty repository → `[]`. */
