@@ -391,3 +391,91 @@ export function difftoolDir(a: string, b: string, tool?: string): string[] {
   const revs = b === WORKTREE ? [assertRevision(a)] : [assertRevision(a), assertRevision(b)];
   return git('difftool', '--dir-diff', '--no-prompt', ...toolArgs(tool), ...revs, '--');
 }
+
+// Read-only calls of the writing actions (DESIGN "Writing actions").
+
+/** Fields of `branchRefs`, separated by NUL; one ref per line (ref names have no line breaks). */
+export const REF_FORMAT = [
+  '%(refname)',
+  '%(objectname)',
+  '%(upstream)',
+  '%(upstream:remotename)',
+  '%(upstream:remoteref)',
+  '%(symref)',
+].join('%00');
+
+/** Local branches, remote-tracking branches and tags with their upstream. */
+export function branchRefs(): string[] {
+  return git('for-each-ref', `--format=${REF_FORMAT}`, 'refs/heads', 'refs/remotes', 'refs/tags');
+}
+
+/** Remote names, one per line. */
+export function remoteNames(): string[] {
+  return git('remote');
+}
+
+/** Fetch refspecs of a remote (`config`, exit code 1 if it has none). */
+export function fetchRefspecs(remote: string): string[] {
+  return git('config', '-z', '--get-all', `remote.${assertRevision(remote, 'Remote')}.fetch`);
+}
+
+/** All worktrees, main worktree first. `-z` needs Git 2.36. */
+export function worktreeList(nulTerminated = true): string[] {
+  return git('worktree', 'list', '--porcelain', ...(nulTerminated ? ['-z'] : []));
+}
+
+/** Whether `name` is a valid branch name; prints it (expanded, for `@{-1}` and the like). */
+export function checkBranchName(name: string): string[] {
+  return git('check-ref-format', '--branch', assertRevision(name, 'Branch name'));
+}
+
+/** Exit code 0 if `tip` is reachable from `base`, 1 if not. */
+export function isAncestor(tip: string, base: string): string[] {
+  return git('merge-base', '--is-ancestor', assertRevision(tip), assertRevision(base));
+}
+
+/** Number of commits reachable from the revisions on stdin (`<sha>` and `^<sha>` lines). */
+export function countRevisions(): string[] {
+  return git('rev-list', '--count', '--stdin');
+}
+
+/** The `.git` directory shared by all worktrees; may be relative to the cwd. */
+export function gitCommonDir(): string[] {
+  return git('rev-parse', '--git-common-dir');
+}
+
+/** Path of a file inside the Git directory of this worktree, e.g. `MERGE_HEAD`. */
+export function gitPath(name: string): string[] {
+  return git('rev-parse', '--git-path', assertRevision(name, 'Name'));
+}
+
+/**
+ * Exit code 0 if `path` is ignored, 1 if not. `check-ignore` rejects `--literal-pathspecs`,
+ * so this call goes without it.
+ */
+export function checkIgnore(path: string): string[] {
+  const prefix = GLOBAL_PREFIX.filter((arg) => arg !== '--literal-pathspecs');
+  return [...prefix, 'check-ignore', '-q', '--', assertPath(path)];
+}
+
+/**
+ * Changed, untracked and ignored entries of a worktree (`XY <path>`, NUL-separated; ignored
+ * directories are one entry). Explicit options, because `status.showUntrackedFiles=no` or
+ * `diff.ignoreSubmodules` would hide files that a removal deletes.
+ */
+export function statusEntries(): string[] {
+  return git(
+    'status',
+    '--porcelain',
+    '-z',
+    '--untracked-files=normal',
+    '--ignored',
+    '--ignore-submodules=none',
+    '--no-renames',
+  );
+}
+
+/** The stash list: commit id, `stash@{n}` and subject, separated by NUL, one entry per line. */
+export function stashList(): string[] {
+  return git('stash', 'list', '--no-show-signature', '--format=%H%x00%gd%x00%gs');
+}

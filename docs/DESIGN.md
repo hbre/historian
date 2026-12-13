@@ -402,6 +402,8 @@ Implementation (T12):
 core/gitWriteArgs.ts     argument lists of all writing calls (gitArgs.ts stays read-only)
 core/gitActions.ts       GitActions: switch, stash flow, worktree, delete, fetch; typed errors
 core/worktreePath.ts     proposed worktree path, sanitized directory name
+core/repoParsers.ts      parsers for for-each-ref, remote, worktree list, status, stash list
+core/actionErrors.ts     typed errors (would overwrite, checked out elsewhere, not merged, lease)
 vscode/actionController.ts  dialogs (QuickPick, InputBox, modal warning), progress, reload
 ```
 
@@ -428,6 +430,9 @@ Writing calls use their own prefix `--literal-pathspecs -c core.quotepath=off -c
 | Fetch                  | `fetch --all --prune`                                                                    |
 
 - Names that start with `-` are rejected before they reach Git.
+- The read-only calls of the actions are in `gitArgs.ts` with the read prefix. `check-ignore` goes without `--literal-pathspecs`, which it rejects.
+- Every `switch` has `--no-overwrite-ignore`: Git would otherwise silently replace an ignored file (e.g. `.env`) with the tracked file of the target.
+- `fetch` has `--no-prune-tags`, so that `fetch.pruneTags` does not delete local tags; `push` has `--no-follow-tags`.
 - Delete order: check merged state for all selected sides, confirm, delete the remote branch, then the local one, so that `-d` no longer sees the removed upstream and a failed push leaves the local branch untouched. `-D` only for a branch the user confirmed.
 - Stash flow: pop the stash by the commit id recorded after `stash push`, never blindly `stash@{0}`.
 - Worktree paths are relative to the main worktree (first entry of `worktree list`), and `info/exclude` is found via `rev-parse --git-common-dir`.

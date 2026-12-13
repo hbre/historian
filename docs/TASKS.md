@@ -142,7 +142,7 @@ ______________________________________________________________________
 
 Order: T15 first, then T16 to T18 in parallel.
 
-### [ ] T15 Write calls and foundations
+### [x] T15 Write calls and foundations
 
 `gitWriteArgs.ts`, `GitActions` skeleton with typed errors (would overwrite, checked out elsewhere, not merged, lease rejected), parsers for `for-each-ref`, `remote` and `worktree list`. Unit tests.
 
