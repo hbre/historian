@@ -74,7 +74,7 @@ describe('GitService against the fixture repo', () => {
   describe('findRoot', () => {
     it('resolves the repository root from a subfolder', async () => {
       const root = await GitService.findRoot(join(repo, 'src'), runner);
-      expect(realpathSync(root)).toBe(realpathSync(repo));
+      expect(realpathSync.native(root)).toBe(realpathSync.native(repo));
     });
 
     it('throws NotARepository outside a repository', async () => {
