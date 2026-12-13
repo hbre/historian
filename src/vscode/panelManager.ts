@@ -173,6 +173,14 @@ export class PanelManager {
       path,
       pageSize: config.pageSize,
       onUnhandled: onUnhandled && ((message) => onUnhandled(message, session)),
+      // Not before: a webview that is moved while it still loads stays blank in the new window.
+      onReady: config.openInNewWindow
+        ? () => {
+            // The command moves the active editor; another one may have been opened meanwhile.
+            panel.reveal();
+            void panel.moveToNewWindow();
+          }
+        : undefined,
     });
     this.panels.set(key, panel);
     panel.onDidDispose(() => {
@@ -180,9 +188,6 @@ export class PanelManager {
       logPanel.dispose();
       abort.abort();
     });
-    if (config.openInNewWindow) {
-      await panel.moveToNewWindow();
-    }
   }
 
   /** Whether a view of this repository is open. */

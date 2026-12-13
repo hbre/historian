@@ -81,6 +81,8 @@ export interface LogPanelOptions {
   /** Block size (setting `historian.pageSize`). */
   pageSize: number;
   assets: WebviewAssets;
+  /** Called once, after the first block for the first `ready` of the webview has been sent. */
+  onReady?: () => void;
   /** Messages that are not handled here yet (selection, diffs, copy); later tasks attach here. */
   onUnhandled?: (message: ToHost) => void;
   /** Nonce for the script tag; generated if omitted. */
@@ -308,8 +310,9 @@ export class LogPanel {
       return;
     }
     switch (message.type) {
-      case 'ready':
-        if (this.started) {
+      case 'ready': {
+        const reloaded = this.started;
+        if (reloaded) {
           this.search = {};
         }
         this.started = true;
@@ -320,7 +323,11 @@ export class LogPanel {
           allBranches: this.allBranches,
         });
         await this.load(0, this.options.pageSize, true);
+        if (!reloaded && !this.disposed) {
+          this.options.onReady?.();
+        }
         return;
+      }
       case 'loadMore':
         // Ignore a request while another one is in flight or if the skip does not match what is loaded.
         if (this.busy || message.skip !== this.loaded) {

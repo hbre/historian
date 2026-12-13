@@ -141,12 +141,18 @@ describe('PanelManager', () => {
   it('feeds the view from Git with the configured page size', async () => {
     const { manager, panels, calls, unhandled } = setup({ pageSize: 1, openInNewWindow: true });
     await manager.show({ repo: '/x/repo' });
+    // A webview that is moved before it runs stays blank.
+    expect(panels[0]?.moved).toBe(0);
+    panels[0]?.send({ type: 'ready' });
+    await flush();
+    // The move reloads the webview; that must not move it again.
     panels[0]?.send({ type: 'ready' });
     await flush();
     panels[0]?.send({ type: 'copy', text: 'x' });
     await flush();
 
     expect(panels[0]?.moved).toBe(1);
+    expect(panels[0]?.revealed).toBe(1);
     expect(calls[0]).toContain('--no-walk=unsorted');
     expect(calls[1]).toContain('--stdin');
     expect(panels[0]?.posted[1]).toMatchObject({ type: 'commits', hasMore: true });

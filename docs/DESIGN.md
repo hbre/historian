@@ -281,6 +281,12 @@ Implementation (T09):
 - Markup of the webview is generated in `buildHtml` (`logPanel.ts`) with the element IDs from `src/shared/webviewIds.ts`. CSP exactly as in "Security" (`style-src <cspSource> 'unsafe-inline'`, no `img-src`).
 - Multi-selection (Ctrl/Cmd-click) is not part of T09; the graph column is rendered by T10.
 
+Changes from T14 (found in the packaged extension):
+
+- Every row is its own flex line, so no column width may depend on the content: the message has basis 0 (at least 14em), author and date have fixed bases.
+- `historian.openInNewWindow` moves the panel only after the first block for the first `ready` was sent (`LogPanelOptions.onReady`), and reveals it before. A webview moved while it still loads stays blank in the new window. The move reloads the webview, so the list is read a second time.
+- The `.vsix` contains `dist/`, `package.json`, the README and `images/` (its screenshots). The extension page of a locally installed `.vsix` shows no README images (VS Code resolves no relative paths there and strips `data:` URIs); they show in the repository.
+
 ## Diffs
 
 - **Internal**: `vscode.commands.executeCommand('vscode.diff', leftUri, rightUri, title)`. URIs in our own scheme `historian-git:/<path>?repo=<root>&ref=<rev>`; the `GitContentProvider` delivers the content via `git show`. `WORKTREE` → normal `file:` URI. If the file is missing on one side (A/D), empty content is delivered.
@@ -374,7 +380,7 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 - **Unit (Vitest, target ≥ 80 %)**: `logParser`, `diffTreeParser`, `refParser`, `graphLayout` (snapshot cases: linear, branch + merge, octopus, multiple roots, block boundaries), `launchRequest`, `gitArgs`.
 - **Fixtures**: `test/fixtures/make-repo.sh` creates deterministic test repos (fixed data via `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`).
 - **Integration (@vscode/test-electron)**: activation, command opens panel, `GitService` against fixture repo, ContentProvider delivers content.
-- **Manual (T14)**: checklist from the acceptance criteria of the SPEC.
+- **Manual (T14)**: [ACCEPTANCE.md](ACCEPTANCE.md), the parts of the SPEC that the automated tests do not prove.
 
 Implementation (T12):
 

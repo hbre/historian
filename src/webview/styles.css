@@ -195,9 +195,13 @@ body {
   color: var(--vscode-charts-foreground, #8b8b8b);
 }
 
+/*
+ * Every row is its own flex line, so the columns align only if no width depends on the content:
+ * the message takes what is left (basis 0), author and date have fixed bases.
+ */
 .cell-message {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: 14em;
 }
 
 .cell-author {
@@ -206,7 +210,8 @@ body {
 }
 
 .cell-date {
-  flex: 0 0 auto;
+  flex: 0 0 10.5em;
+  font-variant-numeric: tabular-nums;
   color: var(--vscode-descriptionForeground);
 }
 

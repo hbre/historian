@@ -125,9 +125,11 @@ ______________________________________________________________________
 
 - Measurement in a large repo (e.g. Linux kernel or the `git` repo): time to first display, loading more, scrolling. If > 1 s: implement streaming instead of `--skip` (see DESIGN). Results in [PERFORMANCE.md](PERFORMANCE.md).
 
-### [ ] T14 Manual acceptance, package, README
+### [x] T14 Manual acceptance, package, README
 
 - Go through the checklist from the SPEC acceptance criteria (with Beyond Compare, `diff.tool=bc`).
 - `npm run package` → `.vsix`, installation instructions, screenshots in the README.
+
+Note: package, README and the checklist [ACCEPTANCE.md](ACCEPTANCE.md) are done; the `.vsix` was checked in a VS Code with a temporary profile. **The manual run of ACCEPTANCE.md by the user (including Beyond Compare) is still pending.**
 
 **Review R3** final acceptance.

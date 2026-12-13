@@ -1,0 +1,95 @@
+# Acceptance checklist (T14)
+
+Manual run of what the automated tests do not prove (SPEC acceptance criteria and F1 to F5). Ordered by importance. Tick an item if the expected result is what you see.
+
+The unit and integration tests already cover the Git calls, parsers, graph layout, URI and pending-request logic, message routing, trust decisions, `git difftool` with a fake tool, and in a real VS Code: activation, `showLog` and the file log, the internal diff and the URI handler.
+
+## Preparation
+
+In the root of the clone (`~/repos/historian` below; adapt the path):
+
+```bash
+npm ci && npm run package
+code --install-extension historian-*.vsix --force
+mkdir -p ~/.local/bin && ln -sf "$PWD/bin/tgit" ~/.local/bin/tgit
+command -v tgit # must print the link; otherwise add ~/.local/bin to PATH
+sh test/fixtures/make-repo.sh /tmp/hist-demo
+sh test/fixtures/make-repo.sh /tmp/hist-other
+```
+
+Reload open VS Code windows. In VS Code, open `/tmp/hist-demo` once and trust it.
+
+## 1. `tgit log` with the installed extension (criterion 1)
+
+If VS Code asks whether Historian may open the link, allow it. In every case the tab is titled `Log: hist-demo` (or the file name), and the commits are listed.
+
+- [ ] **VS Code closed** (`Cmd+Q`): `cd /tmp/hist-demo/src && tgit log`. VS Code starts and shows the log of the whole repository. A new window is opened unless the restored window already has the repository.
+- [ ] **VS Code running, repository open** in the window used last: `tgit log`. The log opens in that window; a second `tgit log` only focuses the tab.
+- [ ] **Other window in front** (only another folder, e.g. `hist-other`, is open): `cd /tmp/hist-demo && tgit log`. A new window with `hist-demo` opens and shows the log.
+- [ ] **Focus change between two windows:** open `hist-demo` in window A and `hist-other` in window B, click B last, then run `tgit log` in `/tmp/hist-demo` in an external terminal. Window A comes to the front and shows the log within about 1 s. No third window opens, and B shows nothing.
+- [ ] **File and folder:** `cd /tmp/hist-demo/src && tgit log main.txt` shows `Log: main.txt` with only its commits. `tgit log .` shows `Log: src`.
+- [ ] **Outside a repository:** `cd /tmp && tgit log` prints an error in the terminal and opens nothing.
+
+## 2. Beyond Compare (criterion 3)
+
+On 2026-12-13 this machine had no global `diff.tool`, and `bcomp` was at `/opt/homebrew/bin/bcomp`. Check with `git config --global diff.tool; command -v bcomp`. Set the tool for this test (undo afterwards with `git config --global --unset diff.tool`):
+
+```bash
+git config --global diff.tool bc
+```
+
+Quit VS Code and start it from the Dock, so that the test does not depend on the `PATH` of a terminal. Open the log of `/tmp/hist-demo`.
+
+- [ ] **File:** select "Extend app.txt", right-click `src/app.txt`, "Diff (external)". Beyond Compare opens with the old content left and the new content right.
+- [ ] **Rename:** select "Rename app.txt to main.txt", same action. Both sides have content.
+- [ ] **Directory, one commit:** right-click a commit, "Compare entire commit externally". Beyond Compare opens a folder comparison with exactly the changed files.
+- [ ] **Directory, two commits:** `Cmd`-click two commits, right-click one of them, "Compare selected commits externally". Older left, newer right.
+- [ ] **Double-click:** set `historian.defaultDiff` to `external` and double-click a file. Beyond Compare opens.
+- [ ] **Without Git configuration:** unset `diff.tool`; "Diff (external)" shows "No external diff tool is configured" with "Open Settings". Then set `historian.externalDiffTool` to `bc`; Beyond Compare opens again. Reset both settings.
+
+## 3. Comparing and diffs in the view (criterion 4)
+
+In the log of `/tmp/hist-demo`:
+
+- [ ] **Double-click** a file: the diff opens beside the log, and the log keeps the focus.
+- [ ] **Two commits:** `Cmd`-click two commits. Both are highlighted, the detail area shows "Comparing two commits" with From (older) and To (newer), whatever the click order. `Cmd`-click one again: back to one commit.
+- [ ] **Working tree:** edit `README.md` without committing, right-click a commit, "Compare with working tree". The file is listed; double-click shows your edit on the right.
+- [ ] **File menu:** "Open file in this version" opens the old content; it is disabled for a deleted file. "Copy path" and, in the commit menu, "Copy hash" put the text into the clipboard.
+
+## 4. Mouse, keyboard and window
+
+- [ ] **Keyboard:** arrows, `Home`, `End`, page keys move the selection in the commit list and the file list; `Enter` on a file opens the diff. The context menu closes with `Escape` or a click elsewhere.
+- [ ] **Splitter:** drag it up and down, also with arrow keys when it has the focus. Both areas stay visible; the height is kept while the tab is hidden.
+- [ ] **Search and scope:** `author:grace`, then a hash prefix, then clear the field (graph returns). Untick "All branches": the "Docs" commits disappear. "Refresh" after a new commit shows it and keeps the selection.
+- [ ] **Theme:** switch between a light, a dark and a high contrast theme (`Cmd+K Cmd+T`) with the log open. Text, badges, graph, selection and menus stay readable without reloading.
+- [ ] **Entry points:** `Cmd+Alt+L`, "Historian: Show Log" in the command palette, "Show Log" in the context menu of a file in the Explorer and of an editor tab.
+- [ ] **`historian.openInNewWindow`:** enable it and open the log again (close the old tab first). The view moves into its own window, shows the commits, and a double-click opens the diff there. Disable it afterwards.
+
+## 5. Restricted Mode
+
+A repository counts as trusted if the window is trusted **and** one of its workspace folders equals the repository, contains it, or lies inside it (real paths, `src/vscode/trust.ts`). In particular, trusting only a subfolder also trusts the parent repository including its `.git/config`. Untrusted repositories still show the log and the diff between commits; Git then fetches nothing.
+
+- [ ] **Window not trusted** ("Workspaces: Manage Workspace Trust", "Don't Trust"): the log and the internal diff work. "Diff (external)", "Compare entire commit externally" and "Compare with working tree" show "... not available in Restricted Mode" with "Manage Workspace Trust"; nothing starts.
+- [ ] **Repository outside the workspace:** in the trusted `hist-demo` window, open `/tmp/hist-other/README.md` (File, Open; choose "Open" if VS Code asks) and press `Cmd+Alt+L`. The log of `hist-other` shows, and the three actions above are blocked.
+- [ ] **Subfolder:** open only `/tmp/hist-demo/src` and trust it. The three actions work.
+
+## 6. Large repository (criterion 2)
+
+```bash
+node test/perf/make-big-repo.mjs /tmp/hist-big 1200000 # takes a while, about 600 MB of history
+code /tmp/hist-big
+```
+
+Better still, use a clone of the Linux kernel. Numbers to compare with are in [PERFORMANCE.md](PERFORMANCE.md).
+
+- [ ] First rows appear in under 1 s after `Cmd+Alt+L` (without a commit-graph they are a preview in date order, replaced after some seconds; `git commit-graph write --reachable` avoids this).
+- [ ] Scrolling with the trackpad is smooth, also after several further blocks have loaded.
+
+## 7. Error cases and CI (F5, criterion 5)
+
+- [ ] `Cmd+Alt+L` in a folder without repository, and in a fresh `git init` folder: an understandable message, no empty or broken view.
+- [ ] After the push, the CI run is green.
+
+## Cleanup
+
+`rm -rf /tmp/hist-demo /tmp/hist-other /tmp/hist-big`, and undo the settings and the Git configuration changed above.

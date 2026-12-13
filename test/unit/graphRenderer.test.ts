@@ -176,3 +176,13 @@ describe('graph column', () => {
     expect(rule).toContain('overflow: hidden');
   });
 });
+
+describe('commit list columns', () => {
+  it('have widths that do not depend on the content, so that they align across rows', () => {
+    const css = readFileSync(new URL('../../src/webview/styles.css', import.meta.url), 'utf8');
+    const rule = (name: string) => new RegExp(`\\n\\.${name} \\{[^}]*\\}`).exec(css)?.[0];
+    expect(rule('cell-message')).toContain('flex: 1 1 0;');
+    expect(rule('cell-author')).toContain('flex: 0 1 12em;');
+    expect(rule('cell-date')).toContain('flex: 0 0 10.5em;');
+  });
+});
