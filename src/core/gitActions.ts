@@ -17,15 +17,35 @@ import {
 } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
-import { ActionError, CheckedOutElsewhere, NotMerged, WouldOverwrite } from './actionErrors';
+import {
+  ActionError,
+  CheckedOutElsewhere,
+  LeaseRejected,
+  NotMerged,
+  WouldOverwrite,
+} from './actionErrors';
+import {
+  isUnmerged,
+  type DeletionCandidates,
+  type DeletionConfirmations,
+  type DeletionPlan,
+  type DeletionSelection,
+  type RemoteBranch,
+  type WorktreeToRemove,
+} from './branchDeletion';
 import {
   branchRefs,
   checkBranchName,
   checkIgnore,
+  countRevisions,
+  fetchRefspecs,
   gitCommonDir,
   gitPath,
+  isAncestor,
   remoteNames,
+  revParseCommit,
   stashList,
+  statusEntries,
   worktreeList,
 } from './gitArgs';
 import * as writes from './gitWriteArgs';
@@ -33,7 +53,9 @@ import {
   parseBranchRefs,
   parseRemoteNames,
   parseStashList,
+  parseStatusEntries,
   parseWorktrees,
+  sourceOfTrackingRef,
   type RefEntry,
   type StashEntry,
   type Worktree,
@@ -41,6 +63,7 @@ import {
 import { proposedWorktreePath, WORKTREES_DIR, type WorktreeLocation } from './worktreePath';
 
 export * from './actionErrors';
+export * from './branchDeletion';
 
 /** Real path, or the absolute path if it does not exist. */
 export function samePath(a: string, b: string): boolean {
@@ -358,6 +381,308 @@ export class GitActions {
     const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
     const separator = text === '' || text.endsWith('\n') ? '' : '\n';
     appendFileSync(file, `${separator}${entry}\n`);
+  }
+
+  /**
+   * The sides "Delete branch…" offers on a branch badge (SPEC F8.1 to F8.3).
+   *
+   * @throws ActionError for the current branch, or if no side can be deleted
+   */
+  async deletionCandidates(badge: {
+    kind: 'branch' | 'remote';
+    name: string;
+  }): Promise<DeletionCandidates> {
+    const [refs, trees] = await Promise.all([this.refs(), this.worktrees()]);
+    const locals = refs.filter((ref) => ref.kind === 'local');
+    let local: RefEntry | undefined;
+    let tracking: RefEntry | undefined;
+    if (badge.kind === 'branch') {
+      local = locals.find((ref) => ref.name === badge.name);
+      if (local === undefined) {
+        throw new ActionError(`There is no local branch "${badge.name}".`);
+      }
+      if (trees.some((t) => t.branch === badge.name && samePath(t.path, this.root))) {
+        throw new ActionError(`"${badge.name}" is the current branch.`);
+      }
+      const { upstream, upstreamRemote } = local;
+      if (upstreamRemote !== '.') {
+        tracking = refs.find((ref) => ref.kind === 'remote' && ref.refName === upstream);
+      }
+    } else {
+      tracking = refs.find((ref) => ref.kind === 'remote' && ref.name === badge.name);
+      if (tracking === undefined || tracking.symref !== undefined) {
+        throw new ActionError(`"${badge.name}" is not a remote branch.`);
+      }
+      const { refName } = tracking;
+      const followers = locals.filter((ref) => ref.upstream === refName);
+      local =
+        followers.find((ref) => refName.endsWith(`/${ref.name}`)) ??
+        (followers.length === 1 ? followers[0] : undefined);
+    }
+
+    const candidates: DeletionCandidates = {};
+    if (local !== undefined) {
+      const blocked = this.localBlocked(local.name, trees);
+      if (blocked === undefined) {
+        candidates.local = { branch: local.name, sha: local.sha, preselected: true };
+      } else {
+        candidates.localBlocked = blocked;
+      }
+    }
+    if (tracking !== undefined) {
+      try {
+        const remote = await this.remoteBranch(tracking, refs);
+        candidates.remote = { ...remote, preselected: !remote.isDefault };
+      } catch (error) {
+        // The local branch can still be deleted.
+        if (badge.kind === 'remote' || !(error instanceof ActionError)) throw error;
+      }
+    }
+    if (candidates.local === undefined && candidates.remote === undefined) {
+      throw new ActionError(candidates.localBlocked ?? 'There is nothing to delete.');
+    }
+    return candidates;
+  }
+
+  /**
+   * What deleting the selected sides means: merged state (F8.4), commits that would become
+   * unreachable (F8.5) and the worktree in the way (F8.7). Changes nothing.
+   */
+  async deletionPlan(selection: DeletionSelection): Promise<DeletionPlan> {
+    const [refs, trees] = await Promise.all([this.refs(), this.worktrees()]);
+    const plan: DeletionPlan = { lostCommits: 0 };
+    const deleted = new Set<string>();
+
+    let tracking: RefEntry | undefined;
+    let remote: RemoteBranch | undefined;
+    if (selection.remote !== undefined) {
+      tracking = refs.find(
+        (ref) => ref.kind === 'remote' && ref.name === selection.remote && !ref.symref,
+      );
+      if (tracking === undefined) {
+        throw new ActionError(`There is no remote branch "${selection.remote}".`);
+      }
+      remote = await this.remoteBranch(tracking, refs);
+      deleted.add(tracking.refName);
+    }
+
+    let local: RefEntry | undefined;
+    if (selection.local !== undefined) {
+      local = refs.find((ref) => ref.kind === 'local' && ref.name === selection.local);
+      if (local === undefined) {
+        throw new ActionError(`There is no local branch "${selection.local}".`);
+      }
+      const blocked = this.localBlocked(local.name, trees);
+      if (blocked !== undefined) {
+        throw new ActionError(blocked);
+      }
+      deleted.add(local.refName);
+      const tree = trees.find((t) => t.branch === selection.local);
+      if (tree !== undefined) {
+        plan.worktree = await this.worktreeToRemove(tree, trees);
+      }
+    }
+    if (deleted.size === 0) {
+      throw new ActionError('Nothing is selected.');
+    }
+
+    const head = await this.tip('HEAD');
+    if (local !== undefined) {
+      // Like `git branch -d`: the upstream, unless it is missing or deleted too; then HEAD.
+      const { upstream } = local;
+      const kept = refs.find((ref) => ref.refName === upstream && !deleted.has(ref.refName));
+      plan.local = {
+        branch: local.name,
+        sha: local.sha,
+        merged: await this.reachable(local.sha, kept?.sha ?? head),
+      };
+    }
+    if (remote !== undefined && tracking !== undefined) {
+      // Alone, also the local branch that follows it keeps the commits.
+      const bases = [head];
+      if (local === undefined) {
+        const { refName } = tracking;
+        bases.push(
+          ...refs
+            .filter((ref) => ref.kind === 'local' && ref.upstream === refName)
+            .map((r) => r.sha),
+        );
+      }
+      let merged = false;
+      for (const base of bases) {
+        merged ||= await this.reachable(remote.sha, base);
+      }
+      plan.remote = { ...remote, merged };
+    }
+
+    const tips = [plan.local?.sha, plan.remote?.sha].filter((sha) => sha !== undefined);
+    const remaining = [
+      ...refs.filter((ref) => !deleted.has(ref.refName) && !deleted.has(ref.symref ?? '')),
+      // HEADs keep commits too, except the one that goes with the worktree.
+      ...trees.filter((t) => t.path !== plan.worktree?.path).map((t) => ({ sha: t.head ?? '' })),
+    ].map((ref) => ref.sha);
+    const lines = [...tips, ...remaining.filter((sha) => FULL_HASH.test(sha)).map((s) => `^${s}`)];
+    plan.lostCommits = Number(
+      (await this.read(countRevisions(), { input: `${lines.join('\n')}\n` })).trim(),
+    );
+    return plan;
+  }
+
+  /**
+   * Deletes what `plan` describes: the remote branch first, so that a failed push leaves the local
+   * one untouched; then the worktree and the local branch. The state is read again; if it no longer
+   * matches what was confirmed, nothing happens.
+   *
+   * @throws NotMerged, LeaseRejected, ActionError
+   */
+  async deleteBranch(plan: DeletionPlan, confirmed: DeletionConfirmations = {}): Promise<void> {
+    const now = await this.deletionPlan({ local: plan.local?.branch, remote: plan.remote?.name });
+    if (
+      now.local?.sha !== plan.local?.sha ||
+      now.remote?.sha !== plan.remote?.sha ||
+      now.remote?.remote !== plan.remote?.remote ||
+      now.remote?.branch !== plan.remote?.branch ||
+      now.worktree?.path !== plan.worktree?.path ||
+      now.lostCommits > plan.lostCommits
+    ) {
+      throw new ActionError('The branches have changed in the meantime. Try again.');
+    }
+    const name = now.local?.branch ?? now.remote?.name ?? '';
+    if (isUnmerged(now) && confirmed.unmerged !== true) {
+      throw new NotMerged(name);
+    }
+    if (now.remote?.isDefault === true && confirmed.defaultBranch !== true) {
+      throw new ActionError(
+        `"${now.remote.name}" is the default branch of "${now.remote.remote}".`,
+      );
+    }
+    if (now.worktree !== undefined) {
+      if (confirmed.worktree !== true) {
+        throw new ActionError(`"${name}" is checked out in "${now.worktree.path}".`);
+      }
+      if (now.worktree.changed.length > 0) {
+        throw new ActionError(
+          `The worktree "${now.worktree.path}" has changes and is not removed:\n` +
+            now.worktree.changed.join('\n'),
+        );
+      }
+    }
+
+    if (now.remote !== undefined) {
+      await this.deleteRemote(now.remote);
+    }
+    if (now.local === undefined) return;
+    try {
+      if (now.worktree !== undefined) {
+        await this.write(writes.worktreeRemove(now.worktree.path));
+      }
+      // Once more right before: `-D` would take new commits with it.
+      if ((await this.tip(`refs/heads/${now.local.branch}`)) !== now.local.sha) {
+        throw new ActionError(`"${now.local.branch}" has changed in the meantime.`);
+      }
+      await this.write(writes.deleteBranch(now.local.branch, !now.local.merged));
+    } catch (error) {
+      const typed = typedError(error, now.local.branch);
+      if (now.remote === undefined) throw typed;
+      throw new ActionError(
+        `"${now.remote.name}" was deleted on the remote, but the local branch ` +
+          `"${now.local.branch}" was not:\n${messageOf(typed)}`,
+        messageOf(error),
+      );
+    }
+  }
+
+  /** Why a local branch cannot be deleted from here, or `undefined`. */
+  private localBlocked(branch: string, trees: readonly Worktree[]): string | undefined {
+    const index = trees.findIndex((tree) => tree.branch === branch);
+    const tree = trees[index];
+    if (tree === undefined) return undefined;
+    if (samePath(tree.path, this.root)) {
+      return `"${branch}" is the current branch.`;
+    }
+    return index === 0
+      ? `"${branch}" is checked out in the main worktree "${tree.path}".`
+      : undefined;
+  }
+
+  private async worktreeToRemove(
+    tree: Worktree,
+    trees: readonly Worktree[],
+  ): Promise<WorktreeToRemove> {
+    if (tree.locked !== undefined) {
+      throw new ActionError(`The worktree "${tree.path}" is locked. ${tree.locked}`.trim());
+    }
+    // Removing the folder would take a worktree inside it along.
+    const nested = trees.find((other) => {
+      const inside = relative(realPathOrSelf(tree.path), realPathOrSelf(other.path));
+      return inside !== '' && !inside.startsWith(`..`) && !isAbsolute(inside);
+    });
+    if (nested !== undefined) {
+      throw new ActionError(`The worktree "${tree.path}" contains another one: "${nested.path}".`);
+    }
+    if (!existsSync(tree.path)) {
+      return { path: tree.path, changed: [], ignored: [] };
+    }
+    const status = parseStatusEntries(await this.read(statusEntries(), { cwd: tree.path }));
+    return { path: tree.path, ...status };
+  }
+
+  /** The remote and branch name behind a remote-tracking branch, per the fetch refspecs. */
+  private async remoteBranch(tracking: RefEntry, refs: readonly RefEntry[]): Promise<RemoteBranch> {
+    const matches: { remote: string; branch: string }[] = [];
+    for (const remote of await this.remotes()) {
+      let out: string;
+      try {
+        out = await this.read(fetchRefspecs(remote));
+      } catch (error) {
+        if (error instanceof GitFailed && error.exitCode === 1) continue;
+        throw error;
+      }
+      const source = sourceOfTrackingRef(tracking.refName, out.split('\0').filter(Boolean));
+      if (source?.startsWith('refs/heads/')) {
+        matches.push({ remote, branch: source.slice('refs/heads/'.length) });
+      }
+    }
+    const [match] = matches;
+    if (match === undefined || matches.length > 1) {
+      throw new ActionError(`Cannot tell which remote branch "${tracking.name}" stands for.`);
+    }
+    const isDefault = refs.some(
+      (ref) => ref.refName.endsWith('/HEAD') && ref.symref === tracking.refName,
+    );
+    return { name: tracking.name, ...match, sha: tracking.sha, isDefault };
+  }
+
+  private async deleteRemote({ remote, branch, sha }: RemoteBranch): Promise<void> {
+    try {
+      await this.write(writes.pushDelete(remote, branch, sha));
+    } catch (error) {
+      if (error instanceof GitFailed && /stale info/.test(error.stderr)) {
+        throw new LeaseRejected(remote, branch, error.stderr);
+      }
+      throw error;
+    }
+  }
+
+  /** Commit of a revision, `undefined` if there is none (unborn HEAD). */
+  private async tip(rev: string): Promise<string | undefined> {
+    try {
+      return (await this.read(revParseCommit(rev))).trim();
+    } catch (error) {
+      if (error instanceof GitFailed && error.exitCode === 1) return undefined;
+      throw error;
+    }
+  }
+
+  private async reachable(tip: string, base: string | undefined): Promise<boolean> {
+    if (base === undefined) return false;
+    try {
+      await this.read(isAncestor(tip, base));
+      return true;
+    } catch (error) {
+      if (error instanceof GitFailed && error.exitCode === 1) return false;
+      throw error;
+    }
   }
 
   /** The `git switch` call for a target, after checking that the target exists and is free. */

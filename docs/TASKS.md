@@ -154,7 +154,7 @@ SPEC F6 in `GitActions`, including the stash flow. Tests against real Git with a
 
 SPEC F7: `worktreePath.ts`, `worktree add`, `info/exclude`. Tests for both locations, from a linked worktree, slashes in branch names, occupied folders.
 
-### [ ] T18 Delete branch
+### [x] T18 Delete branch
 
 SPEC F8: merged check, commit count, remote deletion with lease, worktree removal. Tests for every case of F8.4 to F8.7.
 
