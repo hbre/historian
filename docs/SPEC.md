@@ -148,3 +148,74 @@ The MVP sections above stay valid. "Tree" means the commit graph; the actions st
 3. Both worktree locations work, also when the view shows a linked worktree; `git status` stays clean.
 4. Deleting a pushed but unmerged branch (both sides selected) asks first. Deleting a merged branch does not.
 5. In Restricted Mode no writing action can be triggered.
+
+## Iteration 3: Filter, navigate, look up
+
+The sections above stay valid. Everything in this iteration is read-only; it closes gaps to the TortoiseGit log dialog. F9.1 replaces the scope toggle of F2.5.
+
+### User stories
+
+| ID   | Story                                                                                               |
+| ---- | --------------------------------------------------------------------------------------------------- |
+| US18 | I limit the log to some branches or tags, or see what one branch has that another has not.          |
+| US19 | I limit the log to a date range and search with several words, regular expressions or by committer. |
+| US20 | I simplify the history: first parent, no merges, labeled commits only, follow renames.              |
+| US21 | I see my uncommitted changes as the first row of the log and open their diffs.                      |
+| US22 | From a file of a commit I open its log, save that version or compare it with the working file.      |
+| US23 | I jump to a parent, a hash, a branch or a tag, and back again.                                      |
+| US24 | I see which branches and tags contain a commit, and copy its message or all its information.        |
+
+### F9 Filter
+
+- F9.1 Branch filter in the toolbar: "All branches" (default), "Current branch", "Select…" (multi-selection of local branches, remote branches and tags).
+- F9.2 With exactly two refs A and B selected, the mode can be chosen: both histories (default), `A..B` (in B, not in A), `A...B` (in one of them, not in both). A button swaps A and B.
+- F9.3 Context menu on a ref badge: "Show log of <ref>".
+- F9.4 Date range: fields "From" and "To" (commit date, whole local days, both inclusive, each optional).
+- F9.5 Search field with a choice "Message" (default), "Author", "Committer" and the switches "Regex" and "Match case". In message search without regex, words separated by spaces must all occur; "quoted words" are one term. The prefix `author:` and the lookup of hash prefixes stay.
+- F9.6 Filters combine (AND). One control clears all of them. An empty result says that filters are active. Filters are not saved when the view closes.
+
+### F10 View options
+
+A "View" menu in the toolbar. The options are remembered per repository.
+
+- F10.1 "First parent": only the first parent of merge commits is followed.
+- F10.2 "No merges": merge commits are hidden.
+- F10.3 "Labeled commits only": commits with a branch or tag (Git may keep a few commits needed to connect them).
+- F10.4 "Follow renames": only in the log of a single file; the history continues under earlier names.
+- F10.5 "Labels": local branches, remote branches and tags can each be hidden. This changes only the badges, not the commits shown. The current branch and HEAD are always shown.
+- F10.6 The graph is hidden while a search, a date range, "No merges" or "Follow renames" is active.
+
+### F11 Working tree changes
+
+- F11.1 If the working tree or the index differs from HEAD, or there are untracked files, the list starts with the row "Working tree changes". With a path filter only changes under that path count.
+- F11.2 Selecting it shows one file list: staged and unstaged changes against HEAD, untracked files marked as such, conflicted files as `U`.
+- F11.3 Double-click diffs HEAD against the working file. The external diff is not offered for untracked files; the external directory comparison does not contain them, and the menu says so.
+- F11.4 The row is not shown if the current branch is not part of the list, while a search or date range is active, in an empty repository and in Restricted Mode.
+- F11.5 It appears as soon as it is known and does not delay the first view. It is updated by refresh only (F2.6).
+
+### F12 File list actions
+
+- F12.1 "Show log of this file" opens the log view of that path (F2.1).
+- F12.2 "Save this version as…" writes the file as of that commit to a chosen location. Disabled for deleted files.
+- F12.3 "Compare with working file" diffs the version of the commit against the current file.
+- F12.4 "Open working file" and "Reveal in Explorer" for files that exist in the working tree.
+
+### F13 Navigation and commit information
+
+- F13.1 The parents in the detail area are links that select the parent.
+- F13.2 Back and forward through the selected commits (toolbar buttons, `Alt+Left`, `Alt+Right`).
+- F13.3 "Go to…": hash, branch, tag or `HEAD`. Pasting a hash while the list has the focus does the same. The list loads up to that commit; this can be cancelled. If the commit is not part of the filtered list, a message says so.
+- F13.4 The detail area offers "Contained in": local branches, remote branches and tags that contain the commit, computed on demand.
+- F13.5 Commit context menu: "Copy message" and "Copy commit info" (hash, author, date, message, changed files). With two selected commits, both.
+
+### Out of scope (later iterations)
+
+Revert, cherry-pick, reset, tag creation and deletion, merge, rebase, format patch, export, notes, bisect, blame, statistics, unified diff, Gravatar (needs network access) and selecting more than two commits.
+
+### Acceptance criteria (iteration 3)
+
+1. `A..B` and `A...B` show the same commits as `git log` with the same range.
+2. In a repository with 100,000+ commits the first view still appears in under 1 s, and "Go to…" can be cancelled.
+3. The log of a renamed file with "Follow renames" loads in blocks without gaps or duplicates.
+4. The working tree row lists the same files as `git status`, ignored files excluded.
+5. Nothing in this iteration changes the repository, the index or the working tree; "Save this version as…" writes only to the chosen file.

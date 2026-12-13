@@ -475,3 +475,97 @@ Both settings decide where files are written or opened and are restricted config
 `GitActions` is tested in Vitest against real Git with temporary repositories, including a bare repository as remote (no network).
 
 Implementation (T21): `test/unit/actionController.test.ts` runs the dialog flows against real Git with a stand-in `ActionHost`. `test/integration/actions.test.ts` covers only what needs no dialog (switch, fetch, the refusal outside the workspace). Menus, dialogs and Workspace Trust are checked by hand ([ACCEPTANCE.md](ACCEPTANCE.md), iteration 2).
+
+## Filter, navigation and lookups (iteration 3, SPEC F9 to F13)
+
+All calls are read-only and belong to `gitArgs.ts` with its global prefix.
+
+### Modules
+
+```
+core/logFilter.ts          LogFilter and ViewOptions: validation, mapping to log options, "graph visible?"
+core/searchQuery.ts        extended: terms, quotes, field, regex, case
+vscode/refPicker.ts        QuickPick for "Select…" and "Go to…"
+webview/filterBar.ts       toolbar controls and "View" menu
+webview/history.ts         back/forward stack (pure)
+```
+
+### Types (`src/shared/types.ts`)
+
+```ts
+export interface LogFilter {
+  scope:
+    | { kind: 'all' }
+    | { kind: 'current' }
+    | { kind: 'refs'; refs: string[]; range?: 'both' | 'exclude' | 'symmetric' };  // range only with two refs
+  since?: number;               // Unix seconds, start of the first day
+  until?: number;               // Unix seconds, end of the last day
+  search?: { text: string; field: 'message' | 'author' | 'committer'; regex: boolean; matchCase: boolean };
+}
+export interface ViewOptions {
+  firstParent: boolean;
+  noMerges: boolean;
+  labeledOnly: boolean;
+  followRenames: boolean;
+  hiddenLabels: ('branch' | 'remote' | 'tag')[];
+}
+```
+
+`refs` are full names (`refs/heads/…`), so that a branch and a tag of the same name stay distinct.
+
+### Git calls
+
+| Purpose          | Arguments                                                                                                                                                                          |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start commits    | stdin of `log --stdin`: the tips; `A..B` = `<B>`, `^<A>`                                                                                                                           |
+| Symmetric range  | `merge-base --all <A> <B>`, then `<A>`, `<B>`, `^<base>` for each base                                                                                                             |
+| Date range       | `--since-as-filter=@<n>` (Git 2.37, else `--since=@<n>`), `--until=@<n>`                                                                                                           |
+| View options     | `--first-parent`, `--no-merges`, `--simplify-by-decoration`, `--follow`                                                                                                            |
+| Search           | one `--grep=` per term with `--all-match`; `--author=` or `--committer=` with the whole text; `--fixed-strings` or `--extended-regexp`; `--regexp-ignore-case` unless "Match case" |
+| Working tree     | `diff -z --name-status -M HEAD --`, `ls-files --others --exclude-standard -z -- [<path>]`                                                                                          |
+| Conflicted files | `diff -z --name-only --diff-filter=U --` (the diff against HEAD lists them as `M`)                                                                                                 |
+| Contained in     | `for-each-ref --contains=<sha> --format=%(refname) refs/heads refs/remotes refs/tags`                                                                                              |
+| Resolve "Go to…" | `rev-parse --verify --quiet <input>^{commit}`; input starting with `-` is rejected                                                                                                 |
+| Save version     | `show <sha>:<path>` (as for the diff), written with `workspace.fs`                                                                                                                 |
+
+### Decisions
+
+- **`--follow` cannot be paged with `--skip`** (verified with Git 2.54: `--skip=2` returns other records than the third onwards). With follow, a restarted stream reads from the beginning and discards the records already delivered; `--skip` is never passed. `--follow` needs exactly one path that is a file, and no `--parents`.
+- **First parent:** `%P` still lists all parents, so the graph layout gets `parents.slice(0, 1)`; otherwise a lane stays open for every merged branch. The details and diffs keep using all parents.
+- **Graph visibility** is decided in one place (`logFilter.ts`): hidden for search, date range, no merges and follow (parents are not rewritten there, or not reliably); shown for scope, first parent and labeled only.
+- **Preview** in date order (T13) only for the unfiltered list, as today.
+- **Hidden labels** are filtered in the webview; "Labeled commits only" always uses all decorations.
+- **Working tree row** is requested after the first block and sent in its own message, so that a large `ls-files` never delays the log. It is not a `Commit`: no hash, no lane, revision `WORKTREE`. Untracked files have status `A` and `untracked: true`; their left side is empty. The diff of this list runs filters, therefore only in trusted repositories (as `filesVsWorktree`).
+- **Go to…** reads the stream of the current list on the host until the hash appears, posting the blocks as they come; a new request or "cancel" stops it.
+- **View options** are stored in `workspaceState`, keyed by the real repository root.
+
+### Protocol
+
+Webview → extension; `setFilter` replaces `setScope` and `search`:
+
+```ts
+  | { type: 'setFilter'; filter: LogFilter }
+  | { type: 'setView'; view: ViewOptions }
+  | { type: 'pickRefs' }
+  | { type: 'goTo'; hash?: string }          // without hash: the host asks
+  | { type: 'cancelGoTo' }
+  | { type: 'containedIn'; hash: string }
+  | { type: 'selectWorkingTree' }
+  | { type: 'fileAction'; action: 'log' | 'saveAs' | 'compareWorking' | 'openWorking' | 'reveal'; hash: string; path: string }
+  | { type: 'copyCommitInfo'; hashes: [string] | [string, string]; what: 'message' | 'all' }
+```
+
+Extension → webview:
+
+```ts
+  | { type: 'filter'; filter: LogFilter; view: ViewOptions; graph: boolean }
+  | { type: 'workingTree'; present: boolean }
+  | { type: 'reveal'; hash: string }
+  | { type: 'containedIn'; hash: string; branches: string[]; remotes: string[]; tags: string[] }
+```
+
+`hash` and `path` of `fileAction` must be those of the file list delivered last (as for `openDiff`).
+
+### Tests
+
+Ranges, view options, follow paging and the working tree list are tested in Vitest against real Git with `make-repo.sh` extended by a rename, a merge and untracked files.
