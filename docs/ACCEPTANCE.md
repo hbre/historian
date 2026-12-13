@@ -98,7 +98,7 @@ Without commit-graph (`rm -f /tmp/hist-big/.git/objects/info/commit-graph; rm -r
 - [ ] `Cmd+Alt+L` in a folder without repository, and in a fresh `git init` folder: an understandable message, no empty or broken view.
 - [ ] **Git missing:** start a second instance with a `PATH` without Git: `env PATH=/nonexistent VSCODE_CLI=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --user-data-dir /tmp/hist-nogit /tmp/hist-demo`. (`VSCODE_CLI` keeps VS Code from reading `PATH` from the login shell). `Cmd+Alt+L` says that Git was not found.
 - [ ] Locally: `VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:integration` passes.
-- [ ] After the push, the CI run is green, including the integration tests on ubuntu and macos.
+- [ ] After the push, the CI run is green, including the integration tests on ubuntu.
 
 Not tested: Linux and Windows by hand, and a real clone of the Linux kernel.
 
