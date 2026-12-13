@@ -38,6 +38,12 @@
         "command": "historian.showFileLog",
         "title": "Show Log",
         "category": "Historian"
+      },
+      {
+        "command": "historian.showRepositoryLog",
+        "title": "Show Log",
+        "category": "Historian",
+        "icon": "$(history)"
       }
     ],
     "keybindings": [
@@ -67,6 +73,24 @@
         {
           "command": "historian.showFileLog",
           "when": "false"
+        },
+        {
+          "command": "historian.showRepositoryLog",
+          "when": "false"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "historian.showRepositoryLog",
+          "when": "scmProvider == git",
+          "group": "navigation"
+        }
+      ],
+      "scm/sourceControl": [
+        {
+          "command": "historian.showRepositoryLog",
+          "when": "scmProvider == git",
+          "group": "inline"
         }
       ]
     },
@@ -103,7 +127,30 @@
           "description": "Number of commits loaded per block."
         }
       }
-    }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "historian",
+          "title": "Historian",
+          "icon": "images/historian.svg"
+        }
+      ]
+    },
+    "views": {
+      "historian": [
+        {
+          "id": "historian.repositories",
+          "name": "Repositories"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "historian.repositories",
+        "contents": "No Git repository found in the open folders.\n[Show Log](command:historian.showLog)"
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",
