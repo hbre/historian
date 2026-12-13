@@ -23,6 +23,8 @@ Iteration 2 (branch and worktree actions): waves 4 and 5, see below.
 
 Iteration 3 (filter, navigate, look up): waves 6 to 8, see below.
 
+Iteration 4 (cherry-pick, revert, reset, tags): waves 9 to 11, see below.
+
 Review gates: R0 after T01, R1 after wave 1, R2 after wave 2, R3 final acceptance (each Opus).
 
 ______________________________________________________________________
@@ -255,3 +257,49 @@ Package 4. The finding F-1 is fixed; iteration 2, section 4 stays open, see the 
 Package 5: extend `test/perf/`. Local only.
 
 **Review R14** after T37 to T41. Every new test must have been seen failing with a fault in the code.
+
+______________________________________________________________________
+
+## Wave 9: Cherry-pick, revert, reset, tags in the core (iteration 4)
+
+Needs wave 4 merged. Order: T29 first, then T30 to T32 in parallel.
+
+### [ ] T29 Write calls and operation state
+
+New calls in `gitWriteArgs.ts` / `gitArgs.ts`, `operationState.ts`, new typed errors. Unit tests.
+
+### [ ] T30 Cherry-pick and revert
+
+SPEC F14 to F16 in `applyActions.ts`. Tests for conflicts, empty results, merge commits, two commits, apply without committing.
+
+### [ ] T31 Reset
+
+SPEC F17: lost commits, lost files, stash first. Tests for every mode and kind of file.
+
+### [ ] T32 Tags
+
+SPEC F18 in `tagActions.ts`. Tests against a bare remote.
+
+**Review R9** after T29 to T32. Data loss is the main risk.
+
+## Wave 10: UI (iteration 4)
+
+Needs waves 5, 7 and 9 merged.
+
+### [ ] T33 Menus, operation bar, protocol
+
+Commit and tag badge menus, `operationBar.ts`, messages, reload after actions.
+
+### [ ] T34 Dialogs and confirmations
+
+The flows of F14 to F18 in `ActionController`.
+
+**Review R10** after T33 and T34.
+
+## Wave 11: Acceptance (iteration 4)
+
+### [ ] T35 Integration tests, acceptance, README
+
+Integration tests for the message flow, ACCEPTANCE.md for iteration 4, README.
+
+**Review R11** final acceptance.
