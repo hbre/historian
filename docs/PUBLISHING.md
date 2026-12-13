@@ -17,7 +17,7 @@ Global Azure DevOps PATs were retired on 2026-12-01, so `vsce publish` with `VSC
 - [x] Set the version and update `CHANGELOG.md`.
 - [x] Rewrite the "Install" section of the README.
 - [x] `tgit` is not part of the `.vsix`: the README explains how to get it from a clone.
-- [ ] Make the GitHub repository public. The README images, `repository`, `bugs` and `homepage` point to it, so they do not work while it is private.
+- [x] Make the GitHub repository public. The README images, `repository`, `bugs` and `homepage` point to it, so they do not work while it is private.
 - [x] Create the Marketplace publisher `hbre`, or confirm that it exists and belongs to us.
 - [ ] Create the Open VSX account, sign the publisher agreement and create the namespace `hbre`.
 - [ ] Run the manual checklist in `docs/ACCEPTANCE.md`.
