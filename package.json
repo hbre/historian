@@ -1,11 +1,34 @@
 {
   "name": "historian",
-  "displayName": "Historian",
+  "displayName": "Historian for Git",
   "description": "Git log in the style of TortoiseGit: commit graph, file list and diffs (internal or external).",
   "version": "0.0.1",
   "publisher": "hbre",
   "private": true,
   "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hbre/historian.git"
+  },
+  "homepage": "https://github.com/hbre/historian#readme",
+  "bugs": {
+    "url": "https://github.com/hbre/historian/issues"
+  },
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#1e2433",
+    "theme": "dark"
+  },
+  "keywords": [
+    "git",
+    "git log",
+    "git graph",
+    "history",
+    "commit graph",
+    "diff",
+    "difftool",
+    "tortoisegit"
+  ],
   "engines": {
     "vscode": "^1.95.0"
   },
@@ -115,7 +138,7 @@
     "test:coverage": "vitest run --coverage",
     "compile:integration": "node -e \"fs.rmSync('out',{recursive:true,force:true})\" && tsc -p tsconfig.integration.json",
     "test:integration": "npm run build && npm run compile:integration && vscode-test",
-    "package": "vsce package --no-rewrite-relative-links --allow-missing-repository --skip-license",
+    "package": "vsce package --skip-license",
     "vscode:prepublish": "npm run typecheck && node esbuild.mjs --production"
   },
   "devDependencies": {
