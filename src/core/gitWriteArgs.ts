@@ -146,6 +146,6 @@ export function pushDelete(remote: string, branch: string, sha: string): string[
 }
 
 /** `--no-prune-tags`: `fetch.pruneTags` would also delete local tags. */
-export function fetchAll(): string[] {
-  return git('fetch', '--all', '--prune', '--no-prune-tags');
+export function fetchAll(prune: boolean): string[] {
+  return git('fetch', '--all', prune ? '--prune' : '--no-prune', '--no-prune-tags');
 }

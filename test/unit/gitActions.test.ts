@@ -6,6 +6,7 @@ import {
   ActionError,
   CheckedOutElsewhere,
   GitActions,
+  IgnoredInTheWay,
   WouldOverwrite,
   type SwitchTarget,
 } from '../../src/core/gitActions';
@@ -159,7 +160,7 @@ describe('switchTo', () => {
     write(repos.repo, 'file.txt', 'local\n');
     write(repos.repo, 'new.txt', 'untracked\n');
     for (const stash of [false, true]) {
-      await expect(actions.switchTo(OTHER, { stash })).rejects.toBeInstanceOf(WouldOverwrite);
+      await expect(actions.switchTo(OTHER, { stash })).rejects.toBeInstanceOf(IgnoredInTheWay);
       expect(head()).toBe('main');
       expect(read(repos.repo, '.env')).toBe('secret\n');
       expect(read(repos.repo, 'file.txt')).toBe('local\n');
@@ -196,6 +197,19 @@ describe('stash, switch and restore', () => {
     expect(git(repos.repo, 'show', 'stash@{0}:long.txt')).toBe(lines('local', '9').trimEnd());
     expect(stashes().split('\n')).toHaveLength(2);
     expect(stashes()).toContain('mine');
+  });
+
+  it('keeps the stash if only the staged state cannot be restored', async () => {
+    makeOther();
+    // The staged first line conflicts with `other`; the working tree no longer has it.
+    write(repos.repo, 'long.txt', lines('staged-only', '9'));
+    git(repos.repo, 'add', 'long.txt');
+    write(repos.repo, 'long.txt', lines('1', 'worktree'));
+    const result = await actions.switchTo(OTHER, { stash: true });
+    expect(head()).toBe('other');
+    expect(read(repos.repo, 'long.txt')).toBe(lines('other', 'worktree'));
+    expect(result.stashKept?.reason).toMatch(/not what was staged/);
+    expect(git(repos.repo, 'show', 'stash@{0}^2:long.txt')).toContain('staged-only');
   });
 
   it('just switches if there is nothing to stash', async () => {
@@ -236,5 +250,36 @@ describe('fetch', () => {
     expect(git(repos.repo, 'tag')).toBe('local-only');
     rmSync(repos.remote, { recursive: true });
     await expect(actions.fetch()).rejects.toThrow();
+  });
+});
+
+describe('case-only branch names', () => {
+  it('are rejected if the file system cannot tell them apart', async () => {
+    git(repos.repo, 'branch', 'Feature/a');
+    git(repos.repo, 'config', 'core.ignorecase', 'true');
+    for (const name of ['feature/a', 'feature/b', 'MAIN']) {
+      await expect(actions.assertNewBranchName(name)).rejects.toThrow(/only in case/);
+    }
+    git(repos.repo, 'config', 'core.ignorecase', 'false');
+    await expect(actions.assertNewBranchName('feature/b')).resolves.toBeUndefined();
+  });
+});
+
+describe('fetch with unusual refspecs', () => {
+  it.each(['+refs/heads/*:refs/heads/*', '+refs/tags/*:refs/tags/*', '+refs/*:refs/*'])(
+    'is refused for %s',
+    async (refspec) => {
+      git(repos.repo, 'config', '--add', 'remote.origin.fetch', refspec);
+      git(repos.repo, 'branch', 'local-only');
+      await expect(actions.fetch()).rejects.toThrow(/Fetch is not run/);
+      expect(git(repos.repo, 'branch', '--list', 'local-only')).not.toBe('');
+    },
+  );
+
+  it('does not prune other namespaces', async () => {
+    git(repos.repo, 'config', '--add', 'remote.origin.fetch', '+refs/notes/*:refs/notes/*');
+    git(repos.repo, 'notes', 'add', '-m', 'mine');
+    await actions.fetch();
+    expect(git(repos.repo, 'notes', 'show')).toBe('mine');
   });
 });

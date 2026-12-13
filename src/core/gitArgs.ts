@@ -475,6 +475,21 @@ export function statusEntries(): string[] {
   );
 }
 
+/** `core.ignorecase` as `true`/`false` (exit code 1 if unset). */
+export function ignoreCase(): string[] {
+  return git('config', '--type=bool', '--get', 'core.ignorecase');
+}
+
+/** The branch HEAD points to, full name (exit code 1 if detached). */
+export function headRef(): string[] {
+  return git('symbolic-ref', '-q', 'HEAD');
+}
+
+/** Index entries with their tag: lowercase = assume-unchanged, `S` = skip-worktree. */
+export function indexFlags(): string[] {
+  return git('ls-files', '-v', '-z');
+}
+
 /** The stash list: commit id, `stash@{n}` and subject, separated by NUL, one entry per line. */
 export function stashList(): string[] {
   return git('stash', 'list', '--no-show-signature', '--format=%H%x00%gd%x00%gs');

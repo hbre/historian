@@ -91,6 +91,31 @@ describe('deletionCandidates', () => {
     expect(onRemote()).toContain('main');
   });
 
+  it('preselects only the clicked side if the names differ', async () => {
+    git(repos.repo, 'push', '-q', 'origin', 'main:develop');
+    git(repos.repo, 'branch', '-q', 'feature', 'origin/develop');
+    const local = await actions.deletionCandidates({ kind: 'branch', name: 'feature' });
+    expect(local.local?.preselected).toBe(true);
+    expect(local.remote).toMatchObject({ name: 'origin/develop', preselected: false });
+    const remote = await actions.deletionCandidates({ kind: 'remote', name: 'origin/develop' });
+    expect(remote.remote?.preselected).toBe(true);
+    expect(remote.local).toMatchObject({ branch: 'feature', preselected: false });
+  });
+
+  it('takes main as the default branch without origin/HEAD', async () => {
+    git(repos.repo, 'remote', 'set-head', 'origin', '--delete');
+    git(repos.repo, 'switch', '-q', '-c', 'elsewhere');
+    const candidates = await actions.deletionCandidates({ kind: 'branch', name: 'main' });
+    expect(candidates.remote).toMatchObject({ isDefault: true, preselected: false });
+  });
+
+  it('keeps the HEAD branch of a bare main repository', async () => {
+    const tree = join(repos.dir, 'tree');
+    git(repos.remote, 'worktree', 'add', '-q', tree, '-b', 'work');
+    const bare = new GitActions(tree, runner);
+    await expect(bare.deletionPlan({ local: 'main' })).rejects.toThrow(/bare repository/);
+  });
+
   it('takes the branch name on the remote from the fetch refspec', async () => {
     topic('topic');
     git(repos.repo, 'config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/pre/*');
@@ -244,6 +269,25 @@ describe('a branch in a linked worktree', () => {
       expect(onRemote()).toContain('topic');
     },
   );
+
+  it.each(['--assume-unchanged', '--skip-worktree'])(
+    'keeps a worktree with a file marked %s',
+    async (flag) => {
+      git(tree, 'update-index', flag, 'topic0.txt');
+      write(tree, 'topic0.txt', 'hidden edit\n');
+      const plan = await actions.deletionPlan({ local: 'topic' });
+      await expect(actions.deleteBranch(plan, { worktree: true })).rejects.toThrow(/has changes/);
+      expect(read(tree, 'topic0.txt')).toBe('hidden edit\n');
+    },
+  );
+
+  it('does not delete ignored files that appeared after the confirmation', async () => {
+    write(repos.repo, '.git/info/exclude', '.env\n');
+    const plan = await actions.deletionPlan({ local: 'topic' });
+    write(tree, '.env', 'secret\n');
+    await expect(actions.deleteBranch(plan, { worktree: true })).rejects.toThrow(/changed/);
+    expect(read(tree, '.env')).toBe('secret\n');
+  });
 
   it('does not remove a locked worktree or one that contains another', async () => {
     git(repos.repo, 'worktree', 'add', '-q', join(tree, 'nested'), '-b', 'nested');

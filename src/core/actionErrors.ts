@@ -21,6 +21,16 @@ export class WouldOverwrite extends ActionError {
   }
 }
 
+/** Ignored files are in the way of a switch; a stash does not take them (move them away). */
+export class IgnoredInTheWay extends ActionError {
+  constructor(
+    readonly files: readonly string[],
+    gitMessage: string,
+  ) {
+    super(`Ignored files would be overwritten: ${files.join(', ')}`, gitMessage);
+  }
+}
+
 /** The branch is checked out in another worktree (SPEC F6.4). */
 export class CheckedOutElsewhere extends ActionError {
   constructor(

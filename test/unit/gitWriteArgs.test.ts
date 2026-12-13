@@ -51,7 +51,8 @@ describe('gitWriteArgs', () => {
         ':refs/heads/a/b',
       ],
     ],
-    [write.fetchAll(), ['fetch', '--all', '--prune', '--no-prune-tags']],
+    [write.fetchAll(true), ['fetch', '--all', '--prune', '--no-prune-tags']],
+    [write.fetchAll(false), ['fetch', '--all', '--no-prune', '--no-prune-tags']],
   ])('%j', (args, expected) => {
     expect(args).toEqual([...P, ...expected]);
   });

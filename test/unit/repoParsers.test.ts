@@ -4,7 +4,7 @@ import {
   parseStashList,
   parseStatusEntries,
   parseWorktrees,
-  sourceOfTrackingRef,
+  sourcesOfTrackingRef,
 } from '../../src/core/repoParsers';
 
 const SHA = 'a'.repeat(40);
@@ -40,16 +40,21 @@ describe('parseBranchRefs', () => {
   });
 });
 
-describe('sourceOfTrackingRef', () => {
+describe('sourcesOfTrackingRef', () => {
   it('maps a tracking ref back through the fetch refspecs', () => {
     const standard = ['+refs/heads/*:refs/remotes/origin/*'];
-    expect(sourceOfTrackingRef('refs/remotes/origin/a/b', standard)).toBe('refs/heads/a/b');
-    expect(sourceOfTrackingRef('refs/remotes/other/a', standard)).toBeUndefined();
+    expect(sourcesOfTrackingRef('refs/remotes/origin/a/b', standard)).toEqual(['refs/heads/a/b']);
+    expect(sourcesOfTrackingRef('refs/remotes/other/a', standard)).toEqual([]);
     const renamed = ['^refs/heads/skip', '+refs/heads/*:refs/remotes/origin/pr/*'];
-    expect(sourceOfTrackingRef('refs/remotes/origin/pr/1', renamed)).toBe('refs/heads/1');
-    expect(sourceOfTrackingRef('refs/remotes/origin/main', renamed)).toBeUndefined();
+    expect(sourcesOfTrackingRef('refs/remotes/origin/pr/1', renamed)).toEqual(['refs/heads/1']);
+    expect(sourcesOfTrackingRef('refs/remotes/origin/main', renamed)).toEqual([]);
     const single = ['refs/heads/main:refs/remotes/origin/trunk'];
-    expect(sourceOfTrackingRef('refs/remotes/origin/trunk', single)).toBe('refs/heads/main');
+    expect(sourcesOfTrackingRef('refs/remotes/origin/trunk', single)).toEqual(['refs/heads/main']);
+    const overlapping = [
+      'refs/heads/*:refs/remotes/o/*',
+      'refs/heads/release/*:refs/remotes/o/r/*',
+    ];
+    expect(sourcesOfTrackingRef('refs/remotes/o/r/1', overlapping)).toHaveLength(2);
   });
 });
 

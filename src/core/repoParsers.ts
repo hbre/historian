@@ -50,13 +50,11 @@ export function parseRemoteNames(output: string): string[] {
 }
 
 /**
- * The branch on `remote` that a fetch writes to `trackingRef`, according to the fetch refspecs
- * (full ref name); `undefined` if none of them does.
+ * The branches on a remote that a fetch writes to `trackingRef`, according to all its fetch
+ * refspecs (full ref names, without duplicates).
  */
-export function sourceOfTrackingRef(
-  trackingRef: string,
-  refspecs: readonly string[],
-): string | undefined {
+export function sourcesOfTrackingRef(trackingRef: string, refspecs: readonly string[]): string[] {
+  const sources = new Set<string>();
   for (const refspec of refspecs) {
     if (refspec.startsWith('^')) {
       continue;
@@ -64,7 +62,7 @@ export function sourceOfTrackingRef(
     const [source = '', target = ''] = refspec.replace(/^\+/, '').split(':');
     const star = target.indexOf('*');
     if (star < 0) {
-      if (target === trackingRef && source !== '') return source;
+      if (target === trackingRef && source !== '') sources.add(source);
       continue;
     }
     const head = target.slice(0, star);
@@ -75,10 +73,10 @@ export function sourceOfTrackingRef(
       trackingRef.endsWith(tail)
     ) {
       const part = trackingRef.slice(head.length, trackingRef.length - tail.length);
-      return source.replace('*', () => part);
+      sources.add(source.replace('*', () => part));
     }
   }
-  return undefined;
+  return [...sources];
 }
 
 /** One record of `worktree list --porcelain`. */

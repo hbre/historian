@@ -118,10 +118,10 @@ The MVP sections above stay valid. "Tree" means the commit graph; the actions st
 
 - F6.1 Context menu on a local branch badge: "Switch to <branch>" (`git switch`). Disabled for the current branch.
 - F6.2 Context menu on a remote branch badge: "Switch to <branch> (tracking <remote>/<branch>)" (`git switch --track`). If a local branch of that name exists, it is switched to as it is (no reset, no pull); the menu says so. `<remote>/HEAD` has no actions.
-- F6.3 If Git refuses because local changes or untracked files would be overwritten, a dialog offers "Stash, switch and restore". This stashes including untracked files, switches and pops the stash. If switching fails, the stash is popped again. If popping conflicts, the stash is kept and a message says so.
+- F6.3 If Git refuses because local changes or untracked files would be overwritten, a dialog offers "Stash, switch and restore". This stashes including untracked files, switches and pops the stash. If switching fails, the stash is popped again. If popping conflicts, the stash is kept and a message says so. Ignored files that are in the way are never overwritten and not stashed; a message names them. If only the staged state cannot be restored, the stash is kept too.
 - F6.4 A branch checked out in another worktree cannot be switched to; the message offers to open that worktree.
 - F6.5 Context menu on a commit or tag badge: "Check out (detached)" and "New branch here…" (name input, checkbox or choice "switch to it", default yes).
-- F6.6 Toolbar button "Fetch": `git fetch --all --prune`.
+- F6.6 Toolbar button "Fetch": `git fetch --all --prune`. Refused if a fetch refspec writes to local branches or tags; refspecs outside `refs/remotes/` turn pruning off.
 
 ### F7 New worktree
 
@@ -134,12 +134,12 @@ The MVP sections above stay valid. "Tree" means the commit graph; the actions st
 ### F8 Delete branch
 
 - F8.1 Context menu on a local or remote branch badge: "Delete branch…". Disabled for the current branch.
-- F8.2 One multi-select dialog with "local <branch>" and "remote <remote>/<branch>" (upstream of the local branch, or the clicked remote branch and its local tracking branch), both preselected. Only existing sides are listed.
-- F8.3 Exception: the default branch of a remote (`<remote>/HEAD`) is not preselected on the remote side and needs an extra confirmation.
+- F8.2 One multi-select dialog with "local <branch>" and "remote <remote>/<branch>" (upstream of the local branch, or the clicked remote branch and its local tracking branch), both preselected. Only existing sides are listed. If the two branches have different names (e.g. `feature` with the upstream `origin/develop`), only the clicked side is preselected.
+- F8.3 Exception: the default branch of a remote (`<remote>/HEAD`) is not preselected on the remote side and needs an extra confirmation. Without `<remote>/HEAD`, `main` and `master` count as default branch.
 - F8.4 Merged means what `git branch -d` means: merged into the upstream, without upstream into HEAD. An upstream that is deleted in the same action does not count; then HEAD decides. A remote branch deleted alone counts as merged if its tip is reachable from the local branch or HEAD.
 - F8.5 Merged branches are deleted without further question (`-d`). Otherwise one confirmation names the branch and the number of commits that would become unreachable; only then `-D` or the remote deletion runs.
 - F8.6 Remote deletion fails if the branch on the remote has moved since the last fetch.
-- F8.7 If the local branch is checked out in a linked worktree, a confirmation offers to remove the worktree first. This only works if it is clean. The main worktree and the worktree open in this window are never removed.
+- F8.7 If the local branch is checked out in a linked worktree, a confirmation offers to remove the worktree first. This only works if it is clean. The main worktree and the worktree open in this window are never removed. Files marked assume-unchanged or skip-worktree count as changes. Ignored files are deleted with the worktree; the confirmation names them.
 
 ### Acceptance criteria (iteration 2)
 
