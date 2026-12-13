@@ -455,7 +455,7 @@ const hasGit = (() => {
   }
 })();
 
-describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
+describe.skipIf(!hasGit)('make-repo.sh', () => {
   const script = resolve(__dirname, '../fixtures/make-repo.sh');
   const base = mkdtempSync(join(tmpdir(), 'historian-gitargs-'));
   afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -470,8 +470,8 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
   it('creates identical hashes and executable arguments', { timeout: 30_000 }, () => {
     const r1 = join(base, 'r1');
     const r2 = join(base, 'r2');
-    execFileSync(script, [r1]);
-    execFileSync(script, [r2]);
+    execFileSync('sh', [script, r1]);
+    execFileSync('sh', [script, r2]);
     const refs1 = run(r1, ['show-ref', '--head']);
     expect(run(r2, ['show-ref', '--head'])).toBe(refs1);
     expect(run(r1, ['symbolic-ref', 'HEAD']).trim()).toBe('refs/heads/main');
@@ -493,7 +493,10 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
     expect(run(r1, filesBetween(EMPTY_TREE, head))).toContain('Grüße.txt');
     expect(run(r1, filesVsWorktree(head))).toBe('');
     expect(run(r1, commitDetails(head))).toContain('Umlauts');
-    expect(run(r1, showFile(parentOf(head, false), 'tab\tname.txt'))).toBe('tab\n');
+    // Windows does not allow tabs in file names
+    if (process.platform !== 'win32') {
+      expect(run(r1, showFile(parentOf(head, false), 'tab\tname.txt'))).toBe('tab\n');
+    }
     expect(run(r1, logBlock({ allBranches: false, author: 'GRACE' })).split('\0')).toHaveLength(3);
     expect(run(r1, ['diff-tree', '-M', '--name-status', '-r', 'HEAD~4'])).toMatch(/^R100/m);
   });
@@ -527,7 +530,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
 
   it('path filter: %P refers only to commits of the same output', { timeout: 30_000 }, () => {
     const r = join(base, 'parents');
-    execFileSync(script, [r]);
+    execFileSync('sh', [script, r]);
     for (const [allBranches, path] of [
       [false, 'README.md'],
       [true, 'README.md'],
@@ -546,7 +549,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
 
   it('paths are literal: [ab].txt does not match a.txt', { timeout: 30_000 }, () => {
     const r = join(base, 'literal');
-    execFileSync(script, [r]);
+    execFileSync('sh', [script, r]);
     writeFileSync(join(r, 'a.txt'), 'a\n');
     commitAll(r, 'only a.txt');
     writeFileSync(join(r, '[ab].txt'), 'ab\n');
@@ -563,7 +566,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
 
   it('--all does not include notes commits', { timeout: 30_000 }, () => {
     const r = join(base, 'notes');
-    execFileSync(script, [r]);
+    execFileSync('sh', [script, r]);
     execFileSync('git', ['notes', 'add', '-m', 'note', 'HEAD'], { cwd: r, env: commitEnv });
     const notesCommit = run(r, ['rev-parse', 'refs/notes/commits']).trim();
     const commits = parseHashes(run(r, logBlock({ allBranches: true })));
@@ -573,7 +576,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
 
   it('--all does not include prefetch refs from git maintenance', { timeout: 30_000 }, () => {
     const r = join(base, 'prefetch');
-    execFileSync(script, [r]);
+    execFileSync('sh', [script, r]);
     const tree = run(r, ['rev-parse', 'HEAD^{tree}']).trim();
     const prefetched = execFileSync('git', ['commit-tree', '-m', 'Prefetch', tree], {
       cwd: r,
@@ -588,7 +591,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
 
   it('search with fixed strings', { timeout: 30_000 }, () => {
     const r = join(base, 'search');
-    execFileSync(script, [r]);
+    execFileSync('sh', [script, r]);
     // `[x]` would be a character class as a regex and would match every "x".
     const hits = parseHashes(run(r, logBlock({ allBranches: true, grep: '[X]' })));
     expect(hits).toHaveLength(1);
@@ -599,7 +602,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('make-repo.sh', () => {
 
   it('difftool on rename shows old and new content', { timeout: 30_000 }, () => {
     const r = join(base, 'difftool');
-    execFileSync(script, [r]);
+    execFileSync('sh', [script, r]);
     const rename = run(r, ['rev-parse', 'main~4']).trim();
     const status = run(r, filesOfCommit(rename, false)).split('\0');
     expect(status[0]).toMatch(/^R/);
