@@ -117,7 +117,7 @@ ______________________________________________________________________
 
 ## Wave 3: Acceptance
 
-### [ ] T12 Integration tests
+### [x] T12 Integration tests
 
 - `@vscode/test-electron`: activation, `showLog` opens the panel, ContentProvider delivers content, URI handler with fixture repo.
 

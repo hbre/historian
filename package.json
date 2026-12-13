@@ -108,16 +108,18 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint . && tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.integration.json --noEmit",
+    "lint": "eslint . && npm run typecheck",
     "format": "prettier --write .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "test:integration": "vscode-test",
+    "compile:integration": "node -e \"fs.rmSync('out',{recursive:true,force:true})\" && tsc -p tsconfig.integration.json",
+    "test:integration": "npm run build && npm run compile:integration && vscode-test",
     "package": "vsce package --no-rewrite-relative-links --allow-missing-repository --skip-license",
     "vscode:prepublish": "npm run typecheck && node esbuild.mjs --production"
   },
   "devDependencies": {
+    "@types/mocha": "^10.0.10",
     "@types/node": "^22.0.0",
     "@types/vscode": "~1.95.0",
     "@vitest/coverage-v8": "^5.1.2",

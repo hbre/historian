@@ -9,6 +9,7 @@ import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService'
 import { GitContentProvider } from './vscode/gitContentProvider';
 import { LaunchService } from './vscode/launchService';
 import { PanelManager, type PanelHandle } from './vscode/panelManager';
+import { recordWebview, type RecordedPanel, type TestApi } from './vscode/testApi';
 import { createTrustRunner, isInWorkspace, isRepoTrusted } from './vscode/trust';
 import { createUriHandler } from './vscode/uriHandler';
 
@@ -127,7 +128,10 @@ function createDiffHost(): DiffHost {
   };
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+/** Returns a hook for the integration tests in the test host, otherwise nothing. */
+export function activate(context: vscode.ExtensionContext): TestApi | undefined {
+  const recorded: RecordedPanel[] | undefined =
+    context.extensionMode === vscode.ExtensionMode.Test ? [] : undefined;
   const runner = createTrustRunner(isTrusted);
   const createService = (repo: string) => new GitService(repo, runner);
   const diffHost = createDiffHost();
@@ -139,7 +143,12 @@ export function activate(context: vscode.ExtensionContext): void {
     showRestricted,
   });
   const panels = new PanelManager({
-    createPanel: (title) => createPanel(context.extensionUri, title),
+    createPanel: (title) => {
+      const panel = createPanel(context.extensionUri, title);
+      return recorded === undefined
+        ? panel
+        : { ...panel, webview: recordWebview(recorded, title, panel.webview) };
+    },
     createService,
     config: diffHost.config,
     onUnhandled: (message, session) => void details.handle(message, session),
@@ -158,6 +167,7 @@ export function activate(context: vscode.ExtensionContext): void {
     runner,
   );
 
+  const uriHandler = createUriHandler(launch);
   let focused = vscode.window.state.focused;
   let recheck: ReturnType<typeof setTimeout> | undefined;
 
@@ -176,7 +186,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('historian.showFileLog', (uri?: vscode.Uri) =>
       launch.showFileLog(localPath(uri ?? vscode.window.activeTextEditor?.document.uri)),
     ),
-    vscode.window.registerUriHandler(createUriHandler(launch)),
+    vscode.window.registerUriHandler(uriHandler),
     vscode.window.onDidChangeWindowState((state) => {
       if (state.focused && !focused) {
         void launch.checkPending();
@@ -189,6 +199,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   void launch.checkPending();
+  return recorded && { panels: recorded, uriHandler };
 }
 
 export function deactivate(): void {

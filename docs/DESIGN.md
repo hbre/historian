@@ -71,6 +71,7 @@ src/
     gitContentProvider.ts    historian-git:<repo>?ref=<sha>&path=<p>
     config.ts                read settings in a typed way
     trust.ts                 Workspace Trust per repository, restricted runner
+    testApi.ts               hook for the integration tests, test host only (T12)
   webview/
     main.ts
     state.ts
@@ -370,3 +371,11 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 - **Fixtures**: `test/fixtures/make-repo.sh` creates deterministic test repos (fixed data via `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`).
 - **Integration (@vscode/test-electron)**: activation, command opens panel, `GitService` against fixture repo, ContentProvider delivers content.
 - **Manual (T14)**: checklist from the acceptance criteria of the SPEC.
+
+Implementation (T12):
+
+- `npm run test:integration` builds, compiles `test/integration/` with `tsconfig.integration.json` to `out/` and runs Mocha in VS Code (`.vscode-test.mjs`). `VSCODE_PATH` names the executable of an installed VS Code (macOS: `/Applications/Visual Studio Code.app/Contents/MacOS/Code`); without it the stable version is downloaded. CI runs the tests in `build-test` (ubuntu with `xvfb-run`, macos).
+- Isolation: the config creates a directory in `/tmp` (short, because of the socket path limit) with two fixture repos (workspace and one outside of it), `HOME`, user data, extensions and shared data directory; installed extensions and Workspace Trust are disabled. It is removed afterwards.
+- Test API (addition to the design): in `ExtensionMode.Test` only, `activate` returns `TestApi` (`src/vscode/testApi.ts`): the URI handler, and per panel the messages received from the real webview and posted to it, plus `send` to handle a message as if the webview had sent it (a test cannot click in a webview). In all other modes `activate` returns `undefined` and nothing is recorded.
+- Proof that the webview runs: with `historian.pageSize = 3` its script has to send `ready`, render the delivered commits and then request the further blocks by itself.
+- Not covered automatically: clicks, keys and rendering inside the webview, opening another window (`openFolder`, stored requests, window focus), delivery of a `vscode://` URI by the operating system, the external diff tool and Restricted Mode.
