@@ -86,7 +86,7 @@ Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 - Methods: `findRoot`, `loadCommits(skip, allBranches, path?, query?)`, `filesOfCommit`, `filesBetween`, `filesVsWorktree`, `commitDetails`, `showFile`, `configuredDiffTool`.
 - Integration test against the fixture repo (Vitest, real Git, without VS Code).
 
-### [ ] T07 `bin/tgit`
+### [x] T07 `bin/tgit`
 
 - POSIX `sh` script as per SPEC F1.4 and DESIGN, own URL encoding without Python dependency (`od`/`printf`), `--help`, error message outside a repo.
 - Tests with `bats` or a simple shell test script in CI; `shellcheck` green.

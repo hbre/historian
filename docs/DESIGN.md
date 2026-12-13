@@ -287,6 +287,15 @@ Implementation (T05):
 - `takePending` returns `{ request?, discard }`: expired or invalid entries are discarded; valid ones for another window remain until they expire. A request only matches if a workspace folder equals the repo or lies inside it, not if it merely contains the repo (otherwise a window with a parent folder such as `~` would pick up the request meant for the new window).
 - Symlinks are not resolved in `core`. The caller passes real paths (`fs.realpathSync.native`) for the repo and the workspace folders, both for `workspaceContains` in the UriHandler and when storing and in `takePending`, because `tgit` supplies the real path; otherwise a repo opened via a symlink would open a second window.
 
+Implementation (T07):
+
+- `bin/tgit` uses the fixed extension ID `hbre.historian`, and `open` if `uname -s` is `Darwin`, otherwise `xdg-open`. It encodes byte by byte (`od`/`printf`); only `A-Za-z0-9-._~` stay literal.
+- The repo is the one containing the current directory. A path is made repo-relative with `git -C <dir> rev-parse --show-toplevel/--show-prefix` (no string prefix comparison), so symlinked directories resolve to real paths. A symlink or nested repository (submodule) named by the last component stays unresolved, as the entry the repo tracks; a symlink pointing to the repo root from outside is followed.
+- Paths that do not exist are passed on (deleted files); `..` after a missing directory is an error. Paths in another or nested repository are errors.
+- Exit codes: 0 success, 1 runtime error, 2 usage error.
+- Tests: `test/shell/tgit_test.sh` (CI job `build-test`), round trip through `parseLaunchUri`.
+- `bin/**` is excluded from the `.vsix`; `tgit` is installed by symlink from a clone.
+
 Known risk: a URI call goes to the most recently focused window. If the repo is not open there, a new window is created; if the folder is already open in *another* window, VS Code focuses that window (openFolder with an existing window). The request is then not picked up automatically there, because the extension is already active. Solution: additionally check `takePending` on `vscode.window.onDidChangeWindowState` (focused). Implemented in T08 and tested manually in T14.
 
 ## Settings

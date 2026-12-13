@@ -1,5 +1,6 @@
 # Only dist/, package.json, README and LICENSE belong in the .vsix
 .github/**
+bin/**
 .vscode/**
 .vscode-test/**
 .claude/**

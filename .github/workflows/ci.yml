@@ -52,3 +52,5 @@ jobs:
       - run: npm run build
 
       - run: npm run test:coverage
+
+      - run: sh test/shell/tgit_test.sh
