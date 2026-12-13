@@ -102,7 +102,7 @@ Dependencies: T06 → T08; T07 independent; T09 → T10; T11 needs T06.
 - `LogPanel` with CSP, message routing, loading in blocks.
 - Webview: toolbar (search, scope, refresh), virtualized commit list (fixed row height), ref badges, theme colors, keyboard navigation (↑/↓, Enter).
 
-### [ ] T10 Graph rendering
+### [x] T10 Graph rendering
 
 - `graphRenderer.ts`: inline SVG per row from `GraphRow`, colors from the theme palette.
 

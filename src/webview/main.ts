@@ -77,7 +77,7 @@ function setState(next: ListState): void {
   state = next;
   if (next.commits !== previous.commits) {
     // setCommits may call onWindowChanged, which reads the state set above.
-    list.setCommits(next.commits, next.selectedHash);
+    list.setCommits(next.commits, next.rows, next.selectedHash);
   } else if (next.selectedHash !== previous.selectedHash) {
     list.setSelectedHash(next.selectedHash);
   }

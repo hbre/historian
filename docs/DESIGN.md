@@ -210,6 +210,14 @@ Implementation (T04):
 
 Rendering in the webview: one small inline SVG per visible row (width = `laneCount(rows) * 14px`). With a virtualized list, only about 50 rows are in the DOM at a time, which is fast enough. Canvas only if T13 shows problems.
 
+Implementation (T10):
+
+- `src/webview/graphRenderer.ts`: pure geometry (`segmentPath`, `rowGeometry`) plus `createGraphSvg`. Lane `n` is centered at x = `n * 14 + 7`; the SVG is `ROW_HEIGHT` high. A lane change is an S curve with vertical tangents at both ends, so adjacent rows join smoothly. Segments of one color are combined into one `<path>`.
+- Width: `laneCount` over all loaded rows, the same for every row. It can grow when a further block is appended and is recomputed on refresh. There is no maximum width.
+- With empty `rows` (search) the graph column is not created.
+- Colors: classes `graph-c0` … `graph-c9` in `styles.css` map to theme variables, so a theme change needs no re-render.
+- HEAD (`kind: 'head'` or `isCurrent`): the commit dot gets an additional ring in the foreground color.
+
 ## Message protocol (`src/shared/protocol.ts`)
 
 Webview → extension:
@@ -252,7 +260,7 @@ Implementation (T09):
 - Webview: `src/webview/state.ts` (reducer), `listModel.ts` (pure helpers), `commitList.ts` (DOM, fixed row height `ROW_HEIGHT = 24`, only rows in view are rendered). Keyboard: ↑/↓/Home/End/PageUp/PageDown move and select (`selectCommits`), Enter sends `selectCommits` for the selected commit again.
 - Styles: `main.ts` imports `styles.css`; esbuild emits `dist/webview/main.css` next to the bundle, and the host links it (`asWebviewUri`). No separate copy step.
 - Markup of the webview is generated in `buildHtml` (`logPanel.ts`) with the element IDs from `src/shared/webviewIds.ts`. CSP exactly as in "Security" (`style-src <cspSource> 'unsafe-inline'`, no `img-src`).
-- Multi-selection (Ctrl/Cmd-click) and the graph rendering are not part of T09; the graph column in the row is an empty placeholder for T10.
+- Multi-selection (Ctrl/Cmd-click) is not part of T09; the graph column is rendered by T10.
 
 ## Diffs
 

@@ -1,7 +1,9 @@
 // Virtualized commit list: only the rows in view are in the DOM, each positioned by index
 // with a fixed row height. Keyboard: ArrowUp/ArrowDown/Home/End/PageUp/PageDown move the
 // selection, Enter activates it. The list is DOM only; the index math lives in listModel.ts.
-import type { Commit } from '../shared/types';
+import { laneCount } from '../core/graphLayout';
+import type { Commit, GraphRow } from '../shared/types';
+import { createGraphSvg, graphWidth, isHeadCommit } from './graphRenderer';
 import {
   ROW_HEIGHT,
   indexOfHash,
@@ -32,6 +34,10 @@ export function formatDate(unixSeconds: number): string {
 
 export class CommitList {
   private commits: readonly Commit[] = [];
+  /** One graph row per commit; empty while the graph is hidden (search). */
+  private graphRows: readonly GraphRow[] = [];
+  /** Lane count over all loaded rows, the common width of the graph column. */
+  private lanes = 0;
   private selectedIndex = -1;
   private frameRequested = false;
   private readonly content: HTMLElement;
@@ -59,9 +65,18 @@ export class CommitList {
     }
   }
 
-  /** Replaces the rows. `selectedHash` is selected if it is in the list. */
-  setCommits(commits: readonly Commit[], selectedHash?: string): void {
+  /**
+   * Replaces the rows. `graphRows` belongs to `commits` index by index (empty = no graph).
+   * `selectedHash` is selected if it is in the list.
+   */
+  setCommits(
+    commits: readonly Commit[],
+    graphRows: readonly GraphRow[],
+    selectedHash?: string,
+  ): void {
     this.commits = commits;
+    this.graphRows = graphRows;
+    this.lanes = laneCount(graphRows);
     this.selectedIndex = indexOfHash(commits, selectedHash);
     this.content.style.height = `${commits.length * ROW_HEIGHT}px`;
     this.render();
@@ -133,10 +148,16 @@ export class CommitList {
     row.style.transform = `translateY(${index * ROW_HEIGHT}px)`;
     row.style.height = `${ROW_HEIGHT}px`;
 
-    // Graph column: filled by the graph renderer (T10).
-    const graph = doc.createElement('span');
-    graph.className = 'cell cell-graph';
-    row.appendChild(graph);
+    if (this.lanes > 0) {
+      const graph = doc.createElement('span');
+      graph.className = 'cell cell-graph';
+      graph.style.width = `${graphWidth(this.lanes)}px`;
+      const graphRow = this.graphRows[index];
+      if (graphRow !== undefined) {
+        graph.appendChild(createGraphSvg(doc, graphRow, this.lanes, isHeadCommit(commit)));
+      }
+      row.appendChild(graph);
+    }
 
     const message = doc.createElement('span');
     message.className = 'cell cell-message';

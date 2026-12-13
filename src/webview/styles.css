@@ -128,6 +128,68 @@ body {
 
 .cell-graph {
   flex: 0 0 auto;
+  align-self: stretch;
+}
+
+/* Graph (DESIGN "Graph layout"): the class graph-c<n> sets the theme color of color index n. */
+.graph {
+  display: block;
+}
+
+.graph-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.graph-dot {
+  fill: currentColor;
+}
+
+.graph-head-ring {
+  fill: var(--vscode-editor-background);
+  stroke: var(--vscode-foreground);
+  stroke-width: 1.5;
+}
+
+.graph-c0 {
+  color: var(--vscode-charts-blue, #3794ff);
+}
+
+.graph-c1 {
+  color: var(--vscode-charts-red, #f14c4c);
+}
+
+.graph-c2 {
+  color: var(--vscode-charts-green, #89d185);
+}
+
+.graph-c3 {
+  color: var(--vscode-charts-yellow, #cca700);
+}
+
+.graph-c4 {
+  color: var(--vscode-charts-purple, #b180d7);
+}
+
+.graph-c5 {
+  color: var(--vscode-terminal-ansiCyan, #11a8cd);
+}
+
+.graph-c6 {
+  color: var(--vscode-charts-orange, #d18616);
+}
+
+.graph-c7 {
+  color: var(--vscode-terminal-ansiBrightMagenta, #d670d6);
+}
+
+.graph-c8 {
+  color: var(--vscode-terminal-ansiBrightGreen, #23d18b);
+}
+
+.graph-c9 {
+  color: var(--vscode-charts-foreground, #8b8b8b);
 }
 
 .cell-message {
