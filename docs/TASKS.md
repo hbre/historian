@@ -146,7 +146,7 @@ Order: T15 first, then T16 to T18 in parallel.
 
 `gitWriteArgs.ts`, `GitActions` skeleton with typed errors (would overwrite, checked out elsewhere, not merged, lease rejected), parsers for `for-each-ref`, `remote` and `worktree list`. Unit tests.
 
-### [ ] T16 Switch, detached, new branch, fetch
+### [x] T16 Switch, detached, new branch, fetch
 
 SPEC F6 in `GitActions`, including the stash flow. Tests against real Git with a bare remote, including a conflicting `stash pop`.
 

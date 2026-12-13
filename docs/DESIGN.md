@@ -411,7 +411,7 @@ vscode/actionController.ts  dialogs (QuickPick, InputBox, modal warning), progre
 
 ### Git calls
 
-Writing calls use their own prefix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false`, without `protocol.allow=never`, which stays on all read calls. Runner environment as before (`LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`); timeout 5 minutes (hooks, network).
+Writing calls use their own prefix `-c core.quotepath=off -c color.ui=never -c core.fsmonitor=false`, without `protocol.allow=never`, which stays on all read calls, and without `--literal-pathspecs`: with it, `stash push -u` leaves the stashed untracked files in place, and no writing call passes paths as pathspecs. Runner environment as before (`LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`); timeout 5 minutes (hooks, network).
 
 | Purpose                | Arguments                                                                                |
 | ---------------------- | ---------------------------------------------------------------------------------------- |
@@ -422,7 +422,7 @@ Writing calls use their own prefix `--literal-pathspecs -c core.quotepath=off -c
 | Merged check           | `merge-base --is-ancestor <tip> <base>`, `rev-list --count <tip> --not <remaining refs>` |
 | Switch                 | `switch --no-guess <branch>`, `switch --track -c <branch> <remote>/<branch>`             |
 | Detached / new branch  | `switch --detach <sha>`, `switch -c <name> <sha>`, `branch <name> <sha>`                 |
-| Stash                  | `stash push --include-untracked -m <text>`, `stash pop --index`, fallback `stash pop`    |
+| Stash                  | `stash push --include-untracked -m <text>`, `stash apply --index <sha>`, `stash drop`    |
 | New worktree           | `worktree add <path> <branch>`, `worktree add -b <name> [--track] <path> <start>`        |
 | Remove worktree        | `worktree remove <path>`                                                                 |
 | Delete local           | `branch -d <name>`, `branch -D <name>`                                                   |
@@ -434,7 +434,7 @@ Writing calls use their own prefix `--literal-pathspecs -c core.quotepath=off -c
 - Every `switch` has `--no-overwrite-ignore`: Git would otherwise silently replace an ignored file (e.g. `.env`) with the tracked file of the target.
 - `fetch` has `--no-prune-tags`, so that `fetch.pruneTags` does not delete local tags; `push` has `--no-follow-tags`.
 - Delete order: check merged state for all selected sides, confirm, delete the remote branch, then the local one, so that `-d` no longer sees the removed upstream and a failed push leaves the local branch untouched. `-D` only for a branch the user confirmed.
-- Stash flow: pop the stash by the commit id recorded after `stash push`, never blindly `stash@{0}`.
+- Stash flow: restore the stash by the commit id recorded after `stash push`, never blindly `stash@{0}`. `pop` does not take a commit id, therefore `stash apply <sha>` (`--index`, fallback without) and then `stash drop` of the entry that holds this commit; if `drop` hit another entry, `stash store` puts it back. The entry is found by a unique message. The flow refuses to start during a merge, rebase, cherry-pick or revert, whose state a stash would lose.
 - Worktree paths are relative to the main worktree (first entry of `worktree list`), and `info/exclude` is found via `rev-parse --git-common-dir`.
 
 ### Protocol and trust

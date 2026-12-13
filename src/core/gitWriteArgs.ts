@@ -5,11 +5,12 @@
 // `.env`) with the tracked file of the target branch.
 
 /**
- * Global options before every writing subcommand. Unlike the read prefix without
- * `protocol.allow=never`, because fetch and push need the network.
+ * Global options before every writing subcommand. Unlike the read prefix:
+ * - without `protocol.allow=never`, because fetch and push need the network;
+ * - without `--literal-pathspecs`: `stash push -u` removes the stashed untracked files with a
+ *   magic pathspec and would leave them in place. No writing call passes paths as pathspecs.
  */
 export const WRITE_PREFIX: readonly string[] = [
-  '--literal-pathspecs',
   '-c',
   'core.quotepath=off',
   '-c',
