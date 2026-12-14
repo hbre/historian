@@ -125,7 +125,7 @@ describe('addWorktree', () => {
     git(repos.repo, 'push', '-q', 'origin', 'main:topic');
     expect(await actions.worktreeBranches(sha)).toEqual([
       { kind: 'branch', branch: 'free' },
-      { kind: 'remote', remoteBranch: 'origin/topic' },
+      { kind: 'remote', remoteBranch: 'origin/topic', localName: 'topic' },
     ]);
     await expect(
       actions.addWorktree(join(repos.dir, 'w'), { kind: 'branch', branch: 'main' }),

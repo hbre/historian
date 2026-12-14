@@ -241,6 +241,22 @@ describe('ActionController', () => {
 
   const worktreeAction = (): ToHost => ({ type: 'refAction', action: 'newWorktree', hash: head() });
 
+  it('says if the local branch of a remote one is at another commit', async () => {
+    git(repos.repo, 'push', '-q', 'origin', 'main:feature');
+    git(repos.repo, 'switch', '-q', '-c', 'feature');
+    commit(repos.repo, 'ahead.txt', 'ahead\n');
+    git(repos.repo, 'switch', '-q', 'main');
+    const fake = setup();
+    const descriptions: (string | undefined)[] = [];
+    fake.host.pick = async (_title, choices) => {
+      descriptions.push(...choices.map((choice) => choice.description));
+      return undefined;
+    };
+    await fake.send(worktreeAction());
+    expect(descriptions.join()).toContain('existing local branch feature at ');
+    expect(descriptions.join()).toContain('not this commit');
+  });
+
   it('creates a worktree at the proposed path and copies it on request', async () => {
     git(repos.repo, 'branch', 'feature/x');
     const fake = setup();

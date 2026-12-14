@@ -112,6 +112,12 @@ export type WorktreeSource =
   | { kind: 'remote'; remoteBranch: string }
   | { kind: 'newBranch'; branch: string; sha: string };
 
+/** A branch that "New worktree here…" offers, with what a remote one would check out. */
+export type WorktreeChoice =
+  | { kind: 'branch'; branch: string }
+  /** `localSha`: where the existing local branch `localName` is; missing if there is none. */
+  | { kind: 'remote'; remoteBranch: string; localName: string; localSha?: string };
+
 /** Files that mark an unfinished operation whose state a stash would destroy. */
 const OPERATION_FILES = [
   ['MERGE_HEAD', 'merge'],
@@ -191,6 +197,25 @@ export function assertFree(path: string): void {
   }
 }
 
+/** `trackingTarget` on refs and remote names that are already read. */
+function trackingIn(
+  refs: readonly RefEntry[],
+  remotes: readonly string[],
+  remoteBranch: string,
+): TrackingTarget {
+  const remote = refs.find((ref) => ref.kind === 'remote' && ref.name === remoteBranch);
+  // The longest match, because a remote name may contain `/`.
+  const prefix = remotes
+    .filter((name) => remoteBranch.startsWith(`${name}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  if (remote === undefined || remote.symref !== undefined || prefix === undefined) {
+    throw new ActionError(`"${remoteBranch}" is not a remote branch.`);
+  }
+  const localName = remoteBranch.slice(prefix.length + 1);
+  const local = refs.find((ref) => ref.kind === 'local' && ref.name === localName);
+  return local === undefined ? { remote, localName } : { remote, localName, local };
+}
+
 export class GitActions {
   /**
    * @param root work tree of the view (cwd of all calls); may be a linked worktree
@@ -259,17 +284,7 @@ export class GitActions {
   /** The local branch behind a remote-tracking branch (`origin/topic` → `topic`). */
   async trackingTarget(remoteBranch: string): Promise<TrackingTarget> {
     const [refs, remotes] = await Promise.all([this.refs(), this.remotes()]);
-    const remote = refs.find((ref) => ref.kind === 'remote' && ref.name === remoteBranch);
-    // The longest match, because a remote name may contain `/`.
-    const prefix = remotes
-      .filter((name) => remoteBranch.startsWith(`${name}/`))
-      .sort((a, b) => b.length - a.length)[0];
-    if (remote === undefined || remote.symref !== undefined || prefix === undefined) {
-      throw new ActionError(`"${remoteBranch}" is not a remote branch.`);
-    }
-    const localName = remoteBranch.slice(prefix.length + 1);
-    const local = refs.find((ref) => ref.kind === 'local' && ref.name === localName);
-    return local === undefined ? { remote, localName } : { remote, localName, local };
+    return trackingIn(refs, remotes, remoteBranch);
   }
 
   /**
@@ -337,18 +352,21 @@ export class GitActions {
   }
 
   /** The branches at this commit that a new worktree can check out (SPEC F7.2). */
-  async worktreeBranches(sha: string): Promise<WorktreeSource[]> {
+  async worktreeBranches(sha: string): Promise<WorktreeChoice[]> {
     const [refs, trees] = await Promise.all([this.refs(), this.worktrees()]);
     const busy = new Set(trees.map((tree) => tree.branch));
     const remotes = await this.remotes();
-    const choices: WorktreeSource[] = [];
+    const choices: WorktreeChoice[] = [];
     for (const ref of refs.filter((r) => r.sha === sha && r.symref === undefined)) {
       if (ref.kind === 'local' && !busy.has(ref.name)) {
         choices.push({ kind: 'branch', branch: ref.name });
       } else if (ref.kind === 'remote' && remotes.some((r) => ref.name.startsWith(`${r}/`))) {
         // Tracking refs of a removed remote are left out.
-        const { localName } = await this.trackingTarget(ref.name);
-        if (!busy.has(localName)) choices.push({ kind: 'remote', remoteBranch: ref.name });
+        const { localName, local } = trackingIn(refs, remotes, ref.name);
+        if (!busy.has(localName)) {
+          const at = local === undefined ? {} : { localSha: local.sha };
+          choices.push({ kind: 'remote', remoteBranch: ref.name, localName, ...at });
+        }
       }
     }
     return choices;

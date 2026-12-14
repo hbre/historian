@@ -87,6 +87,13 @@ interface Job {
   changed: boolean;
 }
 
+/** What a new worktree of a remote branch checks out; it may not be the clicked commit. */
+function remoteDescription(localName: string, localSha: string | undefined, hash: string): string {
+  if (localSha === undefined) return `new local branch ${localName}`;
+  const uses = `uses the existing local branch ${localName}`;
+  return localSha === hash ? uses : `${uses} at ${localSha.slice(0, 8)}, not this commit`;
+}
+
 export class ActionController {
   /** Repositories (common Git directory) with an action in progress (SPEC G3). */
   private readonly busy = new Set<string>();
@@ -174,7 +181,16 @@ export class ActionController {
   private async offerWorktree(error: CheckedOutElsewhere): Promise<void> {
     const choice = await this.host.showError(`Historian: ${error.message}`, OPEN_WORKTREE);
     if (choice === OPEN_WORKTREE) {
-      await this.host.openFolderInNewWindow(error.worktree);
+      await this.openFolder(error.worktree);
+    }
+  }
+
+  /** Runs after the action, so a failure is reported here. */
+  private async openFolder(path: string): Promise<void> {
+    try {
+      await this.host.openFolderInNewWindow(path);
+    } catch (error) {
+      void this.host.showError(`Historian: ${describeError(error, path)}`);
     }
   }
 
@@ -291,16 +307,13 @@ export class ActionController {
         const first = ref?.kind === 'branch' && ref.name === source.branch;
         const { branch } = source;
         choices.push({ label: branch, value: { source, branch }, first });
-      } else if (source.kind === 'remote') {
-        const { localName, local } = await job.actions.trackingTarget(source.remoteBranch);
+      } else {
+        const { localName, localSha } = source;
         // Listed as the local branch itself.
         if (locals.has(localName)) continue;
         choices.push({
           label: source.remoteBranch,
-          description:
-            local === undefined
-              ? `new local branch ${localName}`
-              : `uses the existing local branch ${localName}`,
+          description: remoteDescription(localName, localSha, hash),
           value: { source, branch: localName },
           first: ref?.kind === 'remote' && ref.name === source.remoteBranch,
         });
@@ -354,13 +367,13 @@ export class ActionController {
     mode: HistorianConfig['openWorktreeAfterCreate'],
   ): Promise<void> {
     if (mode === 'newWindow') {
-      await this.host.openFolderInNewWindow(path);
+      await this.openFolder(path);
       return;
     }
     const buttons = mode === 'ask' ? [OPEN_IN_NEW_WINDOW, COPY_PATH] : [];
     const choice = await this.host.showInfo(`Historian: Worktree created at ${path}`, ...buttons);
     if (choice === OPEN_IN_NEW_WINDOW) {
-      await this.host.openFolderInNewWindow(path);
+      await this.openFolder(path);
     } else if (choice === COPY_PATH) {
       await this.host.copy(path);
     }
