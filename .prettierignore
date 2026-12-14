@@ -9,3 +9,4 @@ package-lock.json
 # YAML formatiert yamlfix (pre-commit)
 *.yml
 *.yaml
+.claude/
