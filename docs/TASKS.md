@@ -162,7 +162,7 @@ SPEC F8: merged check, commit count, remote deletion with lease, worktree remova
 
 ## Wave 5: UI (iteration 2)
 
-### [ ] T19 Context menus, protocol, controller
+### [x] T19 Context menus, protocol, controller
 
 Context menu on ref badges (and new commit menu entries), `refAction`, `canWrite`, `ActionController`, progress, errors, reload, fetch button.
 

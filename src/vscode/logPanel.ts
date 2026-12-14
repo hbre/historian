@@ -5,8 +5,8 @@
 // is passed in as `PanelWebview` (a subset of vscode.Webview), the commit source as
 // `CommitSource` (backed by GitService). That keeps the routing testable with Vitest.
 import { randomBytes } from 'node:crypto';
-import type { ToHost, ToWebview } from '../shared/protocol';
-import type { ChangeStatus, Commit, FileChange, GraphRow } from '../shared/types';
+import type { RefAction, ToHost, ToWebview } from '../shared/protocol';
+import type { ChangeStatus, Commit, FileChange, GraphRow, Ref, RefKind } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
 import { WORKTREE } from '../core/gitArgs';
 import { createLayout, layoutBlock, type LayoutState } from '../core/graphLayout';
@@ -64,6 +64,14 @@ export interface DeliveredCommit {
   index: number;
   /** The search hit that was put first, out of the Git order. */
   pinned: boolean;
+  /** The ref badges of the row. */
+  refs: readonly Ref[];
+}
+
+/** What the writing actions of a view depend on (DESIGN "Protocol and trust"). */
+export interface RepoState {
+  localBranches: string[];
+  remotes: string[];
 }
 
 /** Resource URIs of the webview bundle, already converted with `asWebviewUri`. */
@@ -86,7 +94,11 @@ export interface LogPanelOptions {
    * The webview has finished loading by then.
    */
   onReady?: () => void;
-  /** Messages that are not handled here yet (selection, diffs, copy); later tasks attach here. */
+  /** Whether writing actions are allowed for this repository (SPEC G2); default: no. */
+  canWrite?: () => boolean;
+  /** Read for every new list. */
+  repoState?: () => Promise<RepoState>;
+  /** Messages that are not handled here (selection, diffs, copy, writing actions). */
   onUnhandled?: (message: ToHost) => void;
   /** Nonce for the script tag; generated if omitted. */
   nonce?: string;
@@ -133,6 +145,7 @@ export function buildHtml(input: {
 <input id="${ids.search}" type="search" placeholder="Search message, author:name or hash" aria-label="Search commits">
 <label><input id="${ids.scope}" type="checkbox" checked> All branches</label>
 <button id="${ids.refresh}" type="button" title="Reload the log">Refresh</button>
+<button id="${ids.fetch}" type="button" title="Fetch all remotes and remove stale remote branches" disabled>Fetch</button>
 <span id="${ids.status}" aria-live="polite"></span>
 </header>
 <div id="${ids.error}" class="error" hidden></div>
@@ -161,6 +174,30 @@ const CHANGE_STATUSES: ReadonlySet<string> = new Set<ChangeStatus>([
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
+}
+
+const REF_ACTIONS: ReadonlySet<string> = new Set<RefAction>([
+  'switch',
+  'checkoutDetached',
+  'newBranch',
+  'newWorktree',
+  'delete',
+]);
+const REF_KINDS: ReadonlySet<string> = new Set<RefKind>([
+  'head',
+  'branch',
+  'remote',
+  'tag',
+  'stash',
+]);
+
+function isRef(value: unknown): value is Ref {
+  return (
+    isRecord(value) &&
+    typeof value.kind === 'string' &&
+    REF_KINDS.has(value.kind) &&
+    typeof value.name === 'string'
+  );
 }
 
 function isFileChange(value: unknown): value is FileChange {
@@ -236,6 +273,26 @@ export function parseToHost(raw: unknown): ToHost | undefined {
         : undefined;
     case 'search':
       return typeof raw.query === 'string' ? { type: 'search', query: raw.query } : undefined;
+    case 'fetch':
+      return { type: 'fetch' };
+    case 'refAction': {
+      const { action, hash, ref } = raw;
+      if (typeof action !== 'string' || !REF_ACTIONS.has(action)) {
+        return undefined;
+      }
+      if (typeof hash !== 'string' || !HASH.test(hash)) {
+        return undefined;
+      }
+      if (ref !== undefined && !isRef(ref)) {
+        return undefined;
+      }
+      return {
+        type: 'refAction',
+        action: action as RefAction,
+        hash,
+        ...(ref === undefined ? {} : { ref: { kind: ref.kind, name: ref.name } }),
+      };
+    }
     default:
       return undefined;
   }
@@ -325,6 +382,7 @@ export class LogPanel {
           repoName: this.options.repoName,
           path: this.options.path,
           allBranches: this.allBranches,
+          canWrite: this.options.canWrite?.() ?? false,
         });
         await this.load(0, this.options.pageSize, true);
         return;
@@ -357,6 +415,26 @@ export class LogPanel {
     return this.delivered.get(hash);
   }
 
+  /** Reads the list again, keeping the selection (after a writing action). */
+  async reload(): Promise<void> {
+    await this.handleMessage({ type: 'refresh' });
+  }
+
+  private async postRepoState(generation: number): Promise<void> {
+    try {
+      const state = await this.options.repoState?.();
+      if (state !== undefined && generation === this.generation) {
+        this.post({
+          type: 'repoState',
+          canWrite: this.options.canWrite?.() ?? false,
+          ...state,
+        });
+      }
+    } catch {
+      // Only the menu labels depend on it; errors of Git show up with the list.
+    }
+  }
+
   /** Stops responding and releases the message listener. */
   dispose(): void {
     this.disposed = true;
@@ -378,6 +456,9 @@ export class LogPanel {
   ): Promise<void> {
     const generation = ++this.generation;
     this.busy = true;
+    if (skip === 0) {
+      void this.postRepoState(generation);
+    }
     try {
       const search = this.search;
       const allBranches = this.allBranches;
@@ -427,7 +508,11 @@ export class LogPanel {
         this.delivered.clear();
       }
       commits.forEach((commit, i) => {
-        this.delivered.set(commit.hash, { index: skip + i, pinned: commit.hash === pinned });
+        this.delivered.set(commit.hash, {
+          index: skip + i,
+          pinned: commit.hash === pinned,
+          refs: commit.refs,
+        });
       });
       this.loaded = skip + commits.length;
       this.gitSkip = gitSkip + block.length;
@@ -469,7 +554,7 @@ export class LogPanel {
       }
       this.delivered.clear();
       commits.forEach((commit, index) => {
-        this.delivered.set(commit.hash, { index, pinned: false });
+        this.delivered.set(commit.hash, { index, pinned: false, refs: commit.refs });
       });
       this.post({
         type: 'commits',

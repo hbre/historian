@@ -13,6 +13,7 @@ import {
   type CommitSource,
   type DeliveredCommit,
   type PanelWebview,
+  type RepoState,
   type WebviewAssets,
 } from './logPanel';
 
@@ -37,6 +38,8 @@ export interface LogSession {
   signal: AbortSignal;
   /** A commit of the list that the webview currently has (validation of its messages). */
   commit(hash: string): DeliveredCommit | undefined;
+  /** Reads the list again. */
+  reload(): Promise<void>;
 }
 
 export interface PanelManagerDeps {
@@ -44,7 +47,10 @@ export interface PanelManagerDeps {
   createService(repo: string): GitService;
   /** Read for every new panel. */
   config(): HistorianConfig;
-  /** Messages that LogPanel does not handle (selection, diffs, copy). */
+  /** Whether writing actions are allowed in this repository. */
+  canWrite?: (repo: string) => boolean;
+  repoState?: (repo: string) => Promise<RepoState>;
+  /** Messages that LogPanel does not handle (selection, diffs, copy, writing actions). */
   onUnhandled?: (message: ToHost, session: LogSession) => void;
 }
 
@@ -164,6 +170,7 @@ export class PanelManager {
       webview: panel.webview,
       signal: abort.signal,
       commit: (hash) => logPanel.commit(hash),
+      reload: () => logPanel.reload(),
     };
     const logPanel: LogPanel = new LogPanel({
       webview: panel.webview,
@@ -172,6 +179,8 @@ export class PanelManager {
       repoName: basename(repo),
       path,
       pageSize: config.pageSize,
+      canWrite: this.deps.canWrite && (() => this.deps.canWrite?.(repo) === true),
+      repoState: this.deps.repoState && (async () => this.deps.repoState!(repo)),
       onUnhandled: onUnhandled && ((message) => onUnhandled(message, session)),
       // Not before: a webview that is moved while it still loads stays blank in the new window.
       onReady: config.openInNewWindow

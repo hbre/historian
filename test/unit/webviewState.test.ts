@@ -49,6 +49,7 @@ describe('applyMessage', () => {
       repoName: 'historian',
       path: 'src/core',
       allBranches: false,
+      canWrite: true,
     });
     expect(state.repoName).toBe('historian');
     expect(state.path).toBe('src/core');
@@ -224,5 +225,17 @@ describe('failed topological list after a preview', () => {
     expect(state.preliminary).toBe(false);
     state = select(state, [hash(1)]);
     expect(requestAfter(state, final)).toEqual({ type: 'selectCommits', hashes: [hash(1)] });
+  });
+});
+
+describe('repoState', () => {
+  it('stores what the menus of the ref badges need', () => {
+    const state = applyMessage(initialState(), {
+      type: 'repoState',
+      canWrite: true,
+      localBranches: ['main'],
+      remotes: ['origin'],
+    });
+    expect(state).toMatchObject({ canWrite: true, localBranches: ['main'], remotes: ['origin'] });
   });
 });

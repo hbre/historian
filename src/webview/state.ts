@@ -21,6 +21,11 @@ export interface ListState {
   repoName: string;
   path?: string;
   allBranches: boolean;
+  /** Writing actions are allowed (SPEC G2). */
+  canWrite: boolean;
+  /** For the menus of the ref badges. */
+  localBranches: string[];
+  remotes: string[];
   /** Loaded commits in display order. */
   commits: Commit[];
   /** One graph row per commit (empty while a search filters the list). */
@@ -44,6 +49,9 @@ export function initialState(): ListState {
   return {
     repoName: '',
     allBranches: true,
+    canWrite: false,
+    localBranches: [],
+    remotes: [],
     commits: [],
     rows: [],
     hasMore: false,
@@ -58,7 +66,8 @@ export function initialState(): ListState {
 /**
  * Applies a message from the host.
  *
- * - `init` sets repo name, path and scope.
+ * - `init` sets repo name, path, scope and whether writing is allowed.
+ * - `repoState` updates that and the branch and remote names.
  * - `commits` with `skip === 0` replaces the list (refresh, search, scope change). The selected
  *   commits that still exist stay selected (SPEC F2.6). If the selection changes, the file list
  *   of the old selection is dropped.
@@ -77,7 +86,12 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
         repoName: message.repoName,
         path: message.path,
         allBranches: message.allBranches,
+        canWrite: message.canWrite,
       };
+    case 'repoState': {
+      const { canWrite, localBranches, remotes } = message;
+      return { ...state, canWrite, localBranches, remotes };
+    }
     case 'commits': {
       if (message.skip === 0) {
         const commits = message.commits;

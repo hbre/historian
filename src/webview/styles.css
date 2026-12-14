@@ -52,7 +52,8 @@ body {
   white-space: nowrap;
 }
 
-#refresh {
+#refresh,
+#fetch {
   color: var(--vscode-button-secondaryForeground);
   background: var(--vscode-button-secondaryBackground);
   border: none;
@@ -60,8 +61,14 @@ body {
   cursor: pointer;
 }
 
-#refresh:hover {
+#refresh:hover,
+#fetch:hover:enabled {
   background: var(--vscode-button-secondaryHoverBackground);
+}
+
+#fetch:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 #status {

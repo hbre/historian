@@ -201,6 +201,11 @@ export class GitActions {
     private readonly runner: Runner = createExecRunner(),
   ) {}
 
+  /** Git directory shared by all worktrees: identifies the repository. */
+  async commonDir(): Promise<string> {
+    return realPathOrSelf(resolve(this.root, (await this.read(gitCommonDir())).trimEnd()));
+  }
+
   /** Local branches, remote-tracking branches and tags. */
   async refs(): Promise<RefEntry[]> {
     return parseBranchRefs(await this.read(branchRefs()));
@@ -335,11 +340,13 @@ export class GitActions {
   async worktreeBranches(sha: string): Promise<WorktreeSource[]> {
     const [refs, trees] = await Promise.all([this.refs(), this.worktrees()]);
     const busy = new Set(trees.map((tree) => tree.branch));
+    const remotes = await this.remotes();
     const choices: WorktreeSource[] = [];
     for (const ref of refs.filter((r) => r.sha === sha && r.symref === undefined)) {
       if (ref.kind === 'local' && !busy.has(ref.name)) {
         choices.push({ kind: 'branch', branch: ref.name });
-      } else if (ref.kind === 'remote') {
+      } else if (ref.kind === 'remote' && remotes.some((r) => ref.name.startsWith(`${r}/`))) {
+        // Tracking refs of a removed remote are left out.
         const { localName } = await this.trackingTarget(ref.name);
         if (!busy.has(localName)) choices.push({ kind: 'remote', remoteBranch: ref.name });
       }

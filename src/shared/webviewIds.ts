@@ -6,6 +6,7 @@ export const WEBVIEW_IDS = {
   search: 'search',
   scope: 'scope',
   refresh: 'refresh',
+  fetch: 'fetch',
   status: 'status',
   error: 'error',
   list: 'list',

@@ -451,7 +451,14 @@ Webview → extension additionally:
   | { type: 'fetch' }
 ```
 
-Extension → webview: `init` gets `canWrite: boolean`; the webview disables the menu items and the fetch button otherwise. The host checks again: trust (as in `trust.ts`), the hash is a delivered commit, the ref is one of its badges (or the current state from `for-each-ref`).
+Extension → webview: `init` gets `canWrite: boolean`; the webview disables the menu items and the fetch button otherwise. The host checks again: trust (as in `trust.ts`), the hash is a delivered commit, the ref is one of its badges; `GitActions` then reads the current state.
+
+Implementation (T19):
+
+- Addition: `{ type: 'repoState'; canWrite; localBranches; remotes }` with every new list (skip 0). The labels of the remote badges (F6.2) need all local branches and the remote names (which may contain `/`), not only those of the loaded rows. It also updates `canWrite` after a later grant of Workspace Trust (on refresh).
+- Menus: `src/webview/actionMenu.ts` (pure). A branch or remote badge has its own menu (switch, new worktree, delete), a tag badge detached checkout and new branch, `<remote>/HEAD` none. A commit row (also the HEAD and stash badges) has the MVP entries plus detached checkout, new branch and new worktree. The keyboard menu key opens the row menu only.
+- `ActionController` handles `fetch` and `refAction`, `DetailController` the rest. One action per repository (common Git directory) at a time, dialogs included; a second one is refused with a message. After an action that started a writing call, also a failed one, the view is refreshed (`LogSession.reload`).
+- Writing actions use `createExecRunner()` without the restrictions of the trust runner, after the trust check. `repoState` is read with the trust runner.
 
 ### Settings
 

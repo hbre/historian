@@ -118,8 +118,9 @@ function setup(): Setup {
     },
     commit: (hash): DeliveredCommit | undefined => {
       const index = commits.findIndex((c) => c.hash === hash);
-      return index < 0 ? undefined : { index, pinned: s.pinned.has(hash) };
+      return index < 0 ? undefined : { index, pinned: s.pinned.has(hash), refs: [] };
     },
+    reload: async () => undefined,
   };
   s.send = (message) => controller.handle(message, s.session);
   s.files = () => {
