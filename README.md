@@ -89,19 +89,19 @@ npm ci
 pre-commit install
 ```
 
-To try the current state in your installed VS Code:
+To try the current state in your installed IDE:
 
 ```bash
 npm run install:prerelease
 ```
 
-This builds a `<next version>-dev.<time stamp>` package, installs it over the installed version and checks the result. `package.json` is not changed. To go back to the released version:
+This builds a `<next version>-dev.<time stamp>` package, installs it over the installed version and checks the result. `package.json` is not changed. To go back to the released version (Marketplace, or Open VSX in Kiro and VSCodium):
 
 ```bash
 npm run install:marketplace
 ```
 
-Both need `code` on your `PATH` (run "Shell Command: Install 'code' command in PATH" from the command palette). Reload the window afterwards.
+The scripts use `code`, `kiro` or `codium`, depending on the integrated terminal they run in, and `code` elsewhere. Set `HISTORIAN_IDE` to choose another CLI, for example `HISTORIAN_IDE=kiro npm run install:prerelease`. The CLI must be on your `PATH` (command palette: "Shell Command: Install ... command in PATH"). Reload the window afterwards.
 
 In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs automatically beforehand).
 

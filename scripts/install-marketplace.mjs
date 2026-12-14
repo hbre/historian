@@ -1,8 +1,9 @@
-// Replaces a locally installed build with the latest Marketplace version.
-import { code, extensionId, installedVersion } from './vscode.mjs';
+// Replaces a locally installed build with the latest published version
+// (VS Code: Marketplace, Kiro and VSCodium: Open VSX).
+import { cli, extensionId, ide, installedVersion } from './vscode.mjs';
 
 const before = installedVersion();
-code(`--install-extension ${extensionId} --force`, { stdio: 'inherit' });
+ide(`--install-extension ${extensionId} --force`, { stdio: 'inherit' });
 
 const installed = installedVersion();
 if (!installed || installed.includes('-')) {
@@ -12,6 +13,6 @@ if (!installed || installed.includes('-')) {
   process.exit(1);
 }
 console.log(
-  `\nOK: Marketplace version ${installed} is installed (before: ${before ?? 'nothing'}).`,
+  `\nOK: published version ${installed} is installed (${cli}, before: ${before ?? 'nothing'}).`,
 );
-console.log('Run "Developer: Reload Window" in VS Code.');
+console.log('Run "Developer: Reload Window".');
