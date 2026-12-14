@@ -117,8 +117,16 @@ async function connect(target) {
   const pending = new Map();
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
-    pending.get(message.id)?.(message);
-    pending.delete(message.id);
+    const messageId =
+      typeof message === 'object' && message !== null && Number.isFinite(message.id)
+        ? message.id
+        : undefined;
+    if (messageId === undefined) return;
+    const callback = pending.get(messageId);
+    if (typeof callback === 'function') {
+      callback(message);
+    }
+    pending.delete(messageId);
   };
   const send = (method, params = {}) =>
     new Promise((done, fail) => {
