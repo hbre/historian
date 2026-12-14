@@ -248,6 +248,10 @@ elements.fetch.addEventListener('click', () => {
 });
 
 window.addEventListener('message', (event: MessageEvent<unknown>) => {
+  // VS Code delivers the messages of the extension with the origin of the webview itself.
+  if (event.origin !== window.origin) {
+    return;
+  }
   const data = event.data;
   if (typeof data !== 'object' || data === null || !('type' in data)) {
     return;
