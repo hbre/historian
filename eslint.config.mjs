@@ -19,10 +19,17 @@ const noVscodeImport = {
 
 export default defineConfig(
   {
-    ignores: ['dist/**', 'out/**', 'coverage/**', 'node_modules/**', '.vscode-test/**'],
+    ignores: [
+      'dist/**',
+      'out/**',
+      'coverage/**',
+      'node_modules/**',
+      '.vscode-test/**',
+      '.claude/**',
+    ],
   },
   {
-    files: ['src/**/*.ts', 'test/**/*.ts', 'test/**/*.mjs', '*.ts', '*.mjs'],
+    files: ['src/**/*.ts', 'test/**/*.ts', 'test/**/*.mjs', '*.ts', '*.mjs', 'scripts/**/*.mjs'],
     extends: [tseslint.configs.recommended],
   },
   {

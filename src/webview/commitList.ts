@@ -2,7 +2,7 @@
 // with a fixed row height. Keyboard: ArrowUp/ArrowDown/Home/End/PageUp/PageDown move the
 // selection, Enter activates it. The list is DOM only; the index math lives in listModel.ts.
 import { laneCount } from '../core/graphLayout';
-import type { Commit, GraphRow } from '../shared/types';
+import type { Commit, GraphRow, Ref } from '../shared/types';
 import { createGraphSvg, graphWidth, isHeadCommit } from './graphRenderer';
 import {
   ROW_HEIGHT,
@@ -19,8 +19,8 @@ export interface CommitListCallbacks {
   onSelect(hashes: string[]): void;
   /** Enter on the selected commit. */
   onActivate(): void;
-  /** Right click or the context menu key on a commit. */
-  onContextMenu(hash: string, x: number, y: number): void;
+  /** Right click or the context menu key on a commit; `ref` if it was on one of its badges. */
+  onContextMenu(hash: string, x: number, y: number, ref?: Ref): void;
   /** The visible window changed; `lastVisibleIndex` is -1 for an empty list. */
   onWindowChanged(lastVisibleIndex: number): void;
 }
@@ -170,8 +170,9 @@ export class CommitList {
 
     const message = doc.createElement('span');
     message.className = 'cell cell-message';
-    for (const ref of commit.refs) {
+    for (const [i, ref] of commit.refs.entries()) {
       const badge = doc.createElement('span');
+      badge.dataset.ref = String(i);
       badge.className = refClassNames(ref);
       badge.textContent = ref.name;
       message.appendChild(badge);
@@ -225,7 +226,9 @@ export class CommitList {
     }
     const commit = index === undefined ? undefined : this.commits[index];
     if (commit !== undefined) {
-      this.callbacks.onContextMenu(commit.hash, x, y);
+      const badge = event.target instanceof Element ? event.target.closest('[data-ref]') : null;
+      const ref = badge instanceof HTMLElement ? commit.refs[Number(badge.dataset.ref)] : undefined;
+      this.callbacks.onContextMenu(commit.hash, x, y, ref);
     }
   }
 

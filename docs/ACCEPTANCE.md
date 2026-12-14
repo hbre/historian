@@ -105,3 +105,49 @@ Not tested: Linux and Windows by hand, and a real clone of the Linux kernel.
 ## Cleanup
 
 `rm -rf /tmp/hist-demo /tmp/hist-other /tmp/hist-big /tmp/hist-nogit`, and undo the settings and the Git configuration changed above.
+
+# Iteration 2: Git actions (T21)
+
+Manual run of what the automated tests do not prove: the menus, dialogs and notifications of SPEC F6 to F8. The unit tests already cover every flow against real Git with a stand-in for the dialogs; the integration tests cover switch, fetch and a repository outside the workspace.
+
+## Preparation
+
+A repository with a bare remote that can be thrown away. Open `/tmp/hist-actions/repo` in VS Code and trust it.
+
+```bash
+mkdir -p /tmp/hist-actions && sh test/fixtures/make-repo.sh /tmp/hist-actions/repo
+```
+
+```bash
+cd /tmp/hist-actions && git clone -q --bare repo remote.git && git -C repo remote add origin ../remote.git && git -C repo fetch -q && git -C repo branch -q -u origin/main main && git -C repo remote set-head origin main && git -C remote.git branch only-remote main
+```
+
+## 1. Fetch and switch
+
+- [ ] "Fetch" shows a progress notification; the badge `origin/only-remote` appears.
+- [ ] Right-click the badge `origin/only-remote`: "Switch to only-remote (tracking origin/only-remote)". Afterwards the local branch is current and `git status -sb` names the upstream (criterion 1).
+- [ ] The current branch has "Switch to" and "Delete branch…" disabled.
+- [ ] Switch to `main`. Edit `src/main.txt` without committing and switch to `feature`: "Stash, Switch and Restore" is offered. Cancel changes nothing; accepting keeps the edit, or keeps the stash and says so (criterion 2).
+- [ ] Right-click a tag badge or a commit, "Check out (detached)", then "New branch here…" with and without switching. An existing or invalid name is rejected while typing.
+
+## 2. New worktree (criterion 3)
+
+- [ ] "New worktree here…" on a commit: pick a branch or "New branch…"; the proposed path is `<repo>/.worktrees/<branch>` and can be edited. The notification offers "Open in New Window" and "Copy Path". `git status` stays clean.
+- [ ] With `historian.worktreeLocation` = `sibling`, also from a log of the linked worktree: the folder is `../repo--<branch>`.
+- [ ] A branch that is checked out in a worktree: "Switch to" reports it and "Open Worktree" opens it.
+
+## 3. Delete (criterion 4)
+
+- [ ] Delete a pushed, merged branch with both sides selected: no further question.
+- [ ] Delete an unmerged branch: one warning with the number of lost commits; Cancel keeps both sides.
+- [ ] `origin/main` is not preselected and needs its own confirmation.
+- [ ] Delete a branch that is checked out in a clean worktree: the worktree is removed after a confirmation; with an uncommitted file it is refused.
+
+## 4. Restricted Mode (criterion 5)
+
+- [ ] Window not trusted, and a repository outside the workspace: "Fetch" and all action menu entries are disabled.
+- [ ] After trusting the window, "Refresh" enables them.
+
+## Cleanup
+
+`rm -rf /tmp/hist-actions`

@@ -1,6 +1,6 @@
 # Historian for Git
 
-A read-only Git log for VS Code in the style of the TortoiseGit log dialog: commit graph with branches, tags and remotes, the changed files of a commit, and diffs on double-click, internal in VS Code or in an external tool such as Beyond Compare (`git difftool`). It starts from VS Code or from the terminal with `tgit log`.
+A Git log for VS Code in the style of the TortoiseGit log dialog: commit graph with branches, tags and remotes, the changed files of a commit, and diffs on double-click, internal in VS Code or in an external tool such as Beyond Compare (`git difftool`). From the graph you can switch branches, create worktrees and delete branches; viewing alone never changes the repository. It starts from VS Code or from the terminal with `tgit log`.
 
 ![Commit graph, commit details and file list](images/log.png)
 
@@ -50,20 +50,35 @@ Open the log with `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L`, with the command "Histori
 
 Merge commits are compared with their first parent, root commits with the empty tree.
 
+## Branches and worktrees
+
+These actions need Git 2.23 or newer.
+
+| Action                        | Result                                                                             |
+| ----------------------------- | ---------------------------------------------------------------------------------- |
+| Right-click a branch badge    | Switch to it (a remote branch gets a tracking branch), new worktree, delete branch |
+| Right-click a commit or a tag | Check out detached, new branch here; on a commit also new worktree                 |
+| "Fetch" button                | `git fetch --all --prune`                                                          |
+
+- If local changes are in the way of a switch, "Stash, Switch and Restore" is offered. Nothing is ever switched with `--force`; if the changes cannot be restored, they stay in the stash.
+- "Delete branch…" offers the local and the remote branch. A branch that is not fully merged is only deleted after a warning that names the number of commits that would be lost. The default branch of a remote needs an extra confirmation.
+
 ## Settings
 
-| Setting                      | Default    | Meaning                                                                      |
-| ---------------------------- | ---------- | ---------------------------------------------------------------------------- |
-| `historian.defaultDiff`      | `internal` | Diff tool for double-click: `internal` or `external`                         |
-| `historian.externalDiffTool` | empty      | Tool for `git difftool --tool=<name>`; empty = `diff.tool` of the Git config |
-| `historian.openInNewWindow`  | `false`    | Move the log into its own window                                             |
-| `historian.pageSize`         | `500`      | Commits loaded per block                                                     |
+| Setting                             | Default    | Meaning                                                                      |
+| ----------------------------------- | ---------- | ---------------------------------------------------------------------------- |
+| `historian.defaultDiff`             | `internal` | Diff tool for double-click: `internal` or `external`                         |
+| `historian.externalDiffTool`        | empty      | Tool for `git difftool --tool=<name>`; empty = `diff.tool` of the Git config |
+| `historian.openInNewWindow`         | `false`    | Move the log into its own window                                             |
+| `historian.pageSize`                | `500`      | Commits loaded per block                                                     |
+| `historian.worktreeLocation`        | `inside`   | New worktree: `inside` (`.worktrees/<branch>`) or `sibling` folder           |
+| `historian.openWorktreeAfterCreate` | `ask`      | After creating a worktree: `ask`, `newWindow` or `never`                     |
 
 For Beyond Compare set `historian.externalDiffTool` to `bc`, or configure Git with `git config --global diff.tool bc`.
 
 ## Restricted Mode
 
-The external diff tool and the comparison with the working tree can run commands configured in a repository. They therefore need a trusted window with a workspace folder that is the repository, contains it or lies inside it. Otherwise only the log and the internal diff between commits work.
+The external diff tool, the comparison with the working tree, fetch and all branch and worktree actions can run commands configured in a repository (hooks, filters). They therefore need a trusted window with a workspace folder that is the repository, contains it or lies inside it. Otherwise only the log and the internal diff between commits work.
 
 ## Development
 
@@ -74,14 +89,19 @@ npm ci
 pre-commit install
 ```
 
-To install a locally built package:
+To try the current state in your installed IDE:
 
 ```bash
-npm run package
-code --install-extension historian-for-git-*.vsix
+npm run install:prerelease
 ```
 
-If `code` is not on your `PATH`, run "Shell Command: Install 'code' command in PATH" from the command palette, or use "Extensions: Install from VSIX...". After an update run the same commands again (add `--force` if the version did not change) and reload the window.
+This builds a `<next version>-dev.<time stamp>` package, installs it over the installed version and checks the result. `package.json` is not changed. To go back to the released version (Marketplace, or Open VSX in Kiro and VSCodium):
+
+```bash
+npm run install:marketplace
+```
+
+The scripts use `code`, `kiro` or `codium`, depending on the integrated terminal they run in, and `code` elsewhere. Set `HISTORIAN_IDE` to choose another CLI (`code`, `code-insiders`, `codium`, `codium-insiders`, `kiro`, `cursor` or `windsurf`), for example `HISTORIAN_IDE=kiro npm run install:prerelease`. The CLI must be on your `PATH` (command palette: "Shell Command: Install ... command in PATH"). Reload the window afterwards.
 
 In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs automatically beforehand).
 

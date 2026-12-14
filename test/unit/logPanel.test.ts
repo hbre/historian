@@ -221,6 +221,7 @@ describe('LogPanel', () => {
       repoName: 'historian',
       path: 'src',
       allBranches: true,
+      canWrite: false,
     });
     expect(calls[0]).toMatchObject({ skip: 0, maxCount: 2, allBranches: true, path: 'src' });
     const block = fake.posted[1];
@@ -495,10 +496,10 @@ describe('delivered commits', () => {
     expect(panel.commit(hash(0))).toBeUndefined();
     await panel.handleMessage({ type: 'ready' });
     await panel.handleMessage({ type: 'loadMore', skip: 2 });
-    expect(panel.commit(hash(3))).toEqual({ index: 3, pinned: false });
+    expect(panel.commit(hash(3))).toEqual({ index: 3, pinned: false, refs: [] });
     await panel.handleMessage({ type: 'setScope', allBranches: false });
     expect(panel.commit(hash(3))).toBeUndefined();
-    expect(panel.commit(hash(1))).toEqual({ index: 1, pinned: false });
+    expect(panel.commit(hash(1))).toEqual({ index: 1, pinned: false, refs: [] });
   });
 });
 
@@ -699,5 +700,20 @@ describe('LogPanel preview while the topological list is computed', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.posted.at(-1)).toEqual({ type: 'error', message: 'boom' });
     expect(onReady).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('writing actions', () => {
+  it('validates refAction and fetch', () => {
+    const message = { type: 'refAction', action: 'delete', hash: hash(1) };
+    expect(parseToHost({ type: 'fetch' })).toEqual({ type: 'fetch' });
+    expect(parseToHost(message)).toEqual(message);
+    expect(parseToHost({ ...message, ref: { kind: 'branch', name: 'x', extra: 1 } })).toEqual({
+      ...message,
+      ref: { kind: 'branch', name: 'x' },
+    });
+    expect(parseToHost({ ...message, action: 'reset' })).toBeUndefined();
+    expect(parseToHost({ ...message, hash: '--all' })).toBeUndefined();
+    expect(parseToHost({ ...message, ref: { kind: 'note', name: 'x' } })).toBeUndefined();
   });
 });

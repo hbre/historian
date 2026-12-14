@@ -3,8 +3,9 @@
 import './styles.css';
 import { WORKTREE } from '../core/gitArgs';
 import type { ToHost, ToWebview } from '../shared/protocol';
-import type { FileChange } from '../shared/types';
+import type { FileChange, Ref } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
+import { commitActions, refActions, type ActionMenuEntry } from './actionMenu';
 import { CommitList } from './commitList';
 import { showContextMenu, type MenuItem } from './contextMenu';
 import { DetailView } from './detailView';
@@ -51,6 +52,7 @@ const elements = {
   search: byId<HTMLInputElement>(ids.search),
   scope: byId<HTMLInputElement>(ids.scope),
   refresh: byId<HTMLButtonElement>(ids.refresh),
+  fetch: byId<HTMLButtonElement>(ids.fetch),
   status: byId<HTMLElement>(ids.status),
   error: byId<HTMLElement>(ids.error),
   list: byId<HTMLElement>(ids.list),
@@ -93,10 +95,27 @@ function requestDetail(next: ListState): void {
   }
 }
 
-function showCommitMenu(hash: string, x: number, y: number): void {
+function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
   // A right click outside the selection selects the commit first.
   if (!state.selected.includes(hash)) {
     requestDetail(select(state, [hash]));
+  }
+  const toItem = (entry: ActionMenuEntry, badge?: Ref): MenuItem => ({
+    label: entry.label,
+    disabled: entry.disabled,
+    run: () => post({ type: 'refAction', action: entry.action, hash, ref: badge }),
+  });
+  const own = ref === undefined ? undefined : refActions(ref, state);
+  if (own !== undefined) {
+    if (own.length > 0) {
+      showContextMenu(
+        document,
+        x,
+        y,
+        own.map((entry) => toItem(entry, ref)),
+      );
+    }
+    return;
   }
   const items: MenuItem[] = [
     {
@@ -117,6 +136,7 @@ function showCommitMenu(hash: string, x: number, y: number): void {
       run: () => post({ type: 'openDirDiff', left, right }),
     });
   }
+  items.push(...commitActions(state).map((entry) => toItem(entry)));
   showContextMenu(document, x, y, items);
 }
 
@@ -186,6 +206,7 @@ function renderChrome(): void {
   const { repoName, path, commits, hasMore, loading, preliminary, error } = state;
   elements.title.textContent = path === undefined ? repoName : `${repoName} · ${path}`;
   elements.scope.checked = state.allBranches;
+  elements.fetch.disabled = !state.canWrite;
   elements.error.textContent = error ?? '';
   elements.error.hidden = error === undefined;
 
@@ -220,6 +241,10 @@ elements.scope.addEventListener('change', () => {
 
 elements.refresh.addEventListener('click', () => {
   reload({ type: 'refresh' });
+});
+
+elements.fetch.addEventListener('click', () => {
+  post({ type: 'fetch' });
 });
 
 window.addEventListener('message', (event: MessageEvent<unknown>) => {

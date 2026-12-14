@@ -2,7 +2,9 @@
 import * as vscode from 'vscode';
 import { CONTENT_SCHEME, contentUriParts } from './core/contentUri';
 import { spawnDetached } from './core/externalGit';
+import { GitActions } from './core/gitActions';
 import { GitService } from './core/gitService';
+import { ActionController, type ActionHost, type Choice } from './vscode/actionController';
 import { readConfig } from './vscode/config';
 import { DetailController } from './vscode/detailController';
 import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService';
@@ -129,6 +131,55 @@ function createDiffHost(): DiffHost {
   };
 }
 
+/** Items of a QuickPick that keep the value of their choice. */
+function quickPickItems<T>(choices: Choice<T>[]) {
+  return choices.map(({ label, description, picked, value }) => ({
+    label,
+    description,
+    picked,
+    value,
+  }));
+}
+
+function createActionHost(config: ActionHost['config']): ActionHost {
+  return {
+    isTrusted,
+    config,
+    pick: async (title, choices) => {
+      const items = quickPickItems(choices);
+      const chosen = await vscode.window.showQuickPick(items, { title, ignoreFocusOut: true });
+      return chosen?.value;
+    },
+    pickMany: async (title, choices) => {
+      const chosen = await vscode.window.showQuickPick(quickPickItems(choices), {
+        title,
+        canPickMany: true,
+        ignoreFocusOut: true,
+      });
+      return chosen?.map((item) => item.value);
+    },
+    input: ({ title, value, validate }) =>
+      vscode.window.showInputBox({
+        title,
+        value,
+        validateInput: validate,
+        ignoreFocusOut: true,
+      }),
+    confirm: async ({ message, detail, button }) =>
+      (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button,
+    copy: (text) => vscode.env.clipboard.writeText(text),
+    withProgress: (title, run) =>
+      vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, run),
+    showError: (message, ...buttons) => vscode.window.showErrorMessage(message, ...buttons),
+    showInfo: (message, ...buttons) => vscode.window.showInformationMessage(message, ...buttons),
+    showRestricted,
+    openFolderInNewWindow: (path) =>
+      vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(path), {
+        forceNewWindow: true,
+      }),
+  };
+}
+
 /** Returns a hook for the integration tests in the test host, otherwise nothing. */
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   const recorded: RecordedPanel[] | undefined =
@@ -143,6 +194,11 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     showError,
     showRestricted,
   });
+  // Writing actions run only for trusted repositories, so they use the unrestricted runner.
+  const actions = new ActionController(
+    createActionHost(diffHost.config),
+    (repo) => new GitActions(repo),
+  );
   const panels = new PanelManager({
     createPanel: (title) => {
       const panel = createPanel(context.extensionUri, title);
@@ -152,7 +208,22 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     },
     createService,
     config: diffHost.config,
-    onUnhandled: (message, session) => void details.handle(message, session),
+    canWrite: isTrusted,
+    repoState: async (repo) => {
+      const state = new GitActions(repo, runner);
+      const [refs, remotes] = await Promise.all([state.refs(), state.remotes()]);
+      return {
+        localBranches: refs.filter((ref) => ref.kind === 'local').map((ref) => ref.name),
+        remotes,
+      };
+    },
+    onUnhandled: (message, session) => {
+      if (message.type === 'fetch' || message.type === 'refAction') {
+        void actions.handle(message, session);
+      } else {
+        void details.handle(message, session);
+      }
+    },
   });
   const launch = new LaunchService(
     {

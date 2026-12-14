@@ -1,0 +1,465 @@
+// The writing actions of a view (SPEC F6 to F8, DESIGN "Writing actions"): asks, shows progress
+// and reports; what an action does and what needs confirmation is decided in GitActions. No
+// runtime `vscode` import.
+//
+// Security: hashes must be commits of the delivered list and refs must be badges of that commit;
+// GitActions reads the current state again before it writes.
+import { isAbsolute } from 'node:path';
+import {
+  ActionError,
+  assertFree,
+  CheckedOutElsewhere,
+  isUnmerged,
+  WouldOverwrite,
+  type DeletionConfirmations,
+  type DeletionPlan,
+  type DeletionSelection,
+  type GitActions,
+  type SwitchTarget,
+  type WorktreeSource,
+} from '../core/gitActions';
+import { describeError } from '../core/repository';
+import type { RefAction, ToHost } from '../shared/protocol';
+import type { Ref } from '../shared/types';
+import type { HistorianConfig } from './config';
+import type { LogSession } from './panelManager';
+import { RESTRICTED_REASON } from './trust';
+
+export interface Choice<T> {
+  label: string;
+  description?: string;
+  value: T;
+  /** Preselected in a multi-selection. */
+  picked?: boolean;
+}
+
+export interface InputRequest {
+  title: string;
+  value?: string;
+  /** Why the value is not accepted, or `undefined`. */
+  validate(value: string): Promise<string | undefined>;
+}
+
+export interface Confirmation {
+  message: string;
+  detail?: string;
+  /** Label of the button that confirms; the other one is Cancel. */
+  button: string;
+}
+
+export interface ActionHost {
+  isTrusted(repo: string): boolean;
+  config(): HistorianConfig;
+  /** QuickPick; `undefined` if dismissed. */
+  pick<T>(title: string, choices: Choice<T>[]): PromiseLike<T | undefined>;
+  pickMany<T>(title: string, choices: Choice<T>[]): PromiseLike<T[] | undefined>;
+  input(request: InputRequest): PromiseLike<string | undefined>;
+  /** Modal warning. */
+  confirm(confirmation: Confirmation): PromiseLike<boolean>;
+  copy(text: string): PromiseLike<unknown>;
+  withProgress<T>(title: string, run: () => Promise<T>): PromiseLike<T>;
+  /** Resolves with the chosen button, if any; do not await it for a plain message. */
+  showError(message: string, ...buttons: string[]): PromiseLike<string | undefined>;
+  showInfo(message: string, ...buttons: string[]): PromiseLike<string | undefined>;
+  showRestricted(message: string): void;
+  openFolderInNewWindow(path: string): PromiseLike<unknown>;
+}
+
+const RESTRICTED = `Actions that change the repository are not available ${RESTRICTED_REASON}`;
+const BUSY = 'Another Git action is still running in this repository.';
+const OPEN_WORKTREE = 'Open Worktree';
+const OPEN_IN_NEW_WINDOW = 'Open in New Window';
+const COPY_PATH = 'Copy Path';
+/** Longer file lists in a dialog are cut off. */
+const MAX_LISTED = 15;
+
+function fileList(files: readonly string[]): string {
+  const rest = files.length - MAX_LISTED;
+  const shown = files.slice(0, MAX_LISTED).join('\n');
+  return rest > 0 ? `${shown}\n… and ${rest} more` : shown;
+}
+
+/** One action that the user started. */
+interface Job {
+  session: LogSession;
+  actions: GitActions;
+  /** A writing call was started, so the view is read again. */
+  changed: boolean;
+}
+
+/** What a new worktree of a remote branch checks out; it may not be the clicked commit. */
+function remoteDescription(localName: string, localSha: string | undefined, hash: string): string {
+  if (localSha === undefined) return `new local branch ${localName}`;
+  const uses = `uses the existing local branch ${localName}`;
+  return localSha === hash ? uses : `${uses} at ${localSha.slice(0, 8)}, not this commit`;
+}
+
+export class ActionController {
+  /** Repositories (common Git directory) with an action in progress (SPEC G3). */
+  private readonly busy = new Set<string>();
+
+  constructor(
+    private readonly host: ActionHost,
+    private readonly createActions: (repo: string) => GitActions,
+  ) {}
+
+  /** Handles `fetch` and `refAction`; other messages and unknown commits or refs are ignored. */
+  async handle(message: ToHost, session: LogSession): Promise<void> {
+    if (message.type !== 'fetch' && message.type !== 'refAction') {
+      return;
+    }
+    if (!this.host.isTrusted(session.repo)) {
+      this.host.showRestricted(RESTRICTED);
+      return;
+    }
+    let run: (job: Job) => Promise<void>;
+    if (message.type === 'fetch') {
+      run = (job) => this.fetch(job);
+    } else {
+      const commit = session.commit(message.hash);
+      if (commit === undefined) {
+        return;
+      }
+      let ref: Ref | undefined;
+      if (message.ref !== undefined) {
+        const { kind, name } = message.ref;
+        ref = commit.refs.find((badge) => badge.kind === kind && badge.name === name);
+        if (ref === undefined) {
+          return;
+        }
+      }
+      run = (job) => this.refAction(job, message.action, message.hash, ref);
+    }
+    await this.exclusive(session, run);
+  }
+
+  /** Runs one action per repository at a time, reports its errors and reloads the view. */
+  private async exclusive(session: LogSession, run: (job: Job) => Promise<void>): Promise<void> {
+    const job: Job = { session, actions: this.createActions(session.repo), changed: false };
+    let key: string | undefined;
+    try {
+      const repository = await job.actions.commonDir();
+      if (this.busy.has(repository)) {
+        void this.host.showInfo(`Historian: ${BUSY}`);
+        return;
+      }
+      key = repository;
+      this.busy.add(key);
+      await run(job);
+    } catch (error) {
+      this.report(error, session);
+    } finally {
+      if (key !== undefined) {
+        this.busy.delete(key);
+      }
+      if (job.changed && !session.signal.aborted) {
+        await session.reload();
+      }
+    }
+  }
+
+  /** A writing call with a progress notification. */
+  private async execute<T>(job: Job, title: string, call: () => Promise<T>): Promise<T> {
+    job.changed = true;
+    return await this.host.withProgress(`Historian: ${title}`, call);
+  }
+
+  /** Shows Git's message (SPEC G3). */
+  private report(error: unknown, session: LogSession): void {
+    if (error instanceof CheckedOutElsewhere) {
+      void this.offerWorktree(error);
+      return;
+    }
+    let message = describeError(error, session.repo);
+    if (error instanceof ActionError && !message.includes(error.gitMessage)) {
+      message = `${message}\n${error.gitMessage}`;
+    }
+    void this.host.showError(`Historian: ${message}`);
+  }
+
+  /** SPEC F6.4. */
+  private async offerWorktree(error: CheckedOutElsewhere): Promise<void> {
+    const choice = await this.host.showError(`Historian: ${error.message}`, OPEN_WORKTREE);
+    if (choice === OPEN_WORKTREE) {
+      await this.openFolder(error.worktree);
+    }
+  }
+
+  /** Runs after the action, so a failure is reported here. */
+  private async openFolder(path: string): Promise<void> {
+    try {
+      await this.host.openFolderInNewWindow(path);
+    } catch (error) {
+      void this.host.showError(`Historian: ${describeError(error, path)}`);
+    }
+  }
+
+  private async fetch(job: Job): Promise<void> {
+    await this.execute(job, 'Fetching all remotes…', () => job.actions.fetch());
+  }
+
+  private async refAction(
+    job: Job,
+    action: RefAction,
+    hash: string,
+    ref: Ref | undefined,
+  ): Promise<void> {
+    switch (action) {
+      case 'switch':
+        if (ref?.kind === 'branch') {
+          await this.switchTo(job, { kind: 'branch', branch: ref.name }, ref.name);
+        } else if (ref?.kind === 'remote') {
+          await this.switchTo(job, { kind: 'remote', remoteBranch: ref.name }, ref.name);
+        }
+        return;
+      case 'checkoutDetached':
+        await this.switchTo(job, { kind: 'detached', sha: hash }, hash.slice(0, 8));
+        return;
+      case 'newBranch':
+        await this.newBranch(job, hash);
+        return;
+      case 'newWorktree':
+        await this.newWorktree(job, hash, ref);
+        return;
+      case 'delete':
+        if (ref?.kind === 'branch' || ref?.kind === 'remote') {
+          await this.deleteBranch(job, { kind: ref.kind, name: ref.name });
+        }
+        return;
+    }
+  }
+
+  /** The view may have been closed while a dialog was open; then nothing more happens. */
+  private closed(job: Job): boolean {
+    return job.session.signal.aborted;
+  }
+
+  /** SPEC F6.1 to F6.5, with the offer of F6.3 if local changes are in the way. */
+  private async switchTo(job: Job, target: SwitchTarget, label: string): Promise<void> {
+    try {
+      await this.execute(job, `Switching to ${label}…`, () => job.actions.switchTo(target));
+      return;
+    } catch (error) {
+      if (!(error instanceof WouldOverwrite)) throw error;
+      const stash = await this.host.confirm({
+        message: `Local changes would be overwritten by switching to ${label}.`,
+        detail:
+          `${fileList(error.files)}\n\n"Stash, Switch and Restore" stashes all changes including ` +
+          'untracked files, switches and restores them.',
+        button: 'Stash, Switch and Restore',
+      });
+      if (!stash || this.closed(job)) return;
+    }
+    const { stashKept } = await this.execute(job, `Switching to ${label}…`, () =>
+      job.actions.switchTo(target, { stash: true }),
+    );
+    if (stashKept !== undefined) {
+      void this.host.showError(
+        `Historian: Switched to ${label}, but your changes were not completely restored. They ` +
+          `are kept in the stash (${stashKept.sha.slice(0, 8)}).\n${stashKept.reason}`,
+      );
+    }
+  }
+
+  private askBranchName(job: Job, title: string): PromiseLike<string | undefined> {
+    return this.host.input({
+      title,
+      validate: async (name) => {
+        try {
+          await job.actions.assertNewBranchName(name);
+          return undefined;
+        } catch (error) {
+          return describeError(error, job.session.repo);
+        }
+      },
+    });
+  }
+
+  /** SPEC F6.5. */
+  private async newBranch(job: Job, hash: string): Promise<void> {
+    const name = await this.askBranchName(job, `New branch at ${hash.slice(0, 8)}`);
+    if (name === undefined || this.closed(job)) return;
+    const switchToIt = await this.host.pick(`Create branch ${name}`, [
+      { label: 'Create and switch to it', value: true },
+      { label: 'Create without switching', value: false },
+    ]);
+    if (switchToIt === undefined || this.closed(job)) return;
+    if (switchToIt) {
+      await this.switchTo(job, { kind: 'newBranch', branch: name, sha: hash }, name);
+    } else {
+      await this.execute(job, `Creating ${name}…`, () => job.actions.createBranch(name, hash));
+    }
+  }
+
+  /** The branches of F7.2 with their local names; the branch of the clicked badge comes first. */
+  private async worktreeChoices(
+    job: Job,
+    hash: string,
+    ref: Ref | undefined,
+  ): Promise<Choice<{ source: WorktreeSource; branch: string } | 'new'>[]> {
+    const sources = await job.actions.worktreeBranches(hash);
+    const locals = new Set(
+      sources.flatMap((source) => (source.kind === 'branch' ? [source.branch] : [])),
+    );
+    const choices: (Choice<{ source: WorktreeSource; branch: string }> & { first: boolean })[] = [];
+    for (const source of sources) {
+      if (source.kind === 'branch') {
+        const first = ref?.kind === 'branch' && ref.name === source.branch;
+        const { branch } = source;
+        choices.push({ label: branch, value: { source, branch }, first });
+      } else {
+        const { localName, localSha } = source;
+        // Listed as the local branch itself.
+        if (locals.has(localName)) continue;
+        choices.push({
+          label: source.remoteBranch,
+          description: remoteDescription(localName, localSha, hash),
+          value: { source, branch: localName },
+          first: ref?.kind === 'remote' && ref.name === source.remoteBranch,
+        });
+      }
+    }
+    choices.sort((a, b) => Number(b.first) - Number(a.first));
+    return [...choices, { label: 'New branch…', value: 'new' }];
+  }
+
+  /** SPEC F7. */
+  private async newWorktree(job: Job, hash: string, ref: Ref | undefined): Promise<void> {
+    const choices = await this.worktreeChoices(job, hash, ref);
+    const picked = await this.host.pick(`New worktree at ${hash.slice(0, 8)}: branch`, choices);
+    if (picked === undefined || this.closed(job)) return;
+
+    let target: { source: WorktreeSource; branch: string };
+    if (picked === 'new') {
+      const name = await this.askBranchName(job, 'New worktree: name of the new branch');
+      if (name === undefined || this.closed(job)) return;
+      target = { source: { kind: 'newBranch', branch: name, sha: hash }, branch: name };
+    } else {
+      target = picked;
+    }
+
+    const { worktreeLocation, openWorktreeAfterCreate } = this.host.config();
+    const proposed = await job.actions.proposeWorktreePath(worktreeLocation, target.branch);
+    const path = await this.host.input({
+      title: `New worktree for ${target.branch}: folder`,
+      value: proposed,
+      validate: async (value) => {
+        if (!isAbsolute(value)) return 'Enter an absolute path.';
+        try {
+          assertFree(value);
+          return undefined;
+        } catch (error) {
+          return describeError(error, job.session.repo);
+        }
+      },
+    });
+    if (path === undefined || this.closed(job)) return;
+    await this.execute(job, `Creating the worktree for ${target.branch}…`, () =>
+      job.actions.addWorktree(path, target.source),
+    );
+    // Not awaited: the notification stays open, the repository is free again.
+    void this.offerOpen(path, openWorktreeAfterCreate);
+  }
+
+  /** SPEC F7.5. */
+  private async offerOpen(
+    path: string,
+    mode: HistorianConfig['openWorktreeAfterCreate'],
+  ): Promise<void> {
+    if (mode === 'newWindow') {
+      await this.openFolder(path);
+      return;
+    }
+    const buttons = mode === 'ask' ? [OPEN_IN_NEW_WINDOW, COPY_PATH] : [];
+    const choice = await this.host.showInfo(`Historian: Worktree created at ${path}`, ...buttons);
+    if (choice === OPEN_IN_NEW_WINDOW) {
+      await this.openFolder(path);
+    } else if (choice === COPY_PATH) {
+      await this.host.copy(path);
+    }
+  }
+
+  /** SPEC F8. */
+  private async deleteBranch(
+    job: Job,
+    badge: { kind: 'branch' | 'remote'; name: string },
+  ): Promise<void> {
+    const { local, remote, localBlocked } = await job.actions.deletionCandidates(badge);
+    const choices: Choice<DeletionSelection>[] = [];
+    if (local !== undefined) {
+      choices.push({
+        label: `local ${local.branch}`,
+        value: { local: local.branch },
+        picked: local.preselected,
+      });
+    }
+    if (remote !== undefined) {
+      choices.push({
+        label: `remote ${remote.remote}/${remote.branch}`,
+        description: remote.isDefault ? 'default branch' : undefined,
+        value: { remote: remote.name },
+        picked: remote.preselected,
+      });
+    }
+    const title = localBlocked === undefined ? 'Delete branch' : `Delete branch (${localBlocked})`;
+    const picked = await this.host.pickMany(title, choices);
+    if (picked === undefined || picked.length === 0 || this.closed(job)) return;
+
+    const plan = await job.actions.deletionPlan(Object.assign({}, ...picked) as DeletionSelection);
+    const confirmed = await this.confirmDeletion(plan);
+    if (confirmed === undefined || this.closed(job)) return;
+    const name = plan.local?.branch ?? plan.remote?.name ?? '';
+    await this.execute(job, `Deleting ${name}…`, () => job.actions.deleteBranch(plan, confirmed));
+  }
+
+  /** The confirmations of F8.3, F8.5 and F8.7; `undefined` if one is refused. */
+  private async confirmDeletion(plan: DeletionPlan): Promise<DeletionConfirmations | undefined> {
+    const confirmed: DeletionConfirmations = {};
+    const { worktree, remote, local } = plan;
+    if (worktree !== undefined) {
+      if (worktree.changed.length > 0) {
+        throw new ActionError(
+          `The worktree "${worktree.path}" has changes and is not removed:\n` +
+            fileList(worktree.changed),
+        );
+      }
+      const ignored =
+        worktree.ignored.length > 0
+          ? `These ignored files are deleted with it:\n${fileList(worktree.ignored)}`
+          : undefined;
+      const yes = await this.host.confirm({
+        message: `"${local?.branch}" is checked out in "${worktree.path}". Remove this worktree?`,
+        detail: ignored,
+        button: 'Remove Worktree',
+      });
+      if (!yes) return undefined;
+      confirmed.worktree = true;
+    }
+    if (remote?.isDefault === true) {
+      const yes = await this.host.confirm({
+        message: `"${remote.branch}" is the default branch of "${remote.remote}". Delete it on the remote?`,
+        button: 'Delete Default Branch',
+      });
+      if (!yes) return undefined;
+      confirmed.defaultBranch = true;
+    }
+    if (isUnmerged(plan)) {
+      const names = [
+        local?.merged === false ? `"${local.branch}"` : undefined,
+        remote?.merged === false ? `"${remote.name}"` : undefined,
+      ].filter((name) => name !== undefined);
+      const lost = plan.lostCommits;
+      const yes = await this.host.confirm({
+        message: `${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} not fully merged. Delete anyway?`,
+        detail:
+          lost === 0
+            ? 'No commit becomes unreachable: other branches, tags or worktrees still contain them.'
+            : `${lost} ${lost === 1 ? 'commit' : 'commits'} would become unreachable.`,
+        button: 'Delete Anyway',
+      });
+      if (!yes) return undefined;
+      confirmed.unmerged = true;
+    }
+    return confirmed;
+  }
+}

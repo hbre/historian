@@ -1,4 +1,4 @@
-# DESIGN: Historian (MVP)
+# DESIGN: Historian
 
 Reference: [SPEC.md](SPEC.md). This document defines architecture, modules, interfaces and data formats. Deviations during implementation are noted here.
 
@@ -393,3 +393,85 @@ Implementation (T12):
 - Test API (addition to the design): in `ExtensionMode.Test` only, `activate` returns `TestApi` (`src/vscode/testApi.ts`): the URI handler, and per panel the messages received from the real webview and posted to it, plus `send` to handle a message as if the webview had sent it (a test cannot click in a webview). In all other modes `activate` returns `undefined` and nothing is recorded.
 - Proof that the webview runs: with `historian.pageSize = 3` its script has to send `ready`, render the delivered commits and then request the further blocks by itself.
 - Not covered automatically: clicks, keys and rendering inside the webview, opening another window (`openFolder`, stored requests, window focus), delivery of a `vscode://` URI by the operating system, the external diff tool and Restricted Mode.
+
+## Writing actions (iteration 2, SPEC F6 to F8)
+
+### Modules
+
+```
+core/gitWriteArgs.ts     argument lists of all writing calls (gitArgs.ts stays read-only)
+core/gitActions.ts       GitActions: switch, stash flow, worktree, delete, fetch; typed errors
+core/worktreePath.ts     proposed worktree path, sanitized directory name
+core/repoParsers.ts      parsers for for-each-ref, remote, worktree list, status, stash list
+core/actionErrors.ts     typed errors (would overwrite, checked out elsewhere, not merged, lease)
+vscode/actionController.ts  dialogs (QuickPick, InputBox, modal warning), progress, reload
+```
+
+`core` decides (what is merged, what needs confirmation), `ActionController` only asks and reports. `ActionController` does not import `vscode` at runtime, like `DetailController`.
+
+### Git calls
+
+Writing calls use their own prefix `-c core.quotepath=off -c color.ui=never -c core.fsmonitor=false`, without `protocol.allow=never`, which stays on all read calls, and without `--literal-pathspecs`: with it, `stash push -u` leaves the stashed untracked files in place, and no writing call passes paths as pathspecs. Runner environment as before (`LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`); timeout 5 minutes (hooks, network).
+
+| Purpose                | Arguments                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| Branches and upstreams | `for-each-ref --format=… refs/heads refs/remotes` (read-only)                            |
+| Remote names           | `remote` (read-only; a remote name may contain `/`)                                      |
+| Worktrees              | `worktree list --porcelain -z` (read-only, `-z` needs Git 2.36, else parse lines)        |
+| Name check             | `check-ref-format --branch <name>` (read-only)                                           |
+| Merged check           | `merge-base --is-ancestor <tip> <base>`, `rev-list --count <tip> --not <remaining refs>` |
+| Switch                 | `switch --no-guess <branch>`, `switch --track -c <branch> <remote>/<branch>`             |
+| Detached / new branch  | `switch --detach <sha>`, `switch -c <name> <sha>`, `branch <name> <sha>`                 |
+| Stash                  | `stash push --include-untracked -m <text>`, `stash apply --index <sha>`, `stash drop`    |
+| New worktree           | `worktree add <path> <branch>`, `worktree add -b <name> [--track] <path> <start>`        |
+| Remove worktree        | `worktree remove <path>`                                                                 |
+| Delete local           | `branch -d <name>`, `branch -D <name>`                                                   |
+| Delete remote          | `push --force-with-lease=refs/heads/<b>:<sha> <remote> :refs/heads/<b>`                  |
+| Fetch                  | `fetch --all --prune`                                                                    |
+
+- Names that start with `-` are rejected before they reach Git.
+- The read-only calls of the actions are in `gitArgs.ts` with the read prefix. `check-ignore` goes without `--literal-pathspecs`, which it rejects.
+- Every `switch` has `--no-overwrite-ignore`: Git would otherwise silently replace an ignored file (e.g. `.env`) with the tracked file of the target.
+- `fetch` has `--no-prune-tags`, so that `fetch.pruneTags` does not delete local tags; `push` has `--no-follow-tags`.
+- Deletion is three calls: `deletionCandidates(badge)` (sides of the dialog), `deletionPlan(selection)` (merged state, lost commits, worktree; changes nothing) and `deleteBranch(plan, confirmations)`, which reads the state again and does nothing if it no longer matches. Types in `core/branchDeletion.ts`.
+- The branch on the remote comes from the fetch refspecs of the remotes, not from the name of the tracking branch; if they do not give exactly one, the remote side is not offered.
+- The plan lists the ignored files of a worktree to remove, because `worktree remove` deletes them without asking. `status` and `worktree remove` override `status.showUntrackedFiles`, which could hide untracked files. A locked worktree and one that contains another worktree are not removed.
+- Review R4: `fetch` reads the fetch refspecs first (refused if one can write `refs/heads/` or `refs/tags/`, `--no-prune` if one writes elsewhere outside `refs/remotes/`). New branch names that differ only in case from an existing one are rejected with `core.ignorecase`. Before a worktree is removed, `ls-files -v` finds assume-unchanged and skip-worktree files. In a bare main repository its HEAD branch cannot be deleted. The side of a deletion that was not clicked is preselected only if both branch names match.
+- Known limits: between the last tip check and `branch -D` a new commit could still arrive (`-D` takes no expected value); ssh may ask on `/dev/tty` despite `GIT_TERMINAL_PROMPT=0` (only if VS Code was started from a terminal; the 5-minute timeout ends the call).
+- Delete order: check merged state for all selected sides, confirm, delete the remote branch, then the local one, so that `-d` no longer sees the removed upstream and a failed push leaves the local branch untouched. `-D` only for a branch the user confirmed.
+- Stash flow: restore the stash by the commit id recorded after `stash push`, never blindly `stash@{0}`. `pop` does not take a commit id, therefore `stash apply <sha>` (`--index`, fallback without) and then `stash drop` of the entry that holds this commit; if `drop` hit another entry, `stash store` puts it back. The entry is found by a unique message. The flow refuses to start during a merge, rebase, cherry-pick or revert, whose state a stash would lose.
+- Worktree paths are relative to the main worktree (first entry of `worktree list`), and `info/exclude` is found via `rev-parse --git-common-dir`.
+
+### Protocol and trust
+
+Webview → extension additionally:
+
+```ts
+  | { type: 'refAction'; action: 'switch' | 'checkoutDetached' | 'newBranch' | 'newWorktree' | 'delete'; hash: string; ref?: Ref }
+  | { type: 'fetch' }
+```
+
+Extension → webview: `init` gets `canWrite: boolean`; the webview disables the menu items and the fetch button otherwise. The host checks again: trust (as in `trust.ts`), the hash is a delivered commit, the ref is one of its badges; `GitActions` then reads the current state.
+
+Implementation (T19):
+
+- Addition: `{ type: 'repoState'; canWrite; localBranches; remotes }` with every new list (skip 0). The labels of the remote badges (F6.2) need all local branches and the remote names (which may contain `/`), not only those of the loaded rows. It also updates `canWrite` after a later grant of Workspace Trust (on refresh).
+- Menus: `src/webview/actionMenu.ts` (pure). A branch or remote badge has its own menu (switch, new worktree, delete), a tag badge detached checkout and new branch, `<remote>/HEAD` none. A commit row (also the HEAD and stash badges) has the MVP entries plus detached checkout, new branch and new worktree. The keyboard menu key opens the row menu only.
+- `ActionController` handles `fetch` and `refAction`, `DetailController` the rest. One action per repository (common Git directory) at a time, dialogs included; a second one is refused with a message. After an action that started a writing call, also a failed one, the view is refreshed (`LogSession.reload`).
+- Dialogs (T20): after each dialog the action stops if the view was closed meanwhile. A switch is first tried without stash; `WouldOverwrite` leads to the offer of F6.3 (ignored files raise `IgnoredInTheWay` only after that second attempt, which restores the stash). New branch: input box, then a pick "Create and switch to it" (default) or "Create without switching". New worktree: pick of the branch (the clicked one first; a remote branch whose local branch is listed itself is left out) or "New branch…", then the editable path. `worktreeBranches` skips tracking refs of remotes that are no longer configured. The notification of F7.5 is not awaited, so it does not keep the repository busy. Delete: multi-select pick, then one modal dialog each for the worktree, the default branch and "not fully merged"; refusing any of them deletes nothing.
+- Writing actions use `createExecRunner()` without the restrictions of the trust runner, after the trust check. `repoState` is read with the trust runner.
+
+### Settings
+
+| Key                                 | Type                            | Default  |
+| ----------------------------------- | ------------------------------- | -------- |
+| `historian.worktreeLocation`        | `inside` \| `sibling`           | `inside` |
+| `historian.openWorktreeAfterCreate` | `ask` \| `newWindow` \| `never` | `ask`    |
+
+Both settings decide where files are written or opened and are restricted configurations.
+
+### Tests
+
+`GitActions` is tested in Vitest against real Git with temporary repositories, including a bare repository as remote (no network).
+
+Implementation (T21): `test/unit/actionController.test.ts` runs the dialog flows against real Git with a stand-in `ActionHost`. `test/integration/actions.test.ts` covers only what needs no dialog (switch, fetch, the refusal outside the workspace). Menus, dialogs and Workspace Trust are checked by hand ([ACCEPTANCE.md](ACCEPTANCE.md), iteration 2).

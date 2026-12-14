@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Context menus on ref badges and commits: switch (with stash and restore), detached checkout, new branch, new worktree, delete a branch locally and on the remote.
+- "Fetch" button (`git fetch --all --prune`).
+- Settings `historian.worktreeLocation` and `historian.openWorktreeAfterCreate`.
+
 ## 0.1.1
 
 - The extension ID is now `hbre.historian-for-git`, because the name `historian` is taken in the VS Code Marketplace. If you installed `hbre.historian`, uninstall it.
