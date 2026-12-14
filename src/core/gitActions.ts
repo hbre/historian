@@ -15,7 +15,7 @@ import {
   readFileSync,
   realpathSync,
 } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import {
   ActionError,
@@ -152,7 +152,7 @@ function typedError(error: unknown, branch: string): unknown {
   }
   const inUse = IN_USE_RE.exec(stderr);
   if (inUse?.[1] !== undefined) {
-    return new CheckedOutElsewhere(branch, inUse[1], stderr);
+    return new CheckedOutElsewhere(branch, normalize(inUse[1]), stderr);
   }
   if (/is not fully merged/.test(stderr)) {
     return new NotMerged(branch, stderr);
@@ -181,6 +181,16 @@ function collidesInCase(a: string, b: string): boolean {
     if (x !== y) return true;
   }
   return false;
+}
+
+/** The content of a file, empty if there is none. */
+function readIfPresent(file: string): string {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw error;
+  }
 }
 
 /** A new worktree needs a path that is free or an empty folder (SPEC F7.3). */
@@ -240,8 +250,14 @@ export class GitActions {
     return parseRemoteNames(await this.read(remoteNames()));
   }
 
-  /** All worktrees, the main worktree first. */
+  /** All worktrees, the main worktree first, with paths as the platform writes them. */
   async worktrees(): Promise<Worktree[]> {
+    // Git writes `/` also on Windows.
+    const trees = await this.listedWorktrees();
+    return trees.map((tree) => ({ ...tree, path: normalize(tree.path) }));
+  }
+
+  private async listedWorktrees(): Promise<Worktree[]> {
     try {
       return parseWorktrees(await this.read(worktreeList()), '\0');
     } catch (error) {
@@ -464,7 +480,7 @@ export class GitActions {
     const common = resolve(main, (await this.read(gitCommonDir(), { cwd: main })).trimEnd());
     const file = join(common, 'info', 'exclude');
     mkdirSync(join(common, 'info'), { recursive: true });
-    const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+    const text = readIfPresent(file);
     const separator = text === '' || text.endsWith('\n') ? '' : '\n';
     appendFileSync(file, `${separator}${entry}\n`);
   }

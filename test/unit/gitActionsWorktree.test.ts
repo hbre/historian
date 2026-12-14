@@ -37,9 +37,10 @@ describe('worktreePath', () => {
   });
 
   it('proposes both locations', () => {
-    expect(proposedWorktreePath('inside', '/x/repo', 'f/a')).toBe('/x/repo/.worktrees/f-a');
-    expect(proposedWorktreePath('sibling', '/x/repo', 'f/a')).toBe('/x/repo--f-a');
-    expect(proposedWorktreePath('sibling', '/x/repo.git', 'a')).toBe('/x/repo--a');
+    // With the separators of the platform.
+    expect(proposedWorktreePath('inside', '/x/repo', 'f/a')).toBe(join('/x/repo/.worktrees/f-a'));
+    expect(proposedWorktreePath('sibling', '/x/repo', 'f/a')).toBe(join('/x/repo--f-a'));
+    expect(proposedWorktreePath('sibling', '/x/repo.git', 'a')).toBe(join('/x/repo--a'));
   });
 });
 

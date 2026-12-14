@@ -73,7 +73,9 @@ export function sourcesOfTrackingRef(trackingRef: string, refspecs: readonly str
       trackingRef.endsWith(tail)
     ) {
       const part = trackingRef.slice(head.length, trackingRef.length - tail.length);
-      sources.add(source.replace('*', () => part));
+      // A refspec has at most one `*` per side.
+      const at = source.indexOf('*');
+      sources.add(at < 0 ? source : source.slice(0, at) + part + source.slice(at + 1));
     }
   }
   return [...sources];

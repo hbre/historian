@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { GitActions } from '../../src/core/gitActions';
 import type { ToHost } from '../../src/shared/protocol';
 import type { Ref } from '../../src/shared/types';
@@ -182,7 +183,7 @@ describe('ActionController', () => {
   });
 
   it('offers to open the worktree that has the branch checked out', async () => {
-    const tree = `${repos.dir}/tree`;
+    const tree = join(repos.dir, 'tree');
     git(repos.repo, 'worktree', 'add', '-q', '-b', 'topic', tree);
     const fake = setup([topic]);
     fake.choice = 'Open Worktree';
@@ -263,7 +264,7 @@ describe('ActionController', () => {
     fake.answers = ['feature/x', ''];
     fake.choice = 'Copy Path';
     await fake.send(worktreeAction());
-    const path = `${repos.repo}/.worktrees/feature-x`;
+    const path = join(repos.repo, '.worktrees', 'feature-x');
     expect(git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feature/x');
     expect(fake.dialogs[0]?.labels).toEqual(['feature/x', 'New branch…']);
     expect(fake.copied).toEqual([path]);
@@ -275,7 +276,7 @@ describe('ActionController', () => {
     fake.settings = { worktreeLocation: 'sibling', openWorktreeAfterCreate: 'newWindow' };
     fake.answers = ['New branch…', 'topic', ''];
     await fake.send(worktreeAction());
-    const path = `${repos.dir}/repo--topic`;
+    const path = join(repos.dir, 'repo--topic');
     expect(existsSync(path)).toBe(true);
     expect(fake.opened).toEqual([path]);
   });
@@ -314,7 +315,7 @@ describe('ActionController', () => {
   });
 
   it('removes the worktree of the branch after a confirmation', async () => {
-    const tree = `${repos.dir}/tree`;
+    const tree = join(repos.dir, 'tree');
     git(repos.repo, 'worktree', 'add', '-q', '-b', 'topic', tree);
     const fake = setup([topic]);
     fake.answers = ['preselected', 'Remove Worktree'];
@@ -324,7 +325,7 @@ describe('ActionController', () => {
   });
 
   it('does not remove a worktree with changes', async () => {
-    const tree = `${repos.dir}/tree`;
+    const tree = join(repos.dir, 'tree');
     git(repos.repo, 'worktree', 'add', '-q', '-b', 'topic', tree);
     write(tree, 'new.txt', 'new\n');
     const fake = setup([topic]);
