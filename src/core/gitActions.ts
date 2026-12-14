@@ -178,7 +178,7 @@ function collidesInCase(a: string, b: string): boolean {
 }
 
 /** A new worktree needs a path that is free or an empty folder (SPEC F7.3). */
-function assertFree(path: string): void {
+export function assertFree(path: string): void {
   let entries: string[];
   try {
     entries = readdirSync(path);

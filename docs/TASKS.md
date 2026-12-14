@@ -166,7 +166,7 @@ SPEC F8: merged check, commit count, remote deletion with lease, worktree remova
 
 Context menu on ref badges (and new commit menu entries), `refAction`, `canWrite`, `ActionController`, progress, errors, reload, fetch button.
 
-### [ ] T20 Dialogs and settings
+### [x] T20 Dialogs and settings
 
 QuickPick/InputBox/confirmation flows of F6 to F8, the two settings in `package.json`, restricted configurations.
 

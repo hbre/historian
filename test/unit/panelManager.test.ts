@@ -240,12 +240,16 @@ describe('readConfig', () => {
       externalDiffTool: ' bc ',
       openInNewWindow: true,
       pageSize: 50,
+      worktreeLocation: 'sibling',
+      openWorktreeAfterCreate: 'never',
     };
     expect(readConfig({ get: (key) => values[key] })).toEqual({
       defaultDiff: 'external',
       externalDiffTool: 'bc',
       openInNewWindow: true,
       pageSize: 50,
+      worktreeLocation: 'sibling',
+      openWorktreeAfterCreate: 'never',
     });
   });
 
@@ -255,6 +259,8 @@ describe('readConfig', () => {
       externalDiffTool: '',
       openInNewWindow: false,
       pageSize: 500,
+      worktreeLocation: 'inside',
+      openWorktreeAfterCreate: 'ask',
     };
     expect(readConfig({ get: () => undefined })).toEqual(defaults);
     for (const pageSize of [0, 1.5, -3, '10']) {

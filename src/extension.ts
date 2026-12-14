@@ -4,7 +4,7 @@ import { CONTENT_SCHEME, contentUriParts } from './core/contentUri';
 import { spawnDetached } from './core/externalGit';
 import { GitActions } from './core/gitActions';
 import { GitService } from './core/gitService';
-import { ActionController, type ActionHost } from './vscode/actionController';
+import { ActionController, type ActionHost, type Choice } from './vscode/actionController';
 import { readConfig } from './vscode/config';
 import { DetailController } from './vscode/detailController';
 import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService';
@@ -131,9 +131,43 @@ function createDiffHost(): DiffHost {
   };
 }
 
-function createActionHost(): ActionHost {
+/** Items of a QuickPick that keep the value of their choice. */
+function quickPickItems<T>(choices: Choice<T>[]) {
+  return choices.map(({ label, description, picked, value }) => ({
+    label,
+    description,
+    picked,
+    value,
+  }));
+}
+
+function createActionHost(config: ActionHost['config']): ActionHost {
   return {
     isTrusted,
+    config,
+    pick: async (title, choices) => {
+      const items = quickPickItems(choices);
+      const chosen = await vscode.window.showQuickPick(items, { title, ignoreFocusOut: true });
+      return chosen?.value;
+    },
+    pickMany: async (title, choices) => {
+      const chosen = await vscode.window.showQuickPick(quickPickItems(choices), {
+        title,
+        canPickMany: true,
+        ignoreFocusOut: true,
+      });
+      return chosen?.map((item) => item.value);
+    },
+    input: ({ title, value, validate }) =>
+      vscode.window.showInputBox({
+        title,
+        value,
+        validateInput: validate,
+        ignoreFocusOut: true,
+      }),
+    confirm: async ({ message, detail, button }) =>
+      (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button,
+    copy: (text) => vscode.env.clipboard.writeText(text),
     withProgress: (title, run) =>
       vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, run),
     showError: (message, ...buttons) => vscode.window.showErrorMessage(message, ...buttons),
@@ -161,7 +195,10 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     showRestricted,
   });
   // Writing actions run only for trusted repositories, so they use the unrestricted runner.
-  const actions = new ActionController(createActionHost(), (repo) => new GitActions(repo));
+  const actions = new ActionController(
+    createActionHost(diffHost.config),
+    (repo) => new GitActions(repo),
+  );
   const panels = new PanelManager({
     createPanel: (title) => {
       const panel = createPanel(context.extensionUri, title);

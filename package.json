@@ -44,9 +44,11 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode, and for repositories outside the workspace folders, the log and the internal diff between commits work. The external diff tool and the comparison with the working tree are disabled, because they can run commands configured in the repository.",
+      "description": "In Restricted Mode, and for repositories outside the workspace folders, the log and the internal diff between commits work. The external diff tool, the comparison with the working tree, fetch and all actions that change the repository are disabled, because they can run commands configured in the repository.",
       "restrictedConfigurations": [
-        "historian.externalDiffTool"
+        "historian.externalDiffTool",
+        "historian.worktreeLocation",
+        "historian.openWorktreeAfterCreate"
       ]
     }
   },
@@ -148,6 +150,34 @@
           "default": 500,
           "minimum": 1,
           "description": "Number of commits loaded per block."
+        },
+        "historian.worktreeLocation": {
+          "type": "string",
+          "enum": [
+            "inside",
+            "sibling"
+          ],
+          "enumDescriptions": [
+            "<main worktree>/.worktrees/<branch>",
+            "<main worktree>/../<repository>--<branch>"
+          ],
+          "default": "inside",
+          "description": "Folder proposed for a new worktree."
+        },
+        "historian.openWorktreeAfterCreate": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "newWindow",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Offer to open it or to copy its path",
+            "Open it in a new window",
+            "Only report where it was created"
+          ],
+          "default": "ask",
+          "description": "What happens after a new worktree was created."
         }
       }
     },
