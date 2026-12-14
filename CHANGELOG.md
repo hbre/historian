@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Context menus on ref badges and commits: switch (with stash and restore), detached checkout, new branch, new worktree, delete a branch locally and on the remote.
 - "Fetch" button (`git fetch --all --prune`).
