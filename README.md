@@ -101,7 +101,7 @@ This builds a `<next version>-dev.<time stamp>` package, installs it over the in
 npm run install:marketplace
 ```
 
-The scripts use `code`, `kiro` or `codium`, depending on the integrated terminal they run in, and `code` elsewhere. Set `HISTORIAN_IDE` to choose another CLI, for example `HISTORIAN_IDE=kiro npm run install:prerelease`. The CLI must be on your `PATH` (command palette: "Shell Command: Install ... command in PATH"). Reload the window afterwards.
+The scripts use `code`, `kiro` or `codium`, depending on the integrated terminal they run in, and `code` elsewhere. Set `HISTORIAN_IDE` to choose another CLI (`code`, `code-insiders`, `codium`, `codium-insiders`, `kiro`, `cursor` or `windsurf`), for example `HISTORIAN_IDE=kiro npm run install:prerelease`. The CLI must be on your `PATH` (command palette: "Shell Command: Install ... command in PATH"). Reload the window afterwards.
 
 In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs automatically beforehand).
 
