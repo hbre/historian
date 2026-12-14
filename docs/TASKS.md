@@ -170,7 +170,7 @@ Context menu on ref badges (and new commit menu entries), `refAction`, `canWrite
 
 QuickPick/InputBox/confirmation flows of F6 to F8, the two settings in `package.json`, restricted configurations.
 
-### [ ] T21 Integration tests, acceptance, README
+### [x] T21 Integration tests, acceptance, README
 
 Integration tests for the message flow, ACCEPTANCE.md for iteration 2, README.
 

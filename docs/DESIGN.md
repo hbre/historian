@@ -473,3 +473,5 @@ Both settings decide where files are written or opened and are restricted config
 ### Tests
 
 `GitActions` is tested in Vitest against real Git with temporary repositories, including a bare repository as remote (no network).
+
+Implementation (T21): `test/unit/actionController.test.ts` runs the dialog flows against real Git with a stand-in `ActionHost`. `test/integration/actions.test.ts` covers only what needs no dialog (switch, fetch, the refusal outside the workspace). Menus, dialogs and Workspace Trust are checked by hand ([ACCEPTANCE.md](ACCEPTANCE.md), iteration 2).
