@@ -3,6 +3,7 @@
 bin/**
 .vscode/**
 .vscode-test/**
+scripts/**
 .claude/**
 src/**
 test/**

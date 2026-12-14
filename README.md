@@ -74,14 +74,19 @@ npm ci
 pre-commit install
 ```
 
-To install a locally built package:
+To try the current state in your installed VS Code:
 
 ```bash
-npm run package
-code --install-extension historian-for-git-*.vsix
+npm run install:prerelease
 ```
 
-If `code` is not on your `PATH`, run "Shell Command: Install 'code' command in PATH" from the command palette, or use "Extensions: Install from VSIX...". After an update run the same commands again (add `--force` if the version did not change) and reload the window.
+This builds a `<next version>-dev.<time stamp>` package, installs it over the installed version and checks the result. `package.json` is not changed. To go back to the released version:
+
+```bash
+npm run install:marketplace
+```
+
+Both need `code` on your `PATH` (run "Shell Command: Install 'code' command in PATH" from the command palette). Reload the window afterwards.
 
 In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs automatically beforehand).
 
