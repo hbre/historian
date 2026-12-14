@@ -2,7 +2,6 @@
 // without a dialog: a test cannot answer a QuickPick or a modal warning. The dialog flows are
 // covered by test/unit/actionController.test.ts.
 import * as assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { Ref } from '../../src/shared/types';
@@ -89,8 +88,8 @@ suite('Git actions', () => {
         postedCommits(panel).some((c) => c.refs.some((r) => r.name === 'upstream/only-remote')),
       );
     } finally {
+      // The bare repository goes with the temporary directory (.vscode-test.mjs).
       git(repo, 'remote', 'remove', 'upstream');
-      rmSync(remote, { recursive: true, force: true });
     }
   });
 
