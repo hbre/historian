@@ -287,7 +287,7 @@ Changes from T14 (found in the packaged extension):
 
 - Every row is its own flex line, so no column width may depend on the content: the message has basis 0 (at least 14em), author and date have fixed bases.
 - `historian.openInNewWindow` moves the panel only after the first list for the first `ready` was posted (`LogPanelOptions.onReady`; a preview counts, so does an error instead of the list), and reveals it before. A webview moved while it still loads stays blank in the new window. The move reloads the webview, so the list is read a second time; a read that is still running is stopped and started again.
-- The `.vsix` contains `dist/`, `package.json`, the README and `images/` (its screenshots). The extension page of a locally installed `.vsix` shows no README images (VS Code resolves no relative paths there and strips `data:` URIs); they show in the repository.
+- The `.vsix` contains `dist/`, `package.json`, the README and the icon in `images/`. The screenshots `images/*.webp` are excluded in `.vscodeignore`: the extension page of a locally installed `.vsix` shows no README images (VS Code resolves no relative paths there and strips `data:` URIs), and the Marketplace resolves the README links against the repository. They show in the repository.
 
 ## Diffs
 
