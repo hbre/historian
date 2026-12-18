@@ -1,7 +1,7 @@
 // One log view per (repo, path) (SPEC F2.1, F2.2). No runtime `vscode` import: the panel is
 // created by a factory (extension.ts), so the bookkeeping is testable with Vitest.
 import { basename } from 'node:path';
-import type { ToHost } from '../shared/protocol';
+import type { ToHost, ToWebview } from '../shared/protocol';
 import type { Commit, ViewOptions } from '../shared/types';
 import type { GitService, LogStream } from '../core/gitService';
 import type { LaunchRequest } from '../core/launchRequest';
@@ -24,6 +24,8 @@ export interface PanelHandle {
   webview: PanelWebview;
   assets: WebviewAssets;
   reveal(): void;
+  /** Whether this is the active editor (the one with the focus in its group). */
+  readonly active: boolean;
   /** Moves the panel, which must be the active editor, into its own window. */
   moveToNewWindow(): PromiseLike<unknown>;
   onDidDispose(listener: () => void): unknown;
@@ -236,6 +238,12 @@ export class PanelManager {
       logPanel.dispose();
       abort.abort();
     });
+  }
+
+  /** Sends `Alt+Left`/`Alt+Right` to the active view; without one nothing happens. */
+  navigateHistory(direction: 'back' | 'forward'): void {
+    const panel = [...this.panels.values()].find((p) => p.active);
+    void panel?.webview.postMessage({ type: 'navigateHistory', direction } satisfies ToWebview);
   }
 
   /** Whether a view of this repository is open. */

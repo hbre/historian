@@ -43,6 +43,9 @@ function createPanel(extensionUri: vscode.Uri, title: string): PanelHandle {
     webview: panel.webview,
     assets: { scriptUri: asset('main.js'), styleUri: asset('main.css') },
     reveal: () => panel.reveal(),
+    get active() {
+      return panel.active;
+    },
     moveToNewWindow: () => vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow'),
     onDidDispose: (listener) => panel.onDidDispose(listener),
     dispose: () => panel.dispose(),
@@ -359,6 +362,12 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     ),
     vscode.commands.registerCommand('historian.showFileLog', (uri?: vscode.Uri) =>
       launch.showFileLog(localPath(uri ?? vscode.window.activeTextEditor?.document.uri)),
+    ),
+    // Bound to `Alt+Left`/`Alt+Right` while a log is active; the webview host also forwards the
+    // keys to the workbench, which would navigate the editor history.
+    vscode.commands.registerCommand('historian.historyBack', () => panels.navigateHistory('back')),
+    vscode.commands.registerCommand('historian.historyForward', () =>
+      panels.navigateHistory('forward'),
     ),
     // `source` is a repository of the view in the activity bar (URI) or of Source Control.
     vscode.commands.registerCommand(

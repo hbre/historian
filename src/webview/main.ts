@@ -11,7 +11,7 @@ import { showContextMenu, type MenuItem } from './contextMenu';
 import { DetailView } from './detailView';
 import { externalDiffEntry, fileMenuEntries, WORKING_TREE_DIR_DIFF } from './detailModel';
 import { FilterBar } from './filterBar';
-import { historyKey, parsePastedHash } from './goToModel';
+import { parsePastedHash } from './goToModel';
 import { emptyHistory, stepBack, stepForward, visit, type History } from './history';
 import { emptyListMessage, showLogOf } from './filterModel';
 import { shouldLoadMore } from './listModel';
@@ -402,19 +402,6 @@ elements.forward.addEventListener('click', () => navigate('forward'));
 elements.goTo.addEventListener('click', () => post({ type: 'goTo' }));
 elements.goToCancel.addEventListener('click', () => post({ type: 'cancelGoTo' }));
 
-// Alt+Left and Alt+Right, not inside text fields (there they move the cursor).
-document.addEventListener('keydown', (event) => {
-  const direction = historyKey(event);
-  const target = event.target;
-  const editing =
-    target instanceof HTMLElement &&
-    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
-  if (direction !== undefined && !editing) {
-    event.preventDefault();
-    navigate(direction);
-  }
-});
-
 // Pasting a hash while the list has the focus does the same as "Go to…".
 document.addEventListener('paste', (event) => {
   if (!(event.target instanceof Node) || !elements.list.contains(event.target)) {
@@ -441,6 +428,17 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
     return;
   }
   const message = data as ToWebview;
+  if (message.type === 'navigateHistory') {
+    // From the keybindings `Alt+Left`/`Alt+Right`; in a text field they are cursor keys.
+    const target = document.activeElement;
+    const editing =
+      target instanceof HTMLElement &&
+      (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+    if (!editing) {
+      navigate(message.direction);
+    }
+    return;
+  }
   setState(applyMessage(state, message));
   runPendingDirDiff();
   const request = requestAfter(state, message);

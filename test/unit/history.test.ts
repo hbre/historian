@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parsePastedHash, historyKey } from '../../src/webview/goToModel';
+import { parsePastedHash } from '../../src/webview/goToModel';
 import {
   emptyHistory,
   MAX_HISTORY,
@@ -86,22 +86,5 @@ describe('parsePastedHash', () => {
     ]) {
       expect(parsePastedHash(text)).toBeUndefined();
     }
-  });
-});
-
-describe('historyKey', () => {
-  const key = (
-    k: string,
-    mods: Partial<Record<'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey', boolean>>,
-  ) =>
-    historyKey({ key: k, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...mods });
-
-  it('maps Alt+Left and Alt+Right only', () => {
-    expect(key('ArrowLeft', { altKey: true })).toBe('back');
-    expect(key('ArrowRight', { altKey: true })).toBe('forward');
-    expect(key('ArrowLeft', {})).toBeUndefined();
-    expect(key('ArrowLeft', { altKey: true, shiftKey: true })).toBeUndefined();
-    expect(key('ArrowLeft', { altKey: true, ctrlKey: true })).toBeUndefined();
-    expect(key('ArrowUp', { altKey: true })).toBeUndefined();
   });
 });

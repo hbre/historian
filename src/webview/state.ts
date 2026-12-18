@@ -205,6 +205,9 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
         error: undefined,
       };
     }
+    case 'navigateHistory':
+      // Handled by main.ts (it needs the history); no change of the list.
+      return state;
     case 'error':
       return { ...state, loading: false, loadMorePending: false, error: message.message };
     case 'files': {

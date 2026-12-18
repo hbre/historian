@@ -83,6 +83,8 @@ export type ToWebview =
   | { type: 'detailError'; message: string }
   // Select this commit of the list and scroll to it (answer of `goTo`).
   | { type: 'reveal'; hash: string }
+  // `Alt+Left`/`Alt+Right` (commands `historian.historyBack`/`historyForward`) while this view is active.
+  | { type: 'navigateHistory'; direction: 'back' | 'forward' }
   // A "Go to…" is loading the list (`active`) or has ended; the webview offers "Cancel".
   | { type: 'goToProgress'; active: boolean }
   | {

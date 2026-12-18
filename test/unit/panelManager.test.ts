@@ -64,6 +64,7 @@ function setup(
     title: string;
     revealed: number;
     moved: number;
+    active: boolean;
     posted: ToWebview[];
     send(message: unknown): void;
     close(): void;
@@ -77,6 +78,7 @@ function setup(
         title,
         revealed: 0,
         moved: 0,
+        active: false,
         posted: [] as ToWebview[],
         send: (message: unknown) => receive(message),
         close: () => disposed(),
@@ -97,6 +99,9 @@ function setup(
         },
         assets: { scriptUri: 's', styleUri: 'c' },
         reveal: () => fake.revealed++,
+        get active() {
+          return fake.active;
+        },
         moveToNewWindow: async () => fake.moved++,
         onDidDispose: (listener) => (disposed = listener),
         dispose: () => fake.close(),
@@ -117,6 +122,19 @@ describe('PanelManager', () => {
   it('titles the panel after the repository or the file', () => {
     expect(panelTitle({ repo: '/x/repo' })).toBe('Log: repo');
     expect(panelTitle({ repo: '/x/repo', path: 'src/a.txt' })).toBe('Log: a.txt');
+  });
+
+  it('sends history keys only to the active view', async () => {
+    const { manager, panels } = setup();
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    manager.navigateHistory('back');
+    expect(panels.flatMap((p) => p.posted.filter((m) => m.type === 'navigateHistory'))).toEqual([]);
+    panels[1]!.active = true;
+    manager.navigateHistory('forward');
+    expect(panels[0]?.posted.some((m) => m.type === 'navigateHistory')).toBe(false);
+    expect(panels[1]?.posted.at(-1)).toEqual({ type: 'navigateHistory', direction: 'forward' });
+    manager.dispose();
   });
 
   it('keeps one panel per repository and path until it is closed', async () => {

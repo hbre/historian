@@ -60,7 +60,7 @@ In the log of `/tmp/hist-demo`:
 
 - [ ] **Keyboard:** arrows, `Home`, `End`, page keys move the selection in the commit list and the file list; `Enter` on a file opens the diff. The context menu closes with `Escape` or a click elsewhere.
 - [ ] **Splitter:** drag it up and down, also with arrow keys when it has the focus. Both areas stay visible; the height is kept while the tab is hidden.
-- [ ] **Search and scope:** `author:grace`, then a hash prefix, then clear the field (graph returns). Untick "All branches": the "Docs" commits disappear. "Refresh" after a new commit shows it and keeps the selection.
+- [ ] **Search and scope:** `author:grace`, then a hash prefix, then clear the field (graph returns). Choose "Current branch" in the branch selector: the "Docs" commits disappear. "Refresh" after a new commit shows it and keeps the selection.
 - [ ] **Theme:** switch between a light, a dark and a high contrast theme (`Cmd+K Cmd+T`) with the log open. Text, badges, graph, selection and menus stay readable without reloading.
 - [ ] **Entry points:** `Cmd+Alt+L`, "Historian: Show Log" in the command palette, "Show Log" in the context menu of a file in the Explorer and of an editor tab.
 - [ ] **`historian.openInNewWindow`:** enable it and open the log again (close the old tab first). The view moves into its own window, shows the commits, and a double-click opens the diff there. Disable it afterwards.
@@ -174,7 +174,7 @@ For the large repository (criterion 2) use the 100,000 commit repository from `t
 - [ ] Filters combine: a branch, a date range and a search together show the intersection.
 - [ ] "Clear" resets all of them. Close and reopen the view: the filters are gone.
 
-## 2. View options (F10, criteria 3)
+## 2. View options (F10, criterion 3)
 
 - [ ] "First parent" and "No merges" show the commits of `git log --first-parent` and `--no-merges`; "No merges" hides the graph.
 - [ ] "Labeled commits only" keeps commits with a branch or tag.
@@ -195,13 +195,13 @@ For the large repository (criterion 2) use the 100,000 commit repository from `t
 - [ ] Right-click a file of a commit: "Show log of this file" opens the log of the path.
 - [ ] "Save this version as…" writes the version of that commit to the chosen file and nothing else; cancelling the dialog writes nothing. It is disabled for a deleted file.
 - [ ] "Compare with working file" opens the diff of the commit's version against the current file.
-- [ ] "Open working file" and "Reveal in Explorer" work for files that exist, and are disabled for files that do not.
+- [ ] "Open working file" and "Reveal in Explorer" work for files that exist. They are disabled for deleted files in the working tree list; otherwise a message says the file does not exist in the working tree.
 
 ## 5. Navigation and commit information (F13, criterion 2)
 
 - [ ] A parent hash in the detail area is a link; clicking selects and scrolls to the parent. A merge commit has several links.
 - [ ] Back and forward buttons walk through the selected commits.
-- [ ] `Alt+Left` and `Alt+Right` (`Option+Left`/`Right` on macOS) with the log focused go back and forward, and the editor's own back navigation does **not** also fire (the active editor does not change, no earlier cursor position is restored). Check this with another editor open and with navigation history in it. In the text fields of the toolbar, the keys move the cursor and do not navigate.
+- [ ] `Alt+Left` and `Alt+Right` (`Option+Left`/`Right` on macOS) with the log focused go back and forward, and the editor's own back navigation does **not** also fire (the active editor does not change, no earlier cursor position is restored). Check this with another editor open and with navigation history in it. In the text fields of the toolbar, the keys move the cursor and do not navigate. (They are the keybindings of `historian.historyBack`/`historyForward`, active only while a log is the active editor.)
 - [ ] "Go to…" with a full hash, a prefix, `v1.0`, `main` and `HEAD` selects the commit. Pasting a hash while the list has the focus does the same. An unknown name says so and keeps the list.
 - [ ] In the large repository: "Go to…" of a commit near the end shows a progress notification, the first view stays under 1 s, and "Cancel" (notification and toolbar) ends it at once; the list stays usable and no `git` process keeps running (`ps`).
 - [ ] With a filter that leaves the commit out, "Go to…" says that the commit is not part of the list.

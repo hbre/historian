@@ -66,7 +66,7 @@ Targets: SPEC acceptance criterion 2 of iteration 3 (first view under 1 s in a r
 
 - Machine: MacBook Pro M1 Pro (10 cores, 16 GB), macOS 27.3, Git 2.56.1, Node 26.15, warm file cache. (The numbers of the section above were taken with Git 2.54.0 and are not comparable one to one.)
 - Repository: the synthetic 100,000 commit repository (`test/perf/make-big-repo.mjs <target> 100000`), about 600 tags. The 1.2 million repository was not generated for this iteration.
-- `node test/perf/iteration3.mjs <repo> [--write-commit-graph]` (median of 3, `RUNS` changes that): the real `LogPanel` and `GitService` on a fake webview, driven by the messages of the webview (`setFilter`, `setView`, `goTo`). The time runs from the message to the first `commits` block of the new list (a preview counts as the first rows). No VS Code, so the time to paint is not included. The script creates and removes one untracked file in the repository and, with `--write-commit-graph`, writes a commit-graph into it.
+- `node test/perf/iteration3.mjs <repo> [--write-commit-graph]` (median of 3, `RUNS` changes that): the real `LogPanel` and `GitService` on a fake webview, driven by the messages of the webview (`setFilter`, `setView`, `goTo`). The time runs from the message to the first `commits` block of the new list (a preview counts as the first rows). No VS Code, so the time to paint is not included. The script creates and removes one untracked file in the repository and, with `--write-commit-graph`, writes a commit-graph into it. That `git commit-graph write` uses `--changed-paths` (Bloom filters), which speeds up path-limited timings; they are not comparable to a graph without them.
 - Block size 500 (`historian.pageSize` default).
 
 ## Results
