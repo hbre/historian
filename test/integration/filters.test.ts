@@ -258,10 +258,15 @@ suite('Filters, view options and file actions', () => {
     const readme = join(repo, 'README.md');
 
     // F12.3: the version of the commit against the working file, in the internal diff.
+    // `fsPath` of a Uri is normalised (drive letter in lower case on Windows), a joined path is not.
+    const readmeFsPath = vscode.Uri.file(readme).fsPath;
     panel.send({ type: 'fileAction', action: 'compareWorking', hash: list.right, path: file.path });
     const input = await waitFor('the diff editor', () => {
       for (const tab of vscode.window.tabGroups.all.flatMap((group) => group.tabs)) {
-        if (tab.input instanceof vscode.TabInputTextDiff && tab.input.modified.fsPath === readme) {
+        if (
+          tab.input instanceof vscode.TabInputTextDiff &&
+          tab.input.modified.fsPath === readmeFsPath
+        ) {
           return tab.input;
         }
       }
