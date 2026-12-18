@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GitService } from '../../src/core/gitService';
 import { loadUntil, parseContainedIn } from '../../src/core/lookups';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { mergeWorkingTree } from '../../src/core/workingTree';
 import { commit, git, makeRepos, runner, write, type Repos } from './actionRepo';
 
@@ -100,6 +102,28 @@ describe('workingTreeFiles', () => {
     );
   });
 
+  it('keeps both entries for a file removed from the index but still on disk', async () => {
+    commit(repos.repo, 'keep.txt', 'k\n');
+    git(repos.repo, 'rm', '-q', '--cached', 'keep.txt');
+    const files = await service.workingTreeFiles();
+    expect(files).toEqual([
+      { status: 'D', path: 'keep.txt' },
+      { status: 'A', path: 'keep.txt', untracked: true },
+    ]);
+  });
+
+  it('skips an untracked nested repository', async () => {
+    const nested = join(repos.repo, 'nested');
+    mkdirSync(nested);
+    git(nested, 'init', '-q');
+    write(repos.repo, 'nested/a.txt', 'a\n');
+    git(nested, 'add', 'a.txt');
+    git(nested, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x');
+    write(repos.repo, 'plain.txt', 'p\n');
+    expect((await service.workingTreeFiles()).map((f) => f.path)).toEqual(['plain.txt']);
+    expect(mergeWorkingTree('', '', 'nested/\0')).toEqual([]);
+  });
+
   it('mergeWorkingTree adds a conflicted path missing from the HEAD diff', () => {
     expect(mergeWorkingTree('', 'x.txt\0', '')).toEqual([{ status: 'U', path: 'x.txt' }]);
   });
@@ -165,12 +189,20 @@ describe('loadUntil', () => {
   it('reads blocks up to the commit and reports them', async () => {
     const hashes = await history();
     const stream = service.openLog({ skip: 0, allBranches: false });
+    let closed = 0;
+    const close = stream.close.bind(stream);
+    stream.close = () => {
+      closed++;
+      close();
+    };
     const blocks: number[] = [];
     const result = await loadUntil(stream, hashes[0] ?? '', {
       blockSize: 4,
       onBlock: (block) => blocks.push(block.length),
     });
     expect(result.status).toBe('found');
+    expect(closed).toBe(0);
+    stream.close();
     expect(result.commits).toHaveLength(10);
     expect(blocks).toEqual([4, 4, 2]);
   });
@@ -195,6 +227,12 @@ describe('loadUntil', () => {
     const hashes = await history();
     const controller = new AbortController();
     const stream = service.openLog({ skip: 0, allBranches: false });
+    let closed = 0;
+    const close = stream.close.bind(stream);
+    stream.close = () => {
+      closed++;
+      close();
+    };
     const result = await loadUntil(stream, hashes[0] ?? '', {
       blockSize: 2,
       signal: controller.signal,
@@ -202,5 +240,6 @@ describe('loadUntil', () => {
     });
     expect(result.status).toBe('cancelled');
     expect(result.commits).toHaveLength(2);
+    expect(closed).toBeGreaterThan(0);
   });
 });

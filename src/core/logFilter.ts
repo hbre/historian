@@ -51,12 +51,14 @@ function parseDay(text: string): [number, number, number] {
 /**
  * The date range of the filter fields (`YYYY-MM-DD`, local days, both inclusive, each optional;
  * an empty text counts as not set). Throws for malformed days or a "To" before "From".
+ * Days before 1970-01-01 (negative Unix seconds): `since` is clamped to 0; a "To" that ends before
+ * the epoch cannot match any commit, so the result is `{ empty: true }` (no `since`/`until`).
  */
 export function dateRange(
   from: string | undefined,
   to: string | undefined,
-): { since?: number; until?: number } {
-  const result: { since?: number; until?: number } = {};
+): { since?: number; until?: number; empty?: true } {
+  const result: { since?: number; until?: number; empty?: true } = {};
   if (from !== undefined && from.trim() !== '') {
     result.since = startOfLocalDay(...parseDay(from));
   }
@@ -65,6 +67,12 @@ export function dateRange(
   }
   if (result.since !== undefined && result.until !== undefined && result.since > result.until) {
     throw new Error('"To" is before "From"');
+  }
+  if (result.until !== undefined && result.until < 0) {
+    return { empty: true };
+  }
+  if (result.since !== undefined && result.since < 0) {
+    result.since = 0;
   }
   return result;
 }
@@ -123,26 +131,32 @@ export function normalizeView(view: Partial<ViewOptions> | undefined): ViewOptio
   };
 }
 
-/** `true` if the search, date range, "No merges" or "Follow renames" is active (SPEC F10.6). */
-export function hidesGraph(filter: LogFilter, view: ViewOptions, followActive = true): boolean {
+/**
+ * `true` if the search, date range, "No merges", "Follow renames" or a range scope (`A..B`,
+ * `A...B`) is active (SPEC F10.6). "Follow renames" only counts when the log has a `path`.
+ */
+export function hidesGraph(filter: LogFilter, view: ViewOptions, path?: string): boolean {
+  const range = filter.scope.kind === 'refs' ? filter.scope.range : undefined;
   return (
     parseLogSearch(filter.search) !== undefined ||
     filter.since !== undefined ||
     filter.until !== undefined ||
     view.noMerges ||
-    (view.followRenames && followActive)
+    (view.followRenames && canFollow(path)) ||
+    range === 'exclude' ||
+    range === 'symmetric'
   );
 }
 
 /**
- * Whether the graph is shown (DESIGN "Decisions"): hidden for search, date range, no merges and
- * follow; shown for scope, first parent and labeled only.
+ * Whether the graph is shown (DESIGN "Decisions"): hidden for search, date range, no merges,
+ * follow and the range scopes `A..B`/`A...B` (excluded parents would leave open lanes); shown for
+ * other scopes, first parent and labeled only.
  *
- * @param followActive "Follow renames" only applies to the log of a single file; pass `false`
- *   when the log has no path (the option is then ignored, see `logOptions`).
+ * @param path path of the log; "Follow renames" is ignored without one (see `logOptions`)
  */
-export function isGraphVisible(filter: LogFilter, view: ViewOptions, followActive = true): boolean {
-  return !hidesGraph(filter, view, followActive);
+export function isGraphVisible(filter: LogFilter, view: ViewOptions, path?: string): boolean {
+  return !hidesGraph(filter, view, path);
 }
 
 /** Parents the graph layout uses: only the first one with "First parent". */

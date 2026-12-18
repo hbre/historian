@@ -4,7 +4,9 @@
 // - `parseContainedIn` takes the full ref names; `refs/remotes/<remote>/HEAD` is skipped (symbolic
 //   alias of a branch). Names are returned short, sorted.
 // - `loadUntil` reads the stream of the current (filtered) list block by block until the target
-//   hash appears. Cancelling (`signal`) closes the stream; blocks already delivered stay valid.
+//   hash appears. The caller owns the stream: `loadUntil` closes it only on cancel
+//   (`signal`) and on a read error, so after `found`/`notInList` it can be read on (and must be
+//   closed by the caller). Blocks already delivered stay valid.
 //   The end of the stream without the hash means "not part of the filtered list".
 
 import type { Commit } from '../shared/types';
@@ -45,7 +47,7 @@ export type LoadUntilResult =
  * Reads `stream` until `hash` is among the commits.
  *
  * @param onBlock called with each block as it arrives (so the view can show it at once)
- * @param signal cancels; the stream is closed
+ * @param signal cancels; the stream is closed (also on a read error; otherwise the caller closes it)
  * @returns all commits read; for `found` the last one of them is in the block that holds the hash
  */
 export async function loadUntil(
@@ -70,6 +72,7 @@ export async function loadUntil(
         if (aborted()) {
           return { status: 'cancelled', commits };
         }
+        stream.close();
         throw error;
       }
       if (aborted()) {
@@ -88,6 +91,5 @@ export async function loadUntil(
     }
   } finally {
     signal?.removeEventListener('abort', stop);
-    stream.close();
   }
 }

@@ -183,7 +183,7 @@ A "View" menu in the toolbar. The options are remembered per repository.
 - F10.3 "Labeled commits only": commits with a branch or tag (Git may keep a few commits needed to connect them).
 - F10.4 "Follow renames": only in the log of a single file; the history continues under earlier names.
 - F10.5 "Labels": local branches, remote branches and tags can each be hidden. This changes only the badges, not the commits shown. The current branch and HEAD are always shown.
-- F10.6 The graph is hidden while a search, a date range, "No merges" or "Follow renames" is active.
+- F10.6 The graph is hidden while a search, a date range, "No merges", "Follow renames" or a range scope (`A..B`, `A...B`) is active.
 
 ### F11 Working tree changes
 

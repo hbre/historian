@@ -537,6 +537,11 @@ Implementation (T23): `BlockQuery.view` takes the result of `logOptions` and is 
 - **`--follow` cannot be paged with `--skip`** (verified with Git 2.54: `--skip=2` returns other records than the third onwards). With follow, a restarted stream reads from the beginning and discards the records already delivered; `--skip` is never passed. `--follow` needs exactly one path that is a file, and no `--parents`.
 - **First parent:** `%P` still lists all parents, so the graph layout gets `parents.slice(0, 1)`; otherwise a lane stays open for every merged branch. The details and diffs keep using all parents.
 - **Graph visibility** is decided in one place (`logFilter.ts`): hidden for search, date range, no merges and follow (parents are not rewritten there, or not reliably); shown for scope, first parent and labeled only.
+- **R6 review fixes:**
+  - The graph is also hidden for the range scopes `exclude` (`A..B`) and `symmetric` (`A...B`): the layout would keep one open lane per excluded parent. `hidesGraph`/`isGraphVisible` take the log `path` (not a `followActive` flag) and apply `canFollow(path)` internally, like `logOptions`.
+  - `mergeWorkingTree` keys untracked entries separately from tracked ones, so `git rm --cached f` (still on disk) yields both `D` and untracked `A`, as `git status`. Untracked directories (nested repositories, printed as `dir/`) are skipped: there is nothing to diff, and no `directory` flag is added to `FileChange`.
+  - `dateRange` clamps `since` to 0 for days before 1970 and returns `{ empty: true }` (no throw) when "To" ends before the epoch.
+  - `loadUntil` does not close the stream on `found`/`notInList`: the caller owns the stream lifetime and may read on (e.g. to continue paging); it is closed only on cancel and on a read error.
 - **Preview** in date order (T13) only for the unfiltered list, as today.
 - **Hidden labels** are filtered in the webview; "Labeled commits only" always uses all decorations.
 - **Working tree row** is requested after the first block and sent in its own message, so that a large `ls-files` never delays the log. It is not a `Commit`: no hash, no lane, revision `WORKTREE`. Untracked files have status `A` and `untracked: true`; their left side is empty. The diff of this list runs filters, therefore only in trusted repositories (as `filesVsWorktree`).

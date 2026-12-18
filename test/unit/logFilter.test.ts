@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { LogFilter, Ref, ViewOptions } from '../../src/shared/types';
+import type { LogFilter, LogScope, Ref, ViewOptions } from '../../src/shared/types';
 import {
   DEFAULT_FILTER,
   DEFAULT_VIEW_OPTIONS,
@@ -59,6 +59,13 @@ describe('date range', () => {
     expect(dateRange('2024-01-01', undefined)).toEqual({ since: startOfLocalDay(2024, 1, 1) });
     expect(dateRange('', '2024-01-01')).toEqual({ until: endOfLocalDay(2024, 1, 1) });
     expect(dateRange(undefined, '  ')).toEqual({});
+  });
+
+  it('clamps days before 1970 and returns an empty range when "To" is before the epoch', () => {
+    expect(dateRange('1960-05-01', '1999-01-01').since).toBe(0);
+    expect(dateRange('1960-05-01', undefined)).toEqual({ since: 0 });
+    expect(dateRange(undefined, '1960-05-01')).toEqual({ empty: true });
+    expect(dateRange('1950-01-01', '1960-05-01')).toEqual({ empty: true });
   });
 
   it('rejects malformed days, impossible days and To before From', () => {
@@ -212,11 +219,18 @@ describe('isGraphVisible', () => {
     expect(isGraphVisible(filter({ since: 1 }), view())).toBe(false);
     expect(isGraphVisible(filter({ until: 1 }), view())).toBe(false);
     expect(isGraphVisible(DEFAULT_FILTER, view({ noMerges: true }))).toBe(false);
-    expect(isGraphVisible(DEFAULT_FILTER, view({ followRenames: true }))).toBe(false);
+    expect(isGraphVisible(DEFAULT_FILTER, view({ followRenames: true }), 'a.txt')).toBe(false);
+    for (const range of ['exclude', 'symmetric'] as const) {
+      const scope: LogScope = { kind: 'refs', refs: ['a', 'b'], range };
+      expect(isGraphVisible(filter({ scope }), view())).toBe(false);
+    }
+    const both: LogScope = { kind: 'refs', refs: ['a', 'b'], range: 'both' };
+    expect(isGraphVisible(filter({ scope: both }), view())).toBe(true);
   });
 
   it('ignores follow when the log has no single file, and an empty search', () => {
-    expect(isGraphVisible(DEFAULT_FILTER, view({ followRenames: true }), false)).toBe(true);
+    expect(isGraphVisible(DEFAULT_FILTER, view({ followRenames: true }))).toBe(true);
+    expect(isGraphVisible(DEFAULT_FILTER, view({ followRenames: true }), '')).toBe(true);
     expect(isGraphVisible(filter({ search: search('   ') }), view())).toBe(true);
   });
 });

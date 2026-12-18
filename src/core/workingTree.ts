@@ -4,7 +4,11 @@
 // Decisions:
 // - `git diff HEAD` lists a conflicted file as `M`; the `--diff-filter=U` list overrides that.
 //   A conflicted path missing from the HEAD diff is added as `U`.
-// - Untracked files get status `A`, `untracked: true`; paths already listed (tracked) are skipped.
+// - Untracked files get status `A`, `untracked: true`. They are keyed separately from tracked
+//   entries: a file removed from the index and still on disk (`git rm --cached f`) is listed twice
+//   (`D` and untracked `A`), as `git status` does.
+// - Untracked directories (`ls-files --others` prints a nested repository as `dir/`) are skipped:
+//   there is nothing to diff.
 // - Result is sorted by path, as the file list of a commit.
 
 import type { FileChange } from '../shared/types';
@@ -32,8 +36,8 @@ export function mergeWorkingTree(
     byPath.set(path, { status: 'U', path });
   }
   for (const path of splitPaths(untracked)) {
-    if (!byPath.has(path)) {
-      byPath.set(path, { status: 'A', path, untracked: true });
+    if (!path.endsWith('/')) {
+      byPath.set(`\0untracked:${path}`, { status: 'A', path, untracked: true });
     }
   }
   return [...byPath.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
