@@ -206,7 +206,7 @@ Needs waves 5 and 6 merged (same files: protocol, `logPanel.ts`, context menus).
 
 SPEC F9 and F10 in the webview and `LogPanel`, ref picker, stored view options.
 
-### [ ] T26 Working tree row and file actions
+### [x] T26 Working tree row and file actions
 
 SPEC F11 and F12, including Restricted Mode.
 

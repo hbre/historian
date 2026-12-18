@@ -536,3 +536,8 @@ body {
   margin-top: 4px;
   padding-top: 6px;
 }
+
+/* The row "Working tree changes" (SPEC F11) */
+.commit-row.working-row .cell-message {
+  font-style: italic;
+}

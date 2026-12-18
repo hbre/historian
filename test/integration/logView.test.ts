@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { FileChange } from '../../src/shared/types';
@@ -180,5 +181,50 @@ suite('Log view', () => {
     const diff = await openDiff(panel, list.left, list.right, file);
     assert.equal(diff.before, '');
     assert.equal(diff.after, 'Feature\n');
+  });
+  test('the working tree row lists the changes, shows their diff and leaves the repository alone (SPEC F11)', async () => {
+    const readme = join(repo, 'README.md');
+    const before = readFileSync(readme, 'utf8');
+    const extra = join(repo, 'untracked-extra.txt');
+    try {
+      writeFileSync(readme, `${before}changed\n`);
+      writeFileSync(extra, 'extra\n');
+      const status = git(repo, 'status', '--porcelain');
+      const panel = await open('historian.showLog');
+      await loadedHashes(panel);
+      await waitFor('the working tree row', () =>
+        panel.posted.some((p) => p.message.type === 'workingTree' && p.message.present),
+      );
+
+      panel.send({ type: 'selectWorkingTree' });
+      const list = await waitFor(
+        'the working tree file list',
+        () =>
+          panel.posted.flatMap((p) =>
+            p.message.type === 'files' && p.message.right === 'WORKTREE' ? [p.message] : [],
+          )[0],
+      );
+      assert.deepEqual(
+        list.files.map((f) => [f.status, f.path, f.untracked ?? false]),
+        [
+          ['M', 'README.md', false],
+          ['A', 'untracked-extra.txt', true],
+        ],
+      );
+      const file = list.files[0] as FileChange;
+      const diff = await openDiff(panel, list.left, list.right, file);
+      assert.equal(diff.before, git(repo, 'show', 'HEAD:README.md'));
+      assert.equal(diff.after, `${before}changed\n`);
+
+      // F12: "Show log of this file" opens a second view for the path.
+      const count = api.panels.length;
+      panel.send({ type: 'fileAction', action: 'log', hash: list.right, path: 'README.md' });
+      await waitFor('the file log', () => api.panels.length === count + 1);
+      assert.equal(api.panels[count]?.title, 'Log: README.md');
+      assert.equal(git(repo, 'status', '--porcelain'), status);
+    } finally {
+      writeFileSync(readme, before);
+      rmSync(extra, { force: true });
+    }
   });
 });

@@ -29,6 +29,7 @@ import {
   filesOfCommit as filesOfCommitArgs,
   filesVsWorktree as filesVsWorktreeArgs,
   gitVersion,
+  headRef,
   logBlock,
   mergeBases as mergeBasesArgs,
   numstatBetween,
@@ -46,7 +47,7 @@ import {
 import { startRevisions, type logOptions } from './logFilter';
 import { parseCommitDetails, parseLog } from './logParser';
 import { parseContainedIn, type ContainedIn } from './lookups';
-import { mergeWorkingTree } from './workingTree';
+import { mergeWorkingTree, type HeadState } from './workingTree';
 import { parseSearchQuery } from './searchQuery';
 
 export { parseSearchQuery };
@@ -431,6 +432,24 @@ export class GitService {
       this.text(untrackedFilesArgs(where), options),
     ]);
     return mergeWorkingTree(status, conflicted, untracked);
+  }
+
+  /** HEAD as a commit and, unless detached, the branch it points to (SPEC F11.4). */
+  async headState(options: CallOptions = {}): Promise<HeadState> {
+    const [hash, branch] = await Promise.all([
+      this.resolveCommit('HEAD', options),
+      this.text(headRef(), options).then(
+        (out) => out.trim() || undefined,
+        (error: unknown) => {
+          // Exit code 1: detached HEAD.
+          if (error instanceof GitFailed && error.exitCode === 1) {
+            return undefined;
+          }
+          throw error;
+        },
+      ),
+    ]);
+    return { hash, branch };
   }
 
   /** Branches, remote branches and tags that contain a commit (SPEC F13.4). */

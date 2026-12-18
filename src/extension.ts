@@ -1,4 +1,6 @@
 // Registration and the VS Code side of the adapters; the logic is in src/vscode/ and src/core/.
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { CONTENT_SCHEME, contentUriParts } from './core/contentUri';
 import { spawnDetached } from './core/externalGit';
@@ -218,6 +220,17 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     copy: (text) => vscode.env.clipboard.writeText(text),
     showError,
     showRestricted,
+    showLog: (repo, path) => panels.show({ repo, path }),
+    pickSaveFile: async (defaultName) =>
+      (
+        await vscode.window.showSaveDialog({
+          defaultUri: vscode.Uri.file(join(homedir(), defaultName)),
+          saveLabel: 'Save',
+        })
+      )?.fsPath,
+    writeFile: (fsPath, data) => vscode.workspace.fs.writeFile(vscode.Uri.file(fsPath), data),
+    openFile: (fsPath) => vscode.commands.executeCommand('vscode.open', vscode.Uri.file(fsPath)),
+    reveal: (fsPath) => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(fsPath)),
   });
   // Writing actions run only for trusted repositories, so they use the unrestricted runner.
   const actions = new ActionController(
@@ -233,6 +246,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     },
     createService,
     config: diffHost.config,
+    isTrusted,
     canWrite: isTrusted,
     repoState: async (repo) => {
       const state = new GitActions(repo, runner);

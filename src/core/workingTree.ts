@@ -11,8 +11,45 @@
 //   there is nothing to diff.
 // - Result is sorted by path, as the file list of a commit.
 
-import type { FileChange } from '../shared/types';
+import type { FileChange, LogFilter } from '../shared/types';
 import { parseNameStatus } from './diffTreeParser';
+import { parseLogSearch } from './searchQuery';
+
+/** What HEAD is: `hash` is missing in an empty repository, `branch` (full name) when detached. */
+export interface HeadState {
+  hash?: string;
+  branch?: string;
+}
+
+/** The part of SPEC F11.4 that depends on the filter only: no search, no date range. */
+export function filterAllowsWorkingTree(filter: LogFilter): boolean {
+  return (
+    filter.since === undefined &&
+    filter.until === undefined &&
+    parseLogSearch(filter.search) === undefined
+  );
+}
+
+/**
+ * Whether the list may start with the row "Working tree changes" (SPEC F11.4), apart from trust
+ * and from whether there are changes. The row stands for HEAD, so the current branch must be part
+ * of the list: scope "All"/"Current", or "Select…" with that branch among the refs. A range
+ * (`A..B`, `A...B`) never shows it, a detached HEAD only with "All" and "Current".
+ */
+export function workingTreeEligible(filter: LogFilter, head: HeadState): boolean {
+  if (head.hash === undefined || !filterAllowsWorkingTree(filter)) {
+    return false;
+  }
+  const scope = filter.scope;
+  if (scope.kind !== 'refs') {
+    return true;
+  }
+  return (
+    (scope.range === undefined || scope.range === 'both') &&
+    head.branch !== undefined &&
+    scope.refs.includes(head.branch)
+  );
+}
 
 function splitPaths(output: string): string[] {
   return output.split('\0').filter((path) => path !== '');

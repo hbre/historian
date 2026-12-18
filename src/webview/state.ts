@@ -53,6 +53,10 @@ export interface ListState {
   selected: string[];
   /** The single selected commit is compared with the working tree. */
   worktree: boolean;
+  /** The list starts with the row "Working tree changes" (SPEC F11). */
+  workingTree: boolean;
+  /** That row is selected; then `selected` is empty. */
+  workingSelected: boolean;
   detail: Detail;
   /** Last error message from the host, cleared by the next successful block. */
   error?: string;
@@ -74,6 +78,8 @@ export function initialState(): ListState {
     preliminary: false,
     selected: [],
     worktree: false,
+    workingTree: false,
+    workingSelected: false,
     detail: { status: 'none' },
   };
 }
@@ -105,6 +111,16 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
       };
     case 'filter':
       return { ...state, filter: message.filter, view: message.view, graph: message.graph };
+    case 'workingTree': {
+      // The row is gone (changes committed, filter changed, …): so is its selection.
+      const lost = !message.present && state.workingSelected;
+      return {
+        ...state,
+        workingTree: message.present,
+        workingSelected: state.workingSelected && message.present,
+        detail: lost ? { status: 'none' } : state.detail,
+      };
+    }
     case 'repoState': {
       const { canWrite, localBranches, remotes } = message;
       return { ...state, canWrite, localBranches, remotes };
@@ -114,6 +130,7 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
         const commits = message.commits;
         const kept = state.selected.filter((hash) => indexOfHash(commits, hash) >= 0);
         const unchanged = kept.length === state.selected.length;
+        // The row stays selected through a refresh; the host reports it again when it is gone.
         return {
           ...state,
           commits,
@@ -162,6 +179,9 @@ function belongsToSelection(
 ): boolean {
   const { left, right, details } = message;
   const [first, second] = state.selected;
+  if (state.workingSelected) {
+    return right === WORKTREE && details === undefined;
+  }
   if (first === undefined) {
     return false;
   }
@@ -196,8 +216,22 @@ export function select(state: ListState, hashes: readonly string[]): ListState {
     ...state,
     selected,
     worktree: false,
+    workingSelected: false,
     detail: { status: selected.length === 0 ? 'none' : 'loading' },
   };
+}
+
+/** Selects the row "Working tree changes"; its file list is awaited. */
+export function selectWorkingTree(state: ListState): ListState {
+  return state.workingTree
+    ? {
+        ...state,
+        selected: [],
+        worktree: false,
+        workingSelected: true,
+        detail: { status: 'loading' },
+      }
+    : state;
 }
 
 /** Selects one commit for the comparison with the working tree. */
@@ -209,6 +243,9 @@ export function compareWorktree(state: ListState, hash: string): ListState {
 /** The message that asks the host for the file list of the selection, if there is one. */
 export function detailRequest(state: ListState): ToHost | undefined {
   const [first, second] = state.selected;
+  if (state.workingSelected) {
+    return { type: 'selectWorkingTree' };
+  }
   if (first === undefined) {
     return undefined;
   }

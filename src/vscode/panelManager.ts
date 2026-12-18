@@ -41,6 +41,8 @@ export interface LogSession {
   commit(hash: string): DeliveredCommit | undefined;
   /** Reads the list again. */
   reload(): Promise<void>;
+  /** Whether the list has the row "Working tree changes" (SPEC F11). */
+  workingTree(): boolean;
 }
 
 export interface PanelManagerDeps {
@@ -48,6 +50,8 @@ export interface PanelManagerDeps {
   createService(repo: string): GitService;
   /** Read for every new panel. */
   config(): HistorianConfig;
+  /** Whether the repository is trusted; without it the log has no row "Working tree changes". */
+  isTrusted?: (repo: string) => boolean;
   /** Whether writing actions are allowed in this repository. */
   canWrite?: (repo: string) => boolean;
   repoState?: (repo: string) => Promise<RepoState>;
@@ -180,7 +184,7 @@ export class PanelManager {
     const service = this.deps.createService(repo);
     const panel = this.deps.createPanel(panelTitle(request));
     const abort = new AbortController();
-    const { onUnhandled } = this.deps;
+    const { onUnhandled, isTrusted } = this.deps;
     // One object per view: handlers may keep state for it.
     const session: LogSession = {
       repo,
@@ -190,6 +194,7 @@ export class PanelManager {
       signal: abort.signal,
       commit: (hash) => logPanel.commit(hash),
       reload: () => logPanel.reload(),
+      workingTree: () => logPanel.hasWorkingTree(),
     };
     const logPanel: LogPanel = new LogPanel({
       webview: panel.webview,
@@ -202,6 +207,12 @@ export class PanelManager {
       repoState: this.deps.repoState && (async () => this.deps.repoState!(repo)),
       onUnhandled: onUnhandled && ((message) => onUnhandled(message, session)),
       view: normalizeView(this.deps.loadView?.(repo)),
+      workingTree: isTrusted && {
+        trusted: () => isTrusted(repo),
+        head: () => service.headState({ signal: abort.signal }),
+        hasChanges: async (changed) =>
+          (await service.workingTreeFiles(changed, { signal: abort.signal })).length > 0,
+      },
       onViewChanged: (view) => this.deps.storeView?.(repo, view),
       pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected)),
       // Not before: a webview that is moved while it still loads stays blank in the new window.

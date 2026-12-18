@@ -5,7 +5,7 @@
 // is passed in as `PanelWebview` (a subset of vscode.Webview), the commit source as
 // `CommitSource` (backed by GitService). That keeps the routing testable with Vitest.
 import { randomBytes } from 'node:crypto';
-import type { RefAction, ToHost, ToWebview } from '../shared/protocol';
+import type { FileAction, RefAction, ToHost, ToWebview } from '../shared/protocol';
 import type {
   ChangeStatus,
   Commit,
@@ -28,6 +28,7 @@ import {
   parseViewOptions,
 } from '../core/logFilter';
 import { parseLogSearch } from '../core/searchQuery';
+import { filterAllowsWorkingTree, workingTreeEligible, type HeadState } from '../core/workingTree';
 
 /** Parameters of one block request. Matches `logBlock` in src/core/gitArgs.ts. */
 export interface CommitQuery {
@@ -63,6 +64,15 @@ export interface CommitSource {
    * while the first `--topo-order` block of a new list takes long.
    */
   preview?(query: CommitQuery): Promise<Commit[]>;
+}
+
+/** What the row "Working tree changes" needs to know (SPEC F11); backed by GitService. */
+export interface WorkingTreeSource {
+  /** `false` in Restricted Mode: reading the working tree may run filters of the repository. */
+  trusted(): boolean;
+  head(): Promise<HeadState>;
+  /** Whether there are changes (staged, unstaged, untracked) under `path`. */
+  hasChanges(path?: string): Promise<boolean>;
 }
 
 /** How long a new list waits for its first block before the preview is shown. */
@@ -127,6 +137,8 @@ export interface LogPanelOptions {
    * `undefined` or no refs: cancelled.
    */
   pickRefs?: (selected: readonly string[]) => Promise<string[] | undefined>;
+  /** Without it the list has no row "Working tree changes". */
+  workingTree?: WorkingTreeSource;
   /** Nonce for the script tag; generated if omitted. */
   nonce?: string;
   /** Default `PREVIEW_DELAY_MS`. */
@@ -229,6 +241,13 @@ const REF_ACTIONS: ReadonlySet<string> = new Set<RefAction>([
   'newWorktree',
   'delete',
 ]);
+const FILE_ACTIONS: ReadonlySet<string> = new Set<FileAction>([
+  'log',
+  'saveAs',
+  'compareWorking',
+  'openWorking',
+  'reveal',
+]);
 const REF_KINDS: ReadonlySet<string> = new Set<RefKind>([
   'head',
   'branch',
@@ -253,7 +272,8 @@ function isFileChange(value: unknown): value is FileChange {
     CHANGE_STATUSES.has(value.status) &&
     typeof value.path === 'string' &&
     (value.oldPath === undefined || typeof value.oldPath === 'string') &&
-    (value.similarity === undefined || typeof value.similarity === 'number')
+    (value.similarity === undefined || typeof value.similarity === 'number') &&
+    (value.untracked === undefined || typeof value.untracked === 'boolean')
   );
 }
 
@@ -325,6 +345,16 @@ export function parseToHost(raw: unknown): ToHost | undefined {
       return { type: 'pickRefs' };
     case 'fetch':
       return { type: 'fetch' };
+    case 'selectWorkingTree':
+      return { type: 'selectWorkingTree' };
+    case 'fileAction':
+      return typeof raw.action === 'string' &&
+        FILE_ACTIONS.has(raw.action) &&
+        typeof raw.hash === 'string' &&
+        (raw.hash === WORKTREE || HASH.test(raw.hash)) &&
+        typeof raw.path === 'string'
+        ? { type: 'fileAction', action: raw.action as FileAction, hash: raw.hash, path: raw.path }
+        : undefined;
     case 'refAction': {
       const { action, hash, ref } = raw;
       if (typeof action !== 'string' || !REF_ACTIONS.has(action)) {
@@ -403,6 +433,8 @@ export class LogPanel {
   private filter: LogFilter = DEFAULT_FILTER;
   private view: ViewOptions;
   private generation = 0;
+  /** Counts the new lists (`skip === 0`) only; a block of the same list does not supersede it. */
+  private listGeneration = 0;
   private busy = false;
   private loaded = 0;
   private gitSkip = 0;
@@ -414,6 +446,8 @@ export class LogPanel {
   private started = false;
   private readyReported = false;
   private disposed = false;
+  /** The row "Working tree changes" is shown (SPEC F11). */
+  private workingTreeShown = false;
 
   constructor(private readonly options: LogPanelOptions) {
     this.webview = options.webview;
@@ -522,6 +556,11 @@ export class LogPanel {
     return this.delivered.get(hash);
   }
 
+  /** Whether the webview has the row "Working tree changes" (as far as it was reported). */
+  hasWorkingTree(): boolean {
+    return this.workingTreeShown;
+  }
+
   /** Reads the list again, keeping the selection (after a writing action). */
   async reload(): Promise<void> {
     await this.handleMessage({ type: 'refresh' });
@@ -562,6 +601,7 @@ export class LogPanel {
     preview = false,
   ): Promise<void> {
     const generation = ++this.generation;
+    const list = skip === 0 ? ++this.listGeneration : this.listGeneration;
     this.busy = true;
     if (skip === 0) {
       void this.postRepoState(generation);
@@ -569,6 +609,9 @@ export class LogPanel {
     try {
       const { filter, view } = this;
       const path = this.options.path;
+      if (skip === 0 && this.workingTreeShown && !filterAllowsWorkingTree(filter)) {
+        this.setWorkingTree(false);
+      }
       const search = parseLogSearch(filter.search);
       const graph = isGraphVisible(filter, view, path);
       const gitSkip = skip === 0 ? 0 : this.gitSkip;
@@ -634,6 +677,9 @@ export class LogPanel {
         rows,
         hasMore: block.length >= maxCount,
       });
+      if (skip === 0) {
+        void this.updateWorkingTree(list);
+      }
       // A narrowed empty list is explained by the webview, which knows the active filters.
       if (skip === 0 && commits.length === 0 && !narrowed(filter)) {
         // After `commits`, which clears the error box of the webview.
@@ -647,6 +693,41 @@ export class LogPanel {
       if (generation === this.generation) {
         this.busy = false;
       }
+    }
+  }
+
+  private setWorkingTree(present: boolean): void {
+    if (present !== this.workingTreeShown) {
+      this.workingTreeShown = present;
+      this.post({ type: 'workingTree', present });
+    }
+  }
+
+  /**
+   * Finds out whether the row "Working tree changes" belongs to the new list and tells the
+   * webview. Runs after the first block was sent, so it never delays it (SPEC F11.5); only a
+   * refresh, a new filter or new view options ask again.
+   */
+  private async updateWorkingTree(list: number): Promise<void> {
+    const source = this.options.workingTree;
+    if (source === undefined) {
+      return;
+    }
+    let present = false;
+    try {
+      const { filter } = this;
+      if (source.trusted() && filterAllowsWorkingTree(filter)) {
+        const head = await source.head();
+        if (this.disposed || list !== this.listGeneration) {
+          return;
+        }
+        present = workingTreeEligible(filter, head) && (await source.hasChanges(this.options.path));
+      }
+    } catch {
+      // The row is an extra; errors of Git show up with the list.
+    }
+    if (!this.disposed && list === this.listGeneration) {
+      this.setWorkingTree(present);
     }
   }
 

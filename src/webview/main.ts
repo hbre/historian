@@ -9,6 +9,7 @@ import { commitActions, refActions, type ActionMenuEntry } from './actionMenu';
 import { CommitList } from './commitList';
 import { showContextMenu, type MenuItem } from './contextMenu';
 import { DetailView } from './detailView';
+import { externalDiffEntry, fileMenuEntries } from './detailModel';
 import { FilterBar } from './filterBar';
 import { emptyListMessage, showLogOf } from './filterModel';
 import { shouldLoadMore } from './listModel';
@@ -20,6 +21,7 @@ import {
   initialState,
   requestAfter,
   select,
+  selectWorkingTree,
   setFilter,
   setLoading,
   setView,
@@ -87,6 +89,7 @@ const filterBar = new FilterBar(
 
 const list = new CommitList(elements.list, {
   onSelect: (hashes) => requestDetail(select(state, hashes)),
+  onSelectWorkingTree: () => requestDetail(selectWorkingTree(state)),
   onActivate: () => requestDetail(state),
   onContextMenu: showCommitMenu,
   onWindowChanged: (lastVisibleIndex) => requestMoreIfNeeded(lastVisibleIndex),
@@ -179,15 +182,23 @@ function showFileMenu(file: FileChange, x: number, y: number): void {
   const { left, right } = state.detail;
   const diff = (mode: 'internal' | 'external'): void =>
     post({ type: 'openDiff', mode, left, right, file });
+  const external = externalDiffEntry(file);
+  const actions: MenuItem[] = fileMenuEntries(file, right).map((entry, i) => ({
+    label: entry.label,
+    disabled: entry.disabled,
+    separated: i === 0,
+    run: () => post({ type: 'fileAction', action: entry.action, hash: right, path: file.path }),
+  }));
   showContextMenu(document, x, y, [
     { label: 'Diff (internal)', run: () => diff('internal') },
-    { label: 'Diff (external)', run: () => diff('external') },
+    { ...external, run: () => diff('external') },
     {
       label: right === WORKTREE ? 'Open file in the working tree' : 'Open file in this version',
       disabled: file.status === 'D',
       run: () => post({ type: 'openFileAtRevision', hash: right, path: file.path }),
     },
     { label: 'Copy path', run: () => post({ type: 'copy', text: file.path }) },
+    ...actions,
   ]);
 }
 
@@ -237,6 +248,12 @@ function setState(next: ListState): void {
     detailView.show(next.detail, next.commits);
   }
   list.setView(next.view);
+  if (
+    next.workingTree !== previous.workingTree ||
+    next.workingSelected !== previous.workingSelected
+  ) {
+    list.setWorkingTree(next.workingTree, next.workingSelected);
+  }
   renderChrome();
 }
 

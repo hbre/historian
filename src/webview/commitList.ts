@@ -16,6 +16,8 @@ import {
 } from './listModel';
 
 export interface CommitListCallbacks {
+  /** The row "Working tree changes" was selected (click or keyboard). */
+  onSelectWorkingTree(): void;
   /** The selection changed (click, Cmd/Ctrl-click or arrow keys). */
   onSelect(hashes: string[]): void;
   /** Enter on the selected commit. */
@@ -44,6 +46,9 @@ export class CommitList {
   private lanes = 0;
   /** Selected hashes; the last one is where the keyboard is. */
   private selected: readonly string[] = [];
+  /** The row "Working tree changes" is the first row (SPEC F11); `workingSelected`: it is selected. */
+  private workingTree = false;
+  private workingSelected = false;
   /** Which ref badges are shown (SPEC F10.5). */
   private view: ViewOptions = DEFAULT_VIEW_OPTIONS;
   private frameRequested = false;
@@ -88,8 +93,25 @@ export class CommitList {
     this.graphRows = graphRows;
     this.lanes = laneCount(graphRows);
     this.selected = selected;
-    this.content.style.height = `${commits.length * ROW_HEIGHT}px`;
+    this.content.style.height = `${this.rowCount() * ROW_HEIGHT}px`;
     this.render();
+  }
+
+  /** Shows or hides the first row "Working tree changes" and sets whether it is selected. */
+  setWorkingTree(present: boolean, selected: boolean): void {
+    this.workingTree = present;
+    this.workingSelected = present && selected;
+    this.content.style.height = `${this.rowCount() * ROW_HEIGHT}px`;
+    this.render();
+  }
+
+  /** Rows of the list: the commits and, first, the working tree row. Positions count them. */
+  private rowCount(): number {
+    return this.commits.length + this.offset();
+  }
+
+  private offset(): number {
+    return this.workingTree ? 1 : 0;
   }
 
   /** Sets the selection without emitting `onSelect` (e.g. after a refresh). */
@@ -106,7 +128,7 @@ export class CommitList {
     }
   }
 
-  /** Scrolls the row with this index into view. */
+  /** Scrolls the row at this position (the working tree row counts) into view. */
   ensureVisible(index: number): void {
     const top = index * ROW_HEIGHT;
     const bottom = top + ROW_HEIGHT;
@@ -140,24 +162,59 @@ export class CommitList {
     const range = visibleRange({
       scrollTop: this.viewport.scrollTop,
       viewportHeight: this.viewport.clientHeight,
-      count: this.commits.length,
+      count: this.rowCount(),
     });
     const rows: HTMLElement[] = [];
-    for (let index = range.first; index < range.last; index++) {
-      const commit = this.commits[index];
+    for (let position = range.first; position < range.last; position++) {
+      if (this.isWorkingRow(position)) {
+        rows.push(this.createWorkingRow());
+        continue;
+      }
+      const commit = this.commits[position - this.offset()];
       if (commit !== undefined) {
-        rows.push(this.createRow(commit, index));
+        rows.push(this.createRow(commit, position));
       }
     }
     this.content.replaceChildren(...rows);
-    this.callbacks.onWindowChanged(range.last > range.first ? range.last - 1 : -1);
+    // The callback counts commits only.
+    this.callbacks.onWindowChanged(range.last > range.first ? range.last - 1 - this.offset() : -1);
   }
 
-  private createRow(commit: Commit, index: number): HTMLElement {
+  private isWorkingRow(position: number): boolean {
+    return this.workingTree && position === 0;
+  }
+
+  private createWorkingRow(): HTMLElement {
+    const doc = this.viewport.ownerDocument;
+    const row = doc.createElement('div');
+    row.className = 'commit-row working-row';
+    row.dataset.index = '0';
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(this.workingSelected));
+    if (this.workingSelected) {
+      row.classList.add('selected');
+    }
+    row.style.transform = 'translateY(0px)';
+    row.style.height = `${ROW_HEIGHT}px`;
+    if (this.lanes > 0) {
+      const graph = doc.createElement('span');
+      graph.className = 'cell cell-graph';
+      graph.style.width = `${graphWidth(this.lanes)}px`;
+      row.appendChild(graph);
+    }
+    row.appendChild(this.textCell(doc, 'cell cell-message', 'Working tree changes'));
+    row.appendChild(this.textCell(doc, 'cell cell-author', ''));
+    row.appendChild(this.textCell(doc, 'cell cell-date', ''));
+    row.appendChild(this.textCell(doc, 'cell cell-hash', ''));
+    return row;
+  }
+
+  private createRow(commit: Commit, position: number): HTMLElement {
+    const index = position - this.offset();
     const doc = this.viewport.ownerDocument;
     const row = doc.createElement('div');
     row.className = 'commit-row';
-    row.dataset.index = String(index);
+    row.dataset.index = String(position);
     row.dataset.hash = commit.hash;
     row.setAttribute('role', 'option');
     const selected = this.selected.includes(commit.hash);
@@ -165,7 +222,7 @@ export class CommitList {
     if (selected) {
       row.classList.add('selected');
     }
-    row.style.transform = `translateY(${index * ROW_HEIGHT}px)`;
+    row.style.transform = `translateY(${position * ROW_HEIGHT}px)`;
     row.style.height = `${ROW_HEIGHT}px`;
 
     if (this.lanes > 0) {
@@ -219,38 +276,43 @@ export class CommitList {
   }
 
   private handleClick(event: MouseEvent): void {
-    const index = this.rowIndex(event);
-    if (index !== undefined) {
-      this.select(index, event.metaKey || event.ctrlKey);
+    const position = this.rowIndex(event);
+    if (position !== undefined) {
+      this.selectPosition(position, event.metaKey || event.ctrlKey);
     }
   }
 
   private handleContextMenu(event: MouseEvent): void {
     event.preventDefault();
-    let index = this.rowIndex(event);
+    let position = this.rowIndex(event);
     let { clientX: x, clientY: y } = event;
-    if (index === undefined && event.button !== 2) {
+    if (position === undefined && event.button !== 2) {
       // Context menu key: the event targets the list, not a row.
-      index = this.cursor();
-      if (index < 0) {
+      position = this.cursor();
+      if (position < 0) {
         return;
       }
-      this.ensureVisible(index);
+      this.ensureVisible(position);
       const box = this.viewport.getBoundingClientRect();
       x = box.left + 40;
-      y = box.top + (index + 1) * ROW_HEIGHT - this.viewport.scrollTop;
+      y = box.top + (position + 1) * ROW_HEIGHT - this.viewport.scrollTop;
     }
-    const commit = index === undefined ? undefined : this.commits[index];
-    if (commit !== undefined) {
+    // The working tree row has no menu.
+    const commit = position === undefined ? undefined : this.commits[position - this.offset()];
+    if (commit !== undefined && !(position !== undefined && this.isWorkingRow(position))) {
       const badge = event.target instanceof Element ? event.target.closest('[data-ref]') : null;
       const ref = badge instanceof HTMLElement ? commit.refs[Number(badge.dataset.ref)] : undefined;
       this.callbacks.onContextMenu(commit.hash, x, y, ref);
     }
   }
 
-  /** Index of the commit the keyboard moves from, or -1. */
+  /** Position of the row the keyboard moves from, or -1. */
   private cursor(): number {
-    return indexOfHash(this.commits, this.selected[this.selected.length - 1]);
+    if (this.workingSelected) {
+      return 0;
+    }
+    const index = indexOfHash(this.commits, this.selected[this.selected.length - 1]);
+    return index < 0 ? -1 : index + this.offset();
   }
 
   private handleKey(event: KeyboardEvent): void {
@@ -264,19 +326,33 @@ export class CommitList {
       }
       return;
     }
-    const next = nextIndex(this.cursor(), event.key, this.commits.length, PAGE_ROWS);
+    const next = nextIndex(this.cursor(), event.key, this.rowCount(), PAGE_ROWS);
     if (next !== undefined) {
-      this.select(next, false);
+      this.selectPosition(next, false);
     }
   }
 
-  private select(index: number, additive: boolean): void {
-    const commit = this.commits[index];
+  private selectPosition(position: number, additive: boolean): void {
+    if (this.isWorkingRow(position)) {
+      this.selected = [];
+      this.workingSelected = true;
+      this.ensureVisible(position);
+      this.render();
+      this.callbacks.onSelectWorkingTree();
+      return;
+    }
+    const commit = this.commits[position - this.offset()];
     if (commit === undefined) {
       return;
     }
-    this.selected = clickSelection(this.selected, commit.hash, additive);
-    this.ensureVisible(index);
+    // Cmd/Ctrl-click cannot add a commit to the working tree row: it replaces it.
+    this.selected = clickSelection(
+      this.workingSelected ? [] : this.selected,
+      commit.hash,
+      additive,
+    );
+    this.workingSelected = false;
+    this.ensureVisible(position);
     this.render();
     this.callbacks.onSelect([...this.selected]);
   }

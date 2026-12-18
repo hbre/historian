@@ -12,6 +12,8 @@ import type {
 /** The writing actions of a commit or ref badge (SPEC F6 to F8). */
 export type RefAction = 'switch' | 'checkoutDetached' | 'newBranch' | 'newWorktree' | 'delete';
 
+export type FileAction = 'log' | 'saveAs' | 'compareWorking' | 'openWorking' | 'reveal';
+
 // Webview → Extension
 export type ToHost =
   | { type: 'ready' }
@@ -40,7 +42,13 @@ export type ToHost =
   | { type: 'pickRefs' }
   // `ref` is the badge the menu was opened on; without it the action is about the commit.
   | { type: 'refAction'; action: RefAction; hash: string; ref?: Ref }
-  | { type: 'fetch' };
+  | { type: 'fetch' }
+  // The row "Working tree changes" was selected (SPEC F11.2); answered with `files`
+  // (`left` = HEAD, `right` = `WORKTREE`, no details).
+  | { type: 'selectWorkingTree' }
+  // File list actions (SPEC F12); `hash` and `path` are those of the file list delivered last
+  // (`hash` is its right side).
+  | { type: 'fileAction'; action: FileAction; hash: string; path: string };
 
 // Extension → Webview
 export type ToWebview =
@@ -48,6 +56,9 @@ export type ToWebview =
   // The filter and view options the list is loaded with; after `init` and after every change.
   // `graph`: whether the list has graph rows (SPEC F10.6).
   | { type: 'filter'; filter: LogFilter; view: ViewOptions; graph: boolean }
+  // Whether the list starts with the row "Working tree changes" (SPEC F11); sent after the first
+  // block of every new list, so the row never delays it.
+  | { type: 'workingTree'; present: boolean }
   // Sent with every new list: what the menus of the ref badges need to know.
   | { type: 'repoState'; canWrite: boolean; localBranches: string[]; remotes: string[] }
   // `preliminary`: date order, shown while the topological list is still computed and replaced by it.
