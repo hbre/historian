@@ -67,6 +67,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Written to stdin (`log --stdin`). */
   input?: string;
+  /** Additional environment variables for this call of `run` (e.g. `GIT_EDITOR`). */
+  env?: Record<string, string>;
 }
 
 /**
@@ -286,7 +288,9 @@ export function createExecRunner(options: ExecRunnerOptions = {}): Runner {
           [...args],
           {
             cwd,
-            env: env as NodeJS.ProcessEnv,
+            env: (runOptions.env === undefined
+              ? env
+              : { ...env, ...runOptions.env }) as NodeJS.ProcessEnv,
             encoding: 'buffer',
             maxBuffer: MAX_BUFFER_BYTES,
             timeout: runOptions.timeoutMs ?? DEFAULT_TIMEOUT_MS,

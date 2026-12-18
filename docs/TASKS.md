@@ -264,7 +264,7 @@ ______________________________________________________________________
 
 Needs wave 4 merged. Order: T29 first, then T30 to T32 in parallel.
 
-### [ ] T29 Write calls and operation state
+### [x] T29 Write calls and operation state
 
 New calls in `gitWriteArgs.ts` / `gitArgs.ts`, `operationState.ts`, new typed errors. Unit tests.
 
