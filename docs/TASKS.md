@@ -188,7 +188,7 @@ Only `core/` and `shared/`, so it can run beside wave 5. Order: T22 first, then 
 
 `LogFilter`, `ViewOptions`, `logFilter.ts`, extended `searchQuery.ts`, new options in `gitArgs.ts` (SPEC F9, F10). Unit tests.
 
-### [ ] T23 Ranges and view options in GitService
+### [x] T23 Ranges and view options in GitService
 
 Start commits for scope and ranges, follow paging without `--skip`, first parent in the graph layout. Tests against real Git.
 

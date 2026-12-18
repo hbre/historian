@@ -515,6 +515,8 @@ export interface ViewOptions {
 
 Implementation (T22): the types live in `src/shared/types.ts` (`LogScope`, `LogSearchInput` are the parts of `LogFilter`). `logFilter.ts` maps filter and view options to `logBlock` options (`logOptions`), builds the `--stdin` start revisions (`startRevisions`, with `mergeBases` from `gitArgs.ts` for `A...B`) and decides the graph (`isGraphVisible`). "Follow renames" is ignored in the log without a path. `logBlock` with `follow` never passes `--skip` and `--parents`; the caller discards delivered records.
 
+Implementation (T23): `BlockQuery.view` takes the result of `logOptions` and is passed to `logBlock`. `GitService.scopeStarts(filter)` resolves a scope to `starts` for `--stdin`: `all` and `current` as `startPoints`; selected refs are resolved to commits (`<ref>^{commit}`, error "Not a commit" otherwise), `A...B` adds the merge bases (`merge-base --all`, none for unrelated histories). The stdin lines are hashes, optionally with `^` (excluded); other lines are rejected. With `view.follow`, `loadBlock` and `openLog` start at record 0 and drop the first `skip` records in the service (`loadBlock` reads `skip + maxCount` records), so callers keep passing `skip` as before. `layoutBlock(state, commits, { firstParent })` follows only the first parent; the commits keep all parents.
+
 ### Git calls
 
 | Purpose          | Arguments                                                                                                                                                                          |
