@@ -164,6 +164,82 @@ export interface LogBlockOptions {
   grep?: string;
   /** Search by author (`--author=<q>`, fixed text, case-insensitive). Not with `grep`. */
   author?: string;
+  /** Filter bar search (iteration 3); replaces `grep` and `author`, not combinable with them. */
+  search?: LogSearchArgs;
+  /** Only commits from this time on (Unix seconds). */
+  since?: number;
+  /** Only commits up to this time (Unix seconds). */
+  until?: number;
+  /** `--since-as-filter` (Git 2.37) instead of `--since`; default `true`. */
+  sinceAsFilter?: boolean;
+  /** `--first-parent`. */
+  firstParent?: boolean;
+  /** `--no-merges`. */
+  noMerges?: boolean;
+  /** `--simplify-by-decoration`: commits with a branch or tag. */
+  simplifyByDecoration?: boolean;
+  /** `--follow`: needs a `path`, no `skip` and drops `--parents`. */
+  follow?: boolean;
+}
+
+/** Search of the filter bar: see `LogSearch` in searchQuery.ts. */
+export interface LogSearchArgs {
+  field: 'message' | 'author' | 'committer';
+  terms: string[];
+  regex: boolean;
+  matchCase: boolean;
+}
+
+/** `--since-as-filter` is known from this Git version on. */
+export const SINCE_AS_FILTER_VERSION: readonly [number, number] = [2, 37];
+
+/** Whether a Git version (`[major, minor]`) knows `--since-as-filter`. */
+export function supportsSinceAsFilter(version: readonly [number, number]): boolean {
+  const [major, minor] = version;
+  return (
+    major > SINCE_AS_FILTER_VERSION[0] ||
+    (major === SINCE_AS_FILTER_VERSION[0] && minor >= SINCE_AS_FILTER_VERSION[1])
+  );
+}
+
+function assertTime(value: number, name: string): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${name} must be a non-negative integer: ${value}`);
+  }
+  return value;
+}
+
+function assertTerm(term: string): string {
+  if (term.length === 0) {
+    throw new Error('Search term must not be empty');
+  }
+  if (term.includes('\0')) {
+    throw new Error('Search term contains a NUL character');
+  }
+  return term;
+}
+
+/** The search options of `logBlock` for the filter bar search. */
+function searchArgs(search: LogSearchArgs): string[] {
+  const terms = search.terms.map(assertTerm);
+  if (terms.length === 0) {
+    throw new Error('Search needs at least one term');
+  }
+  const flag = search.field === 'message' ? 'grep' : search.field;
+  const args = [
+    ...(search.matchCase ? [] : ['--regexp-ignore-case']),
+    search.regex ? '--extended-regexp' : '--fixed-strings',
+  ];
+  if (search.field !== 'message' && terms.length > 1) {
+    throw new Error('Author and committer search take the whole text as one term');
+  }
+  for (const term of terms) {
+    args.push(`--${flag}=${term}`);
+  }
+  if (terms.length > 1) {
+    args.push('--all-match');
+  }
+  return args;
 }
 
 /** The start revisions of the log: all branches (without notes and prefetch refs) or `HEAD`. */
@@ -220,6 +296,17 @@ export function logBlock(options: LogBlockOptions): string[] {
   if (grep !== undefined && author !== undefined) {
     throw new Error('Search: only grep or author, not both (Git combines them with AND)');
   }
+  if (options.search !== undefined && (grep !== undefined || author !== undefined)) {
+    throw new Error('Search: "search" replaces "grep" and "author"');
+  }
+  if (options.follow === true) {
+    if (options.path === undefined) {
+      throw new Error('--follow needs exactly one path');
+    }
+    if (skip !== 0) {
+      throw new Error('--follow cannot be paged with --skip');
+    }
+  }
   const args = git(
     'log',
     ...(options.stdin === true
@@ -228,14 +315,36 @@ export function logBlock(options: LogBlockOptions): string[] {
         ? [assertRevision(options.revision)]
         : scopeRevisions(options.allBranches)),
     ...(options.topoOrder === false ? [] : ['--topo-order']),
-    '--parents',
+    ...(options.follow === true ? ['--follow'] : ['--parents']),
     '--no-show-signature',
     '--decorate=full',
     '-z',
     `--format=${LOG_FORMAT}`,
-    `--skip=${skip}`,
+    // `--skip` breaks `--follow` (DESIGN "Decisions"): the caller discards records instead.
+    ...(options.follow === true ? [] : [`--skip=${skip}`]),
     ...(maxCount === null ? [] : [`--max-count=${maxCount}`]),
   );
+  if (options.firstParent === true) {
+    args.push('--first-parent');
+  }
+  if (options.noMerges === true) {
+    args.push('--no-merges');
+  }
+  if (options.simplifyByDecoration === true) {
+    args.push('--simplify-by-decoration');
+  }
+  if (options.since !== undefined) {
+    const since = assertTime(options.since, 'since');
+    args.push(
+      options.sinceAsFilter === false ? `--since=@${since}` : `--since-as-filter=@${since}`,
+    );
+  }
+  if (options.until !== undefined) {
+    args.push(`--until=@${assertTime(options.until, 'until')}`);
+  }
+  if (options.search !== undefined) {
+    args.push(...searchArgs(options.search));
+  }
   if (grep !== undefined) {
     args.push('--regexp-ignore-case', '--fixed-strings', `--grep=${grep}`);
   } else if (author !== undefined) {
@@ -246,6 +355,11 @@ export function logBlock(options: LogBlockOptions): string[] {
     args.push(assertPath(options.path));
   }
   return args;
+}
+
+/** Merge bases of two revisions, one hash per line (`merge-base --all`; exit code 1 if none). */
+export function mergeBases(a: string, b: string): string[] {
+  return git('merge-base', '--all', assertRevision(a), assertRevision(b));
 }
 
 /**

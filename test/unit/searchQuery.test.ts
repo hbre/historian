@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { isFiltered, parseSearchQuery } from '../../src/core/searchQuery';
+import {
+  isFiltered,
+  parseLogSearch,
+  parseSearchQuery,
+  splitTerms,
+} from '../../src/core/searchQuery';
 
 describe('parseSearchQuery', () => {
   it('returns no filter for an empty or blank text', () => {
@@ -46,5 +51,67 @@ describe('parseSearchQuery', () => {
     expect(isFiltered({ grep: 'x' })).toBe(true);
     expect(isFiltered({ author: 'x' })).toBe(true);
     expect(isFiltered({ revision: 'abcd' })).toBe(true);
+  });
+});
+
+describe('splitTerms', () => {
+  it('splits at white space and keeps quoted words together', () => {
+    expect(splitTerms('fix  the\tparser')).toEqual(['fix', 'the', 'parser']);
+    expect(splitTerms('fix "the parser" now')).toEqual(['fix', 'the parser', 'now']);
+    expect(splitTerms('a"b c"d')).toEqual(['ab cd']);
+  });
+
+  it('runs an unclosed quote to the end and drops empty terms', () => {
+    expect(splitTerms('fix "the parser')).toEqual(['fix', 'the parser']);
+    expect(splitTerms('"" a')).toEqual(['a']);
+    expect(splitTerms('   ')).toEqual([]);
+  });
+});
+
+describe('parseLogSearch', () => {
+  const input = (text: string, extra: object = {}) => ({
+    text,
+    field: 'message' as const,
+    regex: false,
+    matchCase: false,
+    ...extra,
+  });
+
+  it('returns nothing for no or an empty search', () => {
+    expect(parseLogSearch(undefined)).toBeUndefined();
+    expect(parseLogSearch(input('  '))).toBeUndefined();
+    expect(parseLogSearch(input('author:'))).toBeUndefined();
+    expect(parseLogSearch(input('""'))).toBeUndefined();
+  });
+
+  it('splits message words, all of which must occur', () => {
+    expect(parseLogSearch(input('fix "two words" x'))?.terms).toEqual(['fix', 'two words', 'x']);
+  });
+
+  it('keeps the whole text with regex, author and committer', () => {
+    expect(parseLogSearch(input('a "b" c', { regex: true }))?.terms).toEqual(['a "b" c']);
+    expect(parseLogSearch(input('Ada  Lovelace', { field: 'author' }))?.terms).toEqual([
+      'Ada  Lovelace',
+    ]);
+    expect(parseLogSearch(input('Bot', { field: 'committer', matchCase: true }))).toEqual({
+      field: 'committer',
+      terms: ['Bot'],
+      regex: false,
+      matchCase: true,
+    });
+  });
+
+  it('switches the message field to author with the author: prefix', () => {
+    expect(parseLogSearch(input('AUTHOR: Ada L'))).toMatchObject({
+      field: 'author',
+      terms: ['Ada L'],
+    });
+  });
+
+  it('reports a hash prefix as revision only for a plain message search', () => {
+    expect(parseLogSearch(input('ABCD12'))?.revision).toBe('abcd12');
+    expect(parseLogSearch(input('abcd12', { regex: true }))?.revision).toBeUndefined();
+    expect(parseLogSearch(input('abcd12', { field: 'author' }))?.revision).toBeUndefined();
+    expect(parseLogSearch(input('abc def'))?.revision).toBeUndefined();
   });
 });

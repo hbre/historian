@@ -513,6 +513,8 @@ export interface ViewOptions {
 
 `refs` are full names (`refs/heads/…`), so that a branch and a tag of the same name stay distinct.
 
+Implementation (T22): the types live in `src/shared/types.ts` (`LogScope`, `LogSearchInput` are the parts of `LogFilter`). `logFilter.ts` maps filter and view options to `logBlock` options (`logOptions`), builds the `--stdin` start revisions (`startRevisions`, with `mergeBases` from `gitArgs.ts` for `A...B`) and decides the graph (`isGraphVisible`). "Follow renames" is ignored in the log without a path. `logBlock` with `follow` never passes `--skip` and `--parents`; the caller discards delivered records.
+
 ### Git calls
 
 | Purpose          | Arguments                                                                                                                                                                          |
