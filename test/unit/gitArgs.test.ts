@@ -19,6 +19,12 @@ import {
   type LogSearchArgs,
   logBlock,
   mergeBases,
+  checkTagName,
+  commitParents,
+  lostCommits,
+  trackedChanges,
+  trackedOnlyByCommit,
+  unmergedFiles,
   supportsSinceAsFilter,
   gitVersion,
   parseGitVersion,
@@ -771,5 +777,49 @@ describe('logBlock with filter options (iteration 3)', () => {
   it('lists merge bases', () => {
     expect(mergeBases('a', 'b')).toEqual([...P, 'merge-base', '--all', 'a', 'b']);
     expect(() => mergeBases('--x', 'b')).toThrow();
+  });
+});
+
+describe('calls of iteration 4', () => {
+  it('lists unresolved and changed files NUL-separated, paths after --', () => {
+    expect(unmergedFiles()).toEqual([...P, 'diff', '-z', '--name-only', '--diff-filter=U', '--']);
+    expect(trackedChanges()).toEqual([...P, 'diff', '-z', '--name-only', 'HEAD', '--']);
+    expect(trackedOnlyByCommit(SHA)).toEqual([
+      ...P,
+      'diff',
+      '-z',
+      '--name-only',
+      '--cached',
+      '--diff-filter=D',
+      SHA,
+      '--',
+    ]);
+  });
+
+  it('counts the commits that no other ref keeps', () => {
+    expect(lostCommits(SHA, 'refs/heads/feat/a')).toEqual([
+      ...P,
+      'rev-list',
+      '--count',
+      'HEAD',
+      '--not',
+      SHA,
+      '--exclude=feat/a',
+      '--branches',
+      '--tags',
+      '--remotes',
+    ]);
+    expect(lostCommits(SHA).some((a) => a.startsWith('--exclude'))).toBe(false);
+    expect(() => lostCommits(SHA, 'main')).toThrow(/full branch name/);
+    expect(() => lostCommits(SHA, 'refs/heads/')).toThrow();
+    expect(() => lostCommits('--all')).toThrow();
+  });
+
+  it('reads parents and checks tag names', () => {
+    expect(commitParents(SHA)).toEqual([...P, 'log', '-n', '1', '--format=%P', SHA, '--']);
+    expect(checkTagName('v1/a')).toEqual([...P, 'check-ref-format', 'refs/tags/v1/a']);
+    expect(() => checkTagName('')).toThrow();
+    expect(() => checkTagName('-x')).toThrow();
+    expect(() => commitParents('-x')).toThrow();
   });
 });

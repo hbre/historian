@@ -656,3 +656,79 @@ export function indexFlags(): string[] {
 export function stashList(): string[] {
   return git('stash', 'list', '--no-show-signature', '--format=%H%x00%gd%x00%gs');
 }
+
+/**
+ * Files with unresolved conflicts (`diff --diff-filter=U`), NUL-separated. Works in the middle of
+ * a merge, rebase, cherry-pick or revert (SPEC F16.2).
+ */
+export function unmergedFiles(): string[] {
+  return git('diff', '-z', '--name-only', '--diff-filter=U', '--');
+}
+
+/**
+ * Tracked files whose content differs from HEAD in the index or the working tree, NUL-separated.
+ * A hard reset loses these changes (SPEC F17.2); "Apply without committing" requires none (F14.2).
+ * Fails in an empty repository (no HEAD).
+ */
+export function trackedChanges(): string[] {
+  return git('diff', '-z', '--name-only', 'HEAD', '--');
+}
+
+/**
+ * Paths that `target` has but the index does not (`diff --cached --diff-filter=D <target>`),
+ * NUL-separated. Filtered to those that exist on disk, these are the untracked or ignored files
+ * that `reset --hard <target>` overwrites without warning (SPEC F17.2). Staged deletions are
+ * included; so are paths whose file or folder kind differs, which the caller must check.
+ */
+export function trackedOnlyByCommit(target: string): string[] {
+  return git(
+    'diff',
+    '-z',
+    '--name-only',
+    '--cached',
+    '--diff-filter=D',
+    assertRevision(target, 'Target'),
+    '--',
+  );
+}
+
+/**
+ * Number of commits that only HEAD reaches once the current branch moves to `target`: reachable
+ * from HEAD, but from neither `target` nor any other local branch, remote-tracking branch or tag
+ * (SPEC F17.2). `currentRef` is the full name of the current branch (`refs/heads/<name>`), left
+ * out of the other refs; omit it for a detached HEAD.
+ *
+ * `--exclude` before `--branches` keeps the list of refs out of the arguments, which could
+ * otherwise exceed the limit of the operating system. Ref names cannot contain glob characters.
+ */
+export function lostCommits(target: string, currentRef?: string): string[] {
+  const exclude: string[] = [];
+  if (currentRef !== undefined) {
+    const prefix = 'refs/heads/';
+    if (!currentRef.startsWith(prefix) || currentRef.length === prefix.length) {
+      throw new Error(`Current branch must be a full branch name: ${currentRef}`);
+    }
+    exclude.push(`--exclude=${assertRevision(currentRef.slice(prefix.length), 'Branch')}`);
+  }
+  return git(
+    'rev-list',
+    '--count',
+    'HEAD',
+    '--not',
+    assertRevision(target, 'Target'),
+    ...exclude,
+    '--branches',
+    '--tags',
+    '--remotes',
+  );
+}
+
+/** The parents of a commit, space-separated (empty for a root commit). */
+export function commitParents(sha: string): string[] {
+  return git('log', '-n', '1', '--format=%P', assertRevision(sha, 'Hash'), '--');
+}
+
+/** Whether `name` is a valid tag name (exit code 128 if not). */
+export function checkTagName(name: string): string[] {
+  return git('check-ref-format', `refs/tags/${assertRevision(name, 'Tag name')}`);
+}

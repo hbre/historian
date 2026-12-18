@@ -664,6 +664,14 @@ webview/operationBar.ts    the bar of F16
 | Push tag                 | `push --no-follow-tags <remote> refs/tags/<name>:refs/tags/<name>`                                                             |
 | Delete tag               | `tag -d <name>`; `push --no-follow-tags --force-with-lease=refs/tags/<name>:<oid> <remote> :refs/tags/<name>`                  |
 
+Implementation (T29), names in `gitWriteArgs.ts`: `cherryPick(shas, {noCommit, recordOrigin, mergeCommit})`, `revert(shas, {noCommit, mergeCommit})`, `revertQuit()`, `operationStep(operation, 'continue' | 'skip' | 'abort')` with `CONTINUE_ENV`, `resetMerge()`, `reset(mode, sha)`, `createTag(name, sha, message?)`, `lsRemoteTag(remote, name)`, `pushTag(remote, name)`, `deleteTag(name)` and `pushDeleteTag(remote, name, oid)`; in `gitArgs.ts`: `unmergedFiles()`, `trackedChanges()`, `trackedOnlyByCommit(target)`, `lostCommits(target, currentRef?)`, `commitParents(sha)` and `checkTagName(name)`. Deviations from the table:
+
+- `lostCommits` is `rev-list --count HEAD --not <target> --exclude=<current branch> --branches --tags --remotes` instead of a list of refs: the argument list cannot grow with the number of refs. Remote-tracking branches keep commits, as in the deletion of branches. Commits that only another worktree's HEAD keeps still count as lost.
+- `--continue` needs `GIT_EDITOR=true` per call: `RunOptions` got an `env` field (`run` only), which `CONTINUE_ENV` fills.
+- `reset` and `reset --merge` follow the table; `cherry-pick` and `revert` pass no `--` (hashes never start with `-`).
+- `operationState.ts` reads the marker files with `rev-parse --git-path` and the file system, finds a rebase first (it uses `CHERRY_PICK_HEAD` itself), and also recognizes the rest of a multi-commit cherry-pick or revert by the first command of `sequencer/todo` when the user committed the resolved commit by hand and no `CHERRY_PICK_HEAD` is left. The unresolved files come from `unmergedFiles()`.
+- Typed errors in `actionErrors.ts`: `OperationInProgress`, `DirtyWorkingTree`, `ApplyConflict` (`stopped` tells "Continue/Skip/Abort" from "Undo"), `EmptyResult`, `UnresolvedFiles`, `HeadMoved`, `TagExists`, `RemoteTagDiffers`, `RemoteTagMoved`; `classifyApplyFailure(stderr)` tells conflict, empty result, overwrite and unresolved files from the output of Git. Conflict lines (`CONFLICT …`) go to stdout, which `GitFailed` does not keep; `error: could not apply` on stderr is enough.
+
 ### Decisions
 
 Verified with Git 2.54:

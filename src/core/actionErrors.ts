@@ -65,3 +65,125 @@ export class LeaseRejected extends ActionError {
     );
   }
 }
+
+/** The kinds of operation that Git can leave unfinished (SPEC F16). */
+export type OperationKind = 'cherry-pick' | 'revert' | 'merge' | 'rebase';
+
+/** A merge, rebase, cherry-pick or revert is in progress; the action is refused (SPEC F16.4). */
+export class OperationInProgress extends ActionError {
+  constructor(readonly operation: OperationKind) {
+    super(`A ${operation} is in progress. Finish or abort it first.`);
+  }
+}
+
+/** The working tree or index has changes to tracked files; "apply without committing" needs none. */
+export class DirtyWorkingTree extends ActionError {
+  constructor(readonly files: readonly string[]) {
+    super('The working tree or index has changes to tracked files. Commit or stash them first.');
+  }
+}
+
+/**
+ * Applying a commit stopped with conflicts. `stopped`: the operation is in progress and can be
+ * continued, skipped or aborted (SPEC F16.1); otherwise it ran without committing and only
+ * "Undo" is left (F16.3).
+ */
+export class ApplyConflict extends ActionError {
+  constructor(
+    readonly operation: 'cherry-pick' | 'revert',
+    readonly stopped: boolean,
+    readonly files: readonly string[],
+    gitMessage: string,
+  ) {
+    super(
+      stopped
+        ? `The ${operation} stopped because of conflicts.`
+        : `The ${operation} has conflicts. Nothing is left to continue or abort; undo it instead.`,
+      gitMessage,
+    );
+  }
+}
+
+/** The commit leaves nothing to commit; the operation waits for "Skip" (SPEC F16.2). */
+export class EmptyResult extends ActionError {
+  constructor(
+    readonly operation: 'cherry-pick' | 'revert',
+    gitMessage: string,
+  ) {
+    super(`The ${operation} would change nothing.`, gitMessage);
+  }
+}
+
+/** "Continue" with unresolved files (SPEC F16.2). */
+export class UnresolvedFiles extends ActionError {
+  constructor(
+    readonly files: readonly string[],
+    gitMessage = '',
+  ) {
+    super(`${String(files.length)} file(s) still have unresolved conflicts.`, gitMessage);
+  }
+}
+
+/** HEAD is no longer where the confirmation saw it. */
+export class HeadMoved extends ActionError {
+  constructor(
+    readonly expected: string,
+    readonly actual: string,
+  ) {
+    super('The current branch has moved in the meantime. Try again.');
+  }
+}
+
+/** The tag exists locally already; it is never moved (SPEC F18.1). */
+export class TagExists extends ActionError {
+  constructor(
+    readonly tag: string,
+    gitMessage = '',
+  ) {
+    super(`The tag "${tag}" exists already.`, gitMessage);
+  }
+}
+
+/** The remote has a tag of this name at another object; it is not overwritten (SPEC F18.2). */
+export class RemoteTagDiffers extends ActionError {
+  constructor(
+    readonly remote: string,
+    readonly tag: string,
+    gitMessage = '',
+  ) {
+    super(`"${tag}" on "${remote}" points to another object and is not overwritten.`, gitMessage);
+  }
+}
+
+/** The tag on the remote has changed since the dialog asked (SPEC F18.5). */
+export class RemoteTagMoved extends ActionError {
+  constructor(
+    readonly remote: string,
+    readonly tag: string,
+    gitMessage: string,
+  ) {
+    super(`"${tag}" on "${remote}" has changed since it was looked up. Try again.`, gitMessage);
+  }
+}
+
+export type ApplyFailure = 'conflict' | 'empty' | 'overwrite' | 'unresolved' | 'other';
+
+/**
+ * What the output of a failed cherry-pick, revert or `--continue` says (stderr and stdout, which
+ * Git splits between them). The runner sets `LC_ALL=C`, so the English wording is stable.
+ */
+export function classifyApplyFailure(output: string): ApplyFailure {
+  if (/now empty, possibly due to conflict resolution|nothing to commit/i.test(output)) {
+    return 'empty';
+  }
+  if (/would be overwritten by (cherry-pick|revert|merge)/i.test(output)) {
+    return 'overwrite';
+  }
+  if (/unmerged files|unresolved conflict|needs merge/i.test(output)) {
+    return 'unresolved';
+  }
+  if (/CONFLICT|could not (apply|revert)/.test(output)) {
+    return 'conflict';
+  }
+  return 'other';
+}

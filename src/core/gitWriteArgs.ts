@@ -149,3 +149,149 @@ export function pushDelete(remote: string, branch: string, sha: string): string[
 export function fetchAll(prune: boolean): string[] {
   return git('fetch', '--all', prune ? '--prune' : '--no-prune', '--no-prune-tags');
 }
+
+/** Commits to apply; an empty list would make Git start a different operation. */
+function assertHashes(shas: readonly string[]): string[] {
+  if (shas.length === 0) {
+    throw new Error('At least one commit is required');
+  }
+  return shas.map((sha) => assertName(sha, 'Hash'));
+}
+
+export interface CherryPickOptions {
+  /** `--no-commit`: apply the changes to the index and the working tree only. */
+  noCommit?: boolean;
+  /** `-x`: append "(cherry picked from commit …)" to the message. Not with `noCommit`. */
+  recordOrigin?: boolean;
+  /** `-m 1`: a merge commit is applied relative to its first parent. Only if one is a merge. */
+  mergeCommit?: boolean;
+}
+
+/** Cherry-picks the commits in the given order (the caller puts the older one first). */
+export function cherryPick(shas: readonly string[], options: CherryPickOptions = {}): string[] {
+  if (options.noCommit === true && options.recordOrigin === true) {
+    throw new Error('"Apply without committing" does not record the origin');
+  }
+  return git(
+    'cherry-pick',
+    ...(options.noCommit === true ? ['--no-commit'] : []),
+    ...(options.recordOrigin === true ? ['-x'] : []),
+    ...(options.mergeCommit === true ? ['-m', '1'] : []),
+    ...assertHashes(shas),
+  );
+}
+
+export interface RevertOptions {
+  /** `--no-commit`: apply the changes to the index and the working tree only. */
+  noCommit?: boolean;
+  /** `-m 1`: a merge commit is reverted relative to its first parent. Only if one is a merge. */
+  mergeCommit?: boolean;
+}
+
+/** Reverts the commits in the given order (the caller puts the newer one first). */
+export function revert(shas: readonly string[], options: RevertOptions = {}): string[] {
+  return git(
+    'revert',
+    '--no-edit',
+    ...(options.noCommit === true ? ['--no-commit'] : []),
+    ...(options.mergeCommit === true ? ['-m', '1'] : []),
+    ...assertHashes(shas),
+  );
+}
+
+/**
+ * After `revert --no-commit`: removes `REVERT_HEAD` and the sequencer state, keeps the changes.
+ * Without it the view would show a revert in progress.
+ */
+export function revertQuit(): string[] {
+  return git('revert', '--quit');
+}
+
+export type OperationCommand = 'continue' | 'skip' | 'abort';
+
+/**
+ * `cherry-pick|revert --continue|--skip|--abort`. `--continue` has to run with
+ * `CONTINUE_ENV`, or Git opens the editor for the prepared message.
+ */
+export function operationStep(
+  operation: 'cherry-pick' | 'revert',
+  command: OperationCommand,
+): string[] {
+  return git(operation, `--${command}`);
+}
+
+/** Environment of `operationStep(…, 'continue')`: keeps the prepared commit message. */
+export const CONTINUE_ENV: Readonly<Record<string, string>> = { GIT_EDITOR: 'true' };
+
+/**
+ * Returns to HEAD and keeps unrelated local changes: the "Undo" after conflicts of an action
+ * without committing (SPEC F16.3). Safe only if the working tree had no changes before it.
+ */
+export function resetMerge(): string[] {
+  return git('reset', '--merge');
+}
+
+export type ResetMode = 'soft' | 'mixed' | 'hard';
+
+/** `reset --soft|--mixed|--hard <sha> --`: moves the current branch (SPEC F17). */
+export function reset(mode: ResetMode, sha: string): string[] {
+  if (!['soft', 'mixed', 'hard'].includes(mode)) {
+    throw new Error(`Unknown reset mode: ${String(mode)}`);
+  }
+  return git('reset', `--${mode}`, assertName(sha, 'Hash'), '--');
+}
+
+/**
+ * A new tag at `sha`. Without a message it is lightweight, with `--no-sign`, so that `tag.gpgSign`
+ * does not turn it into a signed tag that needs a message. With a message it is annotated and
+ * follows the Git configuration. Git never moves an existing tag without `-f`.
+ */
+export function createTag(name: string, sha: string, message?: string): string[] {
+  const tag = assertName(name, 'Tag');
+  const target = assertName(sha, 'Hash');
+  if (message === undefined) {
+    return git('tag', '--no-sign', tag, target);
+  }
+  if (message.trim().length === 0) {
+    throw new Error('Message must not be empty');
+  }
+  if (message.includes('\0')) {
+    throw new Error('Message contains a NUL character');
+  }
+  return git('tag', '-a', '-m', message, tag, target);
+}
+
+/**
+ * The object a tag has on a remote, as `<oid>\trefs/tags/<name>` (empty if it has none).
+ * Read-only, but it needs the network and therefore the write prefix.
+ */
+export function lsRemoteTag(remote: string, name: string): string[] {
+  return git(
+    'ls-remote',
+    '--tags',
+    assertName(remote, 'Remote'),
+    `refs/tags/${assertName(name, 'Tag')}`,
+  );
+}
+
+/** Pushes one tag, never forced: Git refuses if the remote has the name at another object. */
+export function pushTag(remote: string, name: string): string[] {
+  const ref = `refs/tags/${assertName(name, 'Tag')}`;
+  return git('push', '--no-follow-tags', assertName(remote, 'Remote'), `${ref}:${ref}`);
+}
+
+export function deleteTag(name: string): string[] {
+  return git('tag', '-d', assertName(name, 'Tag'));
+}
+
+/** Deletes `name` on the remote only if it is still at `oid` (the tag object, if annotated). */
+export function pushDeleteTag(remote: string, name: string, oid: string): string[] {
+  const ref = `refs/tags/${assertName(name, 'Tag')}`;
+  return git(
+    'push',
+    '--no-follow-tags',
+    `--force-with-lease=${ref}:${assertName(oid, 'Object')}`,
+    assertName(remote, 'Remote'),
+    `:${ref}`,
+  );
+}
