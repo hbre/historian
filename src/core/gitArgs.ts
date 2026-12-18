@@ -728,6 +728,22 @@ export function commitParents(sha: string): string[] {
   return git('log', '-n', '1', '--format=%P', assertRevision(sha, 'Hash'), '--');
 }
 
+/**
+ * The given commits, newest commit date first (`rev-list --no-walk=sorted`); orders commits that
+ * have no ancestry between them.
+ */
+export function sortedByDate(shas: readonly string[]): string[] {
+  if (shas.length === 0) {
+    throw new Error('At least one commit is required');
+  }
+  return git(
+    'rev-list',
+    '--no-walk=sorted',
+    ...shas.map((sha) => assertRevision(sha, 'Hash')),
+    '--',
+  );
+}
+
 /** Whether `name` is a valid tag name (exit code 128 if not). */
 export function checkTagName(name: string): string[] {
   return git('check-ref-format', `refs/tags/${assertRevision(name, 'Tag name')}`);

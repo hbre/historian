@@ -207,11 +207,12 @@ export function revertQuit(): string[] {
   return git('revert', '--quit');
 }
 
-export type OperationCommand = 'continue' | 'skip' | 'abort';
+export type OperationCommand = 'continue' | 'skip' | 'abort' | 'quit';
 
 /**
- * `cherry-pick|revert --continue|--skip|--abort`. `--continue` has to run with
- * `CONTINUE_ENV`, or Git opens the editor for the prepared message.
+ * `cherry-pick|revert --continue|--skip|--abort|--quit`. `--continue` has to run with
+ * `CONTINUE_ENV`, or Git opens the editor for the prepared message. `--quit` forgets the
+ * operation and keeps the changes (what is left of a multi-commit run without committing).
  */
 export function operationStep(
   operation: 'cherry-pick' | 'revert',
