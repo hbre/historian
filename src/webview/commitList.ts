@@ -24,6 +24,8 @@ export interface CommitListCallbacks {
   onActivate(): void;
   /** Right click or the context menu key on a commit; `ref` if it was on one of its badges. */
   onContextMenu(hash: string, x: number, y: number, ref?: Ref): void;
+  /** Right click or the context menu key on the row "Working tree changes". */
+  onWorkingTreeContextMenu(x: number, y: number): void;
   /** The visible window changed; `lastVisibleIndex` is -1 for an empty list. */
   onWindowChanged(lastVisibleIndex: number): void;
 }
@@ -314,9 +316,12 @@ export class CommitList {
       x = box.left + 40;
       y = box.top + (position + 1) * ROW_HEIGHT - this.viewport.scrollTop;
     }
-    // The working tree row has no menu.
+    if (position !== undefined && this.isWorkingRow(position)) {
+      this.callbacks.onWorkingTreeContextMenu(x, y);
+      return;
+    }
     const commit = position === undefined ? undefined : this.commits[position - this.offset()];
-    if (commit !== undefined && !(position !== undefined && this.isWorkingRow(position))) {
+    if (commit !== undefined) {
       const badge = event.target instanceof Element ? event.target.closest('[data-ref]') : null;
       const ref = badge instanceof HTMLElement ? commit.refs[Number(badge.dataset.ref)] : undefined;
       this.callbacks.onContextMenu(commit.hash, x, y, ref);

@@ -61,6 +61,10 @@ export function fileMenuEntries(file: FileChange, right: string): FileMenuEntry[
   ];
 }
 
+/** Menu entry of the working tree row (SPEC F11.3): the tool does not get untracked files. */
+export const WORKING_TREE_DIR_DIFF =
+  'Compare working tree externally (untracked files not included)';
+
 /** The entry "Diff (external)": untracked files are not part of the external comparison. */
 export function externalDiffEntry(file: FileChange): { label: string; disabled: boolean } {
   return file.untracked === true

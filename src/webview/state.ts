@@ -68,6 +68,11 @@ export interface ListState {
   containedIn?: ContainedInState;
   /** A "Go to…" is loading the list (SPEC F13.3). */
   goTo: boolean;
+  /**
+   * `loading` stands for a `loadMore` request (not a new list); the host ignores it during a
+   * "Go to…", so its end clears `loading`.
+   */
+  loadMorePending: boolean;
   /** Last error message from the host, cleared by the next successful block. */
   error?: string;
 }
@@ -92,6 +97,7 @@ export function initialState(): ListState {
     workingSelected: false,
     detail: { status: 'none' },
     goTo: false,
+    loadMorePending: false,
   };
 }
 
@@ -135,8 +141,15 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
     }
     case 'goToProgress':
       // The list is complete up to what was loaded; a `loadMore` that the host ignored meanwhile
-      // must not leave the list "loading".
-      return { ...state, goTo: message.active, loading: message.active ? state.loading : false };
+      // must not leave the list "loading". A new list that is still loading keeps it.
+      return message.active
+        ? { ...state, goTo: true }
+        : {
+            ...state,
+            goTo: false,
+            loading: state.loadMorePending ? false : state.loading,
+            loadMorePending: false,
+          };
     case 'reveal':
       return indexOfHash(state.commits, message.hash) < 0 ? state : select(state, [message.hash]);
     case 'containedIn': {
@@ -170,6 +183,7 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
           hasMore: message.hasMore,
           // The final list of a preliminary one is still on its way.
           loading: message.preliminary === true,
+          loadMorePending: false,
           preliminary: message.preliminary === true,
           error: undefined,
           selected: kept,
@@ -187,11 +201,12 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
         rows: state.rows.concat(message.rows),
         hasMore: message.hasMore,
         loading: false,
+        loadMorePending: false,
         error: undefined,
       };
     }
     case 'error':
-      return { ...state, loading: false, error: message.message };
+      return { ...state, loading: false, loadMorePending: false, error: message.message };
     case 'files': {
       if (!belongsToSelection(state, message)) {
         return state;
@@ -200,7 +215,7 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
       return { ...state, detail: { status: 'ready', left, right, details, files } };
     }
     case 'detailError':
-      return state.selected.length === 0
+      return state.selected.length === 0 && !state.workingSelected
         ? state
         : { ...state, detail: { status: 'error', message: message.message } };
   }
@@ -303,7 +318,7 @@ export function currentCommit(state: ListState): string | undefined {
 
 /** A new filter, before it is sent; the host answers with `filter` and the new list. */
 export function setFilter(state: ListState, filter: LogFilter): ListState {
-  return { ...state, filter, loading: true };
+  return { ...state, filter, loading: true, loadMorePending: false };
 }
 
 /** New view options, before they are sent. */
@@ -311,7 +326,26 @@ export function setView(state: ListState, view: ViewOptions): ListState {
   return { ...state, view };
 }
 
-/** Marks a request as in flight or finished. */
+/** Marks a request for a new list (refresh, view options) as in flight or finished. */
 export function setLoading(state: ListState, loading: boolean): ListState {
-  return { ...state, loading };
+  return { ...state, loading, loadMorePending: false };
+}
+
+/** A `loadMore` request is in flight. */
+export function requestMore(state: ListState): ListState {
+  return { ...state, loading: true, loadMorePending: true };
+}
+
+/**
+ * The external directory comparison of the working tree row (SPEC F11.3): HEAD of the delivered
+ * list ↔ working tree. `undefined` unless the row is selected and its file list has arrived.
+ */
+export function workingTreeDirDiff(state: ListState): ToHost | undefined {
+  const detail = state.detail;
+  return state.workingSelected &&
+    detail.status === 'ready' &&
+    detail.right === WORKTREE &&
+    detail.left !== ''
+    ? { type: 'openDirDiff', left: detail.left, right: detail.right }
+    : undefined;
 }

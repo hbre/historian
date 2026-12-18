@@ -404,21 +404,21 @@ export function filesVsWorktree(sha: string): string[] {
 }
 
 /**
- * Working tree changes (staged and unstaged) against HEAD: `diff -z --name-status -M HEAD -- [<path>]`.
- * Like `filesVsWorktree`, this reads the working tree and may run clean filters.
+ * The working tree list (SPEC F11): staged, unstaged, conflicted and untracked entries,
+ * `status --porcelain=v2 -z --untracked-files=all --renames -- [<path>]`.
+ * `git status` with `GIT_OPTIONAL_LOCKS=0` never writes the index; a porcelain `git diff HEAD`
+ * refreshes it even then (stat-dirty files). Reads the working tree and may run clean filters.
  */
-export function workingTreeChanges(path?: string): string[] {
-  return git('diff', '-z', '--name-status', '-M', 'HEAD', '--', ...optionalPath(path));
-}
-
-/** Conflicted files: `diff -z --name-only --diff-filter=U -- [<path>]` (against HEAD they show as `M`). */
-export function conflictedFiles(path?: string): string[] {
-  return git('diff', '-z', '--name-only', '--diff-filter=U', '--', ...optionalPath(path));
-}
-
-/** Untracked files, ignored ones excluded: `ls-files --others --exclude-standard -z -- [<path>]`. */
-export function untrackedFiles(path?: string): string[] {
-  return git('ls-files', '--others', '--exclude-standard', '-z', '--', ...optionalPath(path));
+export function workingTreeStatus(path?: string): string[] {
+  return git(
+    'status',
+    '--porcelain=v2',
+    '-z',
+    '--untracked-files=all',
+    '--renames',
+    '--',
+    ...optionalPath(path),
+  );
 }
 
 function optionalPath(path: string | undefined): string[] {

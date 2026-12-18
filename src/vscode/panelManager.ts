@@ -162,6 +162,7 @@ export function createCommitSource(
     snapshot: (filter) => run(() => service.scopeStarts(filter, { signal })),
     findCommit: (revision, path) => run(() => service.findCommit(revision, path, { signal })),
     resolve: (input) => run(() => service.resolveGoTo(input, { signal })),
+    cancel: stop,
   };
 }
 

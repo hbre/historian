@@ -1021,7 +1021,7 @@ describe('Go to… (SPEC F13.3)', () => {
     expect(loadedCount(fake)).toBe(5);
   });
 
-  it('stops at "Cancel" and keeps the blocks that were loaded', async () => {
+  it('stops at "Cancel" and keeps the blocks that were loaded before', async () => {
     const ref: { panel?: LogPanel } = {};
     const { fake, panel, reads } = goToPanel(5000, {
       onRead: () => {
@@ -1037,11 +1037,63 @@ describe('Go to… (SPEC F13.3)', () => {
     expect(reads_).toEqual([0, 2, 1002]);
     expect(reveals(fake)).toEqual([]);
     expect(fake.posted.at(-1)).toEqual({ type: 'goToProgress', active: false });
-    // The list is usable afterwards: the next block continues where the loaded ones end.
+    // The block in flight at the cancel is dropped; the next one continues after the others.
     const skip = loadedCount(fake);
-    expect(skip).toBe(2002);
+    expect(skip).toBe(1002);
     await panel.handleMessage({ type: 'loadMore', skip });
     expect(reads_.at(-1)).toBe(skip);
+  });
+
+  it('cancels at once while a block is still being read', async () => {
+    const all = chain(5000);
+    const reads: number[] = [];
+    const hanging = deferred<Commit[]>();
+    let cancelled = 0;
+    const fake = fakeWebview();
+    const source: CommitSource = {
+      async loadCommits(query) {
+        reads.push(query.skip);
+        return query.skip === 2 && cancelled === 0
+          ? hanging.promise
+          : all.slice(query.skip, query.skip + query.maxCount);
+      },
+      resolve: async () => hash(4000),
+      cancel: () => void cancelled++,
+    };
+    const panel = new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'r',
+      pageSize: 2,
+      assets: { scriptUri: 'x', styleUri: 'y' },
+      nonce: 'n',
+      goTo: {
+        ask: async () => undefined,
+        progress: async (_title, run) => run(new AbortController().signal),
+        info: () => undefined,
+      },
+    });
+    await panel.handleMessage({ type: 'ready' });
+    let done = false;
+    const running = panel.handleMessage({ type: 'goTo', hash: 'x' }).then(() => (done = true));
+    await flush();
+    expect(reads).toEqual([0, 2]);
+    await panel.handleMessage({ type: 'cancelGoTo' });
+    expect(cancelled).toBe(1);
+    expect(fake.posted.at(-1)).toEqual({ type: 'goToProgress', active: false });
+    await flush();
+    expect(done).toBe(true);
+    await running;
+    // The list is free again; the late answer of the dropped block is not posted.
+    await panel.handleMessage({ type: 'loadMore', skip: 2 });
+    expect(reads.at(-1)).toBe(2);
+    hanging.resolve(all.slice(2, 1002));
+    await flush();
+    const blocks = fake.posted.flatMap((m) => (m.type === 'commits' ? [m.skip] : []));
+    expect(blocks).toEqual([0, 2]);
+    expect(fake.posted.filter((m) => m.type === 'commits').at(-1)).toMatchObject({
+      commits: all.slice(2, 4),
+    });
   });
 
   it('ignores loadMore while it runs', async () => {
@@ -1061,5 +1113,51 @@ describe('Go to… (SPEC F13.3)', () => {
     await panel.handleMessage({ type: 'ready' });
     await panel.handleMessage({ type: 'goTo', hash: hash(1) });
     expect(reveals(fake)).toEqual([]);
+  });
+});
+
+describe('repoState', () => {
+  it('is posted for the current list even when a block of it is loaded meanwhile', async () => {
+    const { source } = pageSource(10);
+    const fake = fakeWebview();
+    const state = deferred<{ localBranches: string[]; remotes: string[] }>();
+    const panel = new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'r',
+      pageSize: 2,
+      assets: { scriptUri: 'x', styleUri: 'y' },
+      nonce: 'n',
+      repoState: () => state.promise,
+    });
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'loadMore', skip: 2 });
+    state.resolve({ localBranches: ['main'], remotes: [] });
+    await flush();
+    expect(fake.posted.filter((m) => m.type === 'repoState')).toHaveLength(1);
+  });
+
+  it('is dropped when a newer list was started', async () => {
+    const { source } = pageSource(10);
+    const fake = fakeWebview();
+    const answers: Deferred<{ localBranches: string[]; remotes: string[] }>[] = [];
+    const panel = new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'r',
+      pageSize: 2,
+      assets: { scriptUri: 'x', styleUri: 'y' },
+      nonce: 'n',
+      repoState: () => {
+        const next = deferred<{ localBranches: string[]; remotes: string[] }>();
+        answers.push(next);
+        return next.promise;
+      },
+    });
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'refresh' });
+    answers[0]!.resolve({ localBranches: ['old'], remotes: [] });
+    await flush();
+    expect(fake.posted.filter((m) => m.type === 'repoState')).toEqual([]);
   });
 });

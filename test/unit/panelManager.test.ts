@@ -367,6 +367,16 @@ describe('createCommitSource: one git log per list', () => {
     }
   });
 
+  it('stops the walk on cancel; the next block starts a new one', async () => {
+    const { opened, service } = walking();
+    const source = createCommitSource(service);
+    await source.loadCommits(query);
+    source.cancel?.();
+    expect(opened[0]?.closed).toBe(true);
+    await source.loadCommits({ ...query, skip: 2 });
+    expect(opened.map((o) => o.skip)).toEqual(['0', '2']);
+  });
+
   it('uses --since only with a Git older than 2.37, asking once', async () => {
     for (const [version, flag] of [
       ['git version 2.36.1\n', '--since=@100'],

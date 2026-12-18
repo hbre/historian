@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GitService } from '../../src/core/gitService';
 import { loadUntil, parseContainedIn } from '../../src/core/lookups';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
-import { mergeWorkingTree } from '../../src/core/workingTree';
+import { parseWorkingTreeStatus } from '../../src/core/workingTree';
 import { commit, git, makeRepos, runner, write, type Repos } from './actionRepo';
 
 let repos: Repos;
@@ -121,11 +121,80 @@ describe('workingTreeFiles', () => {
     git(nested, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'x');
     write(repos.repo, 'plain.txt', 'p\n');
     expect((await service.workingTreeFiles()).map((f) => f.path)).toEqual(['plain.txt']);
-    expect(mergeWorkingTree('', '', 'nested/\0')).toEqual([]);
+    expect(parseWorkingTreeStatus('? nested/\0')).toEqual([]);
   });
 
-  it('mergeWorkingTree adds a conflicted path missing from the HEAD diff', () => {
-    expect(mergeWorkingTree('', 'x.txt\0', '')).toEqual([{ status: 'U', path: 'x.txt' }]);
+  it('does not write the index, also with a stat-dirty tracked file', async () => {
+    commit(repos.repo, 'file.txt', 'same\n');
+    // Same content, other mtime: a porcelain `git diff` would refresh and rewrite the index.
+    const past = new Date(Date.now() - 3600_000);
+    utimesSync(join(repos.repo, 'file.txt'), past, past);
+    const index = join(repos.repo, '.git', 'index');
+    const before = { mtime: statSync(index).mtimeMs, content: readFileSync(index) };
+    expect(await service.workingTreeFiles()).toEqual([]);
+    expect(await service.workingTreeFiles('file.txt')).toEqual([]);
+    expect(statSync(index).mtimeMs).toBe(before.mtime);
+    expect(readFileSync(index).equals(before.content)).toBe(true);
+  });
+});
+
+describe('parseWorkingTreeStatus', () => {
+  const H = '0'.repeat(40);
+  const ordinary = (xy: string, path: string): string =>
+    `1 ${xy} N... 100644 100644 100644 ${H} ${H} ${path}`;
+
+  it('merges staged and unstaged changes into one status against HEAD', () => {
+    const out = [
+      ordinary('M.', 'a b.txt'),
+      ordinary('.M', 'b.txt'),
+      ordinary('MM', 'c.txt'),
+      ordinary('A.', 'd.txt'),
+      ordinary('AM', 'e.txt'),
+      ordinary('AD', 'gone-again.txt'),
+      ordinary('D.', 'f.txt'),
+      ordinary('.D', 'g.txt'),
+      ordinary('MD', 'h.txt'),
+      ordinary('.T', 'i.txt'),
+      ordinary('.A', 'intent.txt'),
+      '',
+    ].join('\0');
+    expect(parseWorkingTreeStatus(out)).toEqual([
+      { status: 'M', path: 'a b.txt' },
+      { status: 'M', path: 'b.txt' },
+      { status: 'M', path: 'c.txt' },
+      { status: 'A', path: 'd.txt' },
+      { status: 'A', path: 'e.txt' },
+      { status: 'D', path: 'f.txt' },
+      { status: 'D', path: 'g.txt' },
+      { status: 'D', path: 'h.txt' },
+      { status: 'T', path: 'i.txt' },
+      { status: 'A', path: 'intent.txt' },
+    ]);
+  });
+
+  it('reads renames, conflicts, untracked and skips ignored entries and headers', () => {
+    const out = [
+      '# branch.oid abc',
+      `2 R. N... 100644 100644 100644 ${H} ${H} R087 new name.txt`,
+      'old name.txt',
+      `2 RD N... 100644 100644 000000 ${H} ${H} R100 moved.txt`,
+      'was.txt',
+      `u UU N... 100644 100644 100644 100644 ${H} ${H} ${H} conflict.txt`,
+      '? untracked ü.txt',
+      '! ignored.log',
+      '',
+    ].join('\0');
+    expect(parseWorkingTreeStatus(out)).toEqual([
+      { status: 'U', path: 'conflict.txt' },
+      { status: 'R', path: 'new name.txt', oldPath: 'old name.txt', similarity: 87 },
+      { status: 'A', path: 'untracked ü.txt', untracked: true },
+      { status: 'D', path: 'was.txt' },
+    ]);
+  });
+
+  it('rejects records it does not understand', () => {
+    expect(() => parseWorkingTreeStatus('X what\0')).toThrow(/unexpected record/);
+    expect(() => parseWorkingTreeStatus('1 M. N...\0')).toThrow(/unexpected record/);
   });
 });
 

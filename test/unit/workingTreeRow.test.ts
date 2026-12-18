@@ -15,6 +15,7 @@ import {
   requestAfter,
   select,
   selectWorkingTree,
+  workingTreeDirDiff,
   type ListState,
 } from '../../src/webview/state';
 import { LogPanel, parseToHost, type WorkingTreeSource } from '../../src/vscode/logPanel';
@@ -133,6 +134,21 @@ describe('state of the working tree row', () => {
     const next = applyMessage(selected, message);
     expect(next.workingSelected).toBe(true);
     expect(requestAfter(next, message)).toEqual({ type: 'selectWorkingTree' });
+  });
+
+  it('compares HEAD with the working tree externally once the list has arrived', () => {
+    const selected = selectWorkingTree(base());
+    expect(workingTreeDirDiff(selected)).toBeUndefined();
+    expect(workingTreeDirDiff(applyMessage(selected, files()))).toEqual({
+      type: 'openDirDiff',
+      left: 'b'.repeat(40),
+      right: WORKTREE,
+    });
+    const commits = {
+      ...applyMessage(selected, files()),
+      commits: [{ hash: 'c'.repeat(40) } as Commit],
+    };
+    expect(workingTreeDirDiff(select(commits, ['c'.repeat(40)]))).toBeUndefined();
   });
 
   it('drops the selection when the row disappears', () => {

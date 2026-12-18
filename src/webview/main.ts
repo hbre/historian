@@ -9,7 +9,7 @@ import { commitActions, refActions, type ActionMenuEntry } from './actionMenu';
 import { CommitList } from './commitList';
 import { showContextMenu, type MenuItem } from './contextMenu';
 import { DetailView } from './detailView';
-import { externalDiffEntry, fileMenuEntries } from './detailModel';
+import { externalDiffEntry, fileMenuEntries, WORKING_TREE_DIR_DIFF } from './detailModel';
 import { FilterBar } from './filterBar';
 import { historyKey, parsePastedHash } from './goToModel';
 import { emptyHistory, stepBack, stepForward, visit, type History } from './history';
@@ -24,11 +24,13 @@ import {
   initialState,
   requestAfter,
   requestContainedIn,
+  requestMore,
   select,
   selectWorkingTree,
   setFilter,
   setLoading,
   setView,
+  workingTreeDirDiff,
   type ListState,
 } from './state';
 
@@ -102,6 +104,7 @@ const list = new CommitList(elements.list, {
   onSelectWorkingTree: () => requestDetail(selectWorkingTree(state)),
   onActivate: () => requestDetail(state),
   onContextMenu: showCommitMenu,
+  onWorkingTreeContextMenu: showWorkingTreeMenu,
   onWindowChanged: (lastVisibleIndex) => requestMoreIfNeeded(lastVisibleIndex),
 });
 
@@ -222,6 +225,38 @@ function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
   showContextMenu(document, x, y, items);
 }
 
+/**
+ * The external directory comparison HEAD ↔ working tree (SPEC F11.3), asked for in the menu of
+ * the working tree row. It needs the HEAD hash of the delivered list, so it waits for that.
+ */
+let dirDiffPending = false;
+
+function runPendingDirDiff(): void {
+  if (!dirDiffPending || state.detail.status === 'loading') {
+    return;
+  }
+  dirDiffPending = false;
+  const request = workingTreeDirDiff(state);
+  if (request !== undefined) {
+    post(request);
+  }
+}
+
+function showWorkingTreeMenu(x: number, y: number): void {
+  if (!state.workingSelected) {
+    requestDetail(selectWorkingTree(state));
+  }
+  showContextMenu(document, x, y, [
+    {
+      label: WORKING_TREE_DIR_DIFF,
+      run: () => {
+        dirDiffPending = true;
+        runPendingDirDiff();
+      },
+    },
+  ]);
+}
+
 /** The commits a copy action is about: both selected commits, else the one clicked. */
 function copyTargets(hash: string): [string] | [string, string] {
   const [first, second] = state.selected;
@@ -277,7 +312,7 @@ function requestMoreIfNeeded(lastVisibleIndex: number): void {
     lastVisibleIndex,
   });
   if (needed) {
-    setState(setLoading(state, true));
+    setState(requestMore(state));
     post({ type: 'loadMore', skip: state.commits.length });
   }
 }
@@ -407,6 +442,7 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
   }
   const message = data as ToWebview;
   setState(applyMessage(state, message));
+  runPendingDirDiff();
   const request = requestAfter(state, message);
   if (request !== undefined) {
     post(request);

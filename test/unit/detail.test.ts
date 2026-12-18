@@ -279,6 +279,21 @@ describe('detail area against the fixture repo', () => {
       expect(s.errors.at(-1)).toMatch(/untracked/);
     });
 
+    it('compares HEAD with the working tree externally (SPEC F11.3)', async () => {
+      writeFileSync(join(repo, 'README.md'), 'changed\n');
+      s.config = { ...s.config, externalDiffTool: 'bc' };
+      await s.send({ type: 'selectWorkingTree' });
+      const { left, right } = s.files();
+      await s.send({ type: 'openDirDiff', left, right });
+      expect(s.launched[0]?.slice(-5)).toEqual([
+        '--dir-diff',
+        '--no-prompt',
+        '--tool=bc',
+        left,
+        '--',
+      ]);
+    });
+
     it('shows the log of a file, opens and reveals the working file', async () => {
       await s.send(select(find('Rename').hash));
       const { right } = s.files();

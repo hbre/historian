@@ -9,6 +9,7 @@ import {
   initialState,
   requestAfter,
   requestContainedIn,
+  requestMore,
   select,
   selectWorkingTree,
   setLoading,
@@ -155,6 +156,9 @@ describe('applyMessage', () => {
       status: 'error',
       message: 'no',
     });
+    // The working tree row (e.g. Restricted Mode): `selected` is empty, the error still shows.
+    const row = selectWorkingTree(applyMessage(start, { type: 'workingTree', present: true }));
+    expect(applyMessage(row, message).detail).toEqual({ status: 'error', message: 'no' });
   });
 });
 
@@ -279,11 +283,25 @@ describe('navigation state (SPEC F13)', () => {
   });
 
   it('tracks a running "Go to…" and ends a stuck loading flag', () => {
-    let state = setLoading(loaded(), true);
+    let state = requestMore(loaded());
     state = applyMessage(state, { type: 'goToProgress', active: true });
     expect(state).toMatchObject({ goTo: true, loading: true });
     state = applyMessage(state, { type: 'goToProgress', active: false });
-    expect(state).toMatchObject({ goTo: false, loading: false });
+    expect(state).toMatchObject({ goTo: false, loading: false, loadMorePending: false });
+  });
+
+  it('keeps loading when a new list is on its way as "Go to…" ends', () => {
+    const progress = applyMessage(requestMore(loaded()), { type: 'goToProgress', active: true });
+    const end: ToWebview = { type: 'goToProgress', active: false };
+    for (const state of [
+      setFilter(progress, { scope: { kind: 'current' } }),
+      setLoading(progress, true),
+    ]) {
+      expect(applyMessage(state, end)).toMatchObject({ goTo: false, loading: true });
+    }
+    // A block that answered the `loadMore` leaves nothing to clear.
+    const answered = applyMessage(requestMore(loaded()), commitsMessage(5, 1));
+    expect(answered.loadMorePending).toBe(false);
   });
 
   it('shows "contained in" only for the commit it was asked for, and drops it with the selection', () => {

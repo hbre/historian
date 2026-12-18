@@ -21,7 +21,6 @@ import { parseBinaryPaths, parseNameStatus } from './diffTreeParser';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import {
   commitDetails as commitDetailsArgs,
-  conflictedFiles as conflictedFilesArgs,
   containedIn as containedInArgs,
   configuredDiffTool as configuredDiffToolArgs,
   DEFAULT_MAX_COUNT,
@@ -41,13 +40,12 @@ import {
   showFile as showFileArgs,
   startPoints as startPointsArgs,
   supportsSinceAsFilter as versionSupportsSinceAsFilter,
-  untrackedFiles as untrackedFilesArgs,
-  workingTreeChanges as workingTreeChangesArgs,
+  workingTreeStatus as workingTreeStatusArgs,
 } from './gitArgs';
 import { startRevisions, type logOptions } from './logFilter';
 import { parseCommitDetails, parseLog } from './logParser';
 import { parseContainedIn, type ContainedIn } from './lookups';
-import { mergeWorkingTree, type HeadState } from './workingTree';
+import { parseWorkingTreeStatus, type HeadState } from './workingTree';
 import { parseSearchQuery } from './searchQuery';
 
 export { parseSearchQuery };
@@ -419,19 +417,14 @@ export class GitService {
 
   /**
    * The file list of the "Working tree changes" row (SPEC F11): staged and unstaged changes
-   * against HEAD, untracked files (`untracked: true`), conflicted files as `U`. Read-only.
+   * against HEAD, untracked files (`untracked: true`), conflicted files as `U`. Read-only: one
+   * `git status`, which does not write the index (unlike a porcelain `git diff`).
    * Runs filters like `filesVsWorktree`, so call it in trusted repositories only.
    *
    * @param path only changes under this path (relative to the root)
    */
   async workingTreeFiles(path?: string, options: CallOptions = {}): Promise<FileChange[]> {
-    const where = nonEmpty(path);
-    const [status, conflicted, untracked] = await Promise.all([
-      this.text(workingTreeChangesArgs(where), options),
-      this.text(conflictedFilesArgs(where), options),
-      this.text(untrackedFilesArgs(where), options),
-    ]);
-    return mergeWorkingTree(status, conflicted, untracked);
+    return parseWorkingTreeStatus(await this.text(workingTreeStatusArgs(nonEmpty(path)), options));
   }
 
   /** HEAD as a commit and, unless detached, the branch it points to (SPEC F11.4). */

@@ -66,6 +66,8 @@ export interface CommitSource {
   preview?(query: CommitQuery): Promise<Commit[]>;
   /** The full hash of the commit that "Go to…" input names; `undefined` if there is none. */
   resolve?(input: string): Promise<string | undefined>;
+  /** Stops the running read of `loadCommits` (its promise rejects); the next call starts anew. */
+  cancel?(): void;
 }
 
 /** What "Go to…" needs from VS Code (SPEC F13.3). */
@@ -646,22 +648,42 @@ export class LogPanel {
       !this.disposed && !abort.signal.aborted && list === this.listGeneration;
     if (!this.delivered.has(hash)) {
       this.post({ type: 'goToProgress', active: true });
-      await host.progress(`Loading the log up to ${hash.slice(0, 7)}…`, async (signal) => {
-        const stop = (): void => abort.abort();
-        signal.addEventListener('abort', stop, { once: true });
-        try {
-          while (current() && !this.delivered.has(hash) && this.hasMore) {
-            const before = this.loaded;
-            await this.load(before, Math.max(this.options.pageSize, GO_TO_BLOCK));
-            // No progress: a read error (posted by `load`) or a newer list.
-            if (this.loaded === before) {
-              return;
-            }
-          }
-        } finally {
-          signal.removeEventListener('abort', stop);
+      // Cancel is prompt: the block in flight is dropped and its read stopped at once.
+      let cancelled: () => void = () => undefined;
+      const aborted = new Promise<void>((resolve) => (cancelled = resolve));
+      const onAbort = (): void => {
+        if (!this.disposed && list === this.listGeneration && this.busy) {
+          this.generation++;
+          this.busy = false;
+          this.options.source.cancel?.();
         }
-      });
+        this.post({ type: 'goToProgress', active: false });
+        cancelled();
+      };
+      abort.signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        await host.progress(`Loading the log up to ${hash.slice(0, 7)}…`, async (signal) => {
+          const stop = (): void => abort.abort();
+          signal.addEventListener('abort', stop, { once: true });
+          try {
+            while (current() && !this.delivered.has(hash) && this.hasMore) {
+              const before = this.loaded;
+              await Promise.race([
+                this.load(before, Math.max(this.options.pageSize, GO_TO_BLOCK)),
+                aborted,
+              ]);
+              // No progress: a read error (posted by `load`), a newer list or a cancel.
+              if (this.loaded === before) {
+                return;
+              }
+            }
+          } finally {
+            signal.removeEventListener('abort', stop);
+          }
+        });
+      } finally {
+        abort.signal.removeEventListener('abort', onAbort);
+      }
     }
     if (!current()) {
       return;
@@ -710,10 +732,11 @@ export class LogPanel {
     await this.handleMessage({ type: 'refresh' });
   }
 
-  private async postRepoState(generation: number): Promise<void> {
+  /** Sends branch and remote names for the list `list`, unless a newer list was started. */
+  private async postRepoState(list: number): Promise<void> {
     try {
       const state = await this.options.repoState?.();
-      if (state !== undefined && generation === this.generation) {
+      if (state !== undefined && !this.disposed && list === this.listGeneration) {
         this.post({
           type: 'repoState',
           canWrite: this.options.canWrite?.() ?? false,
@@ -750,7 +773,7 @@ export class LogPanel {
     const list = skip === 0 ? ++this.listGeneration : this.listGeneration;
     this.busy = true;
     if (skip === 0) {
-      void this.postRepoState(generation);
+      void this.postRepoState(list);
     }
     try {
       const { filter, view } = this;
