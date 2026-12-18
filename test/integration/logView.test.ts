@@ -227,4 +227,71 @@ suite('Log view', () => {
       rmSync(extra, { force: true });
     }
   });
+
+  test('navigation: "Go to…", "contained in" and copy (SPEC F13)', async () => {
+    const panel = await open('historian.showLog');
+    const loaded = await loadedHashes(panel);
+    const target = loaded[loaded.length - 1] as string;
+
+    // F13.3: a branch name is resolved; the webview selects the commit and asks for its files.
+    const revealed = (hash: string) =>
+      panel.posted.some((p) => p.message.type === 'reveal' && p.message.hash === hash);
+    const received = panel.received.length;
+    panel.send({ type: 'goTo', hash: 'v0.1' });
+    const tagged = git(repo, 'rev-parse', 'v0.1^{commit}').trim();
+    await waitFor('the reveal of the tag', () => revealed(tagged));
+    await waitFor('the selection of the revealed commit', () =>
+      panel.received
+        .slice(received)
+        .some((m) => m.type === 'selectCommits' && m.hashes[0] === tagged),
+    );
+
+    // F13.3: a commit that the filter leaves out is not revealed, and the list stays usable.
+    panel.send({
+      type: 'setFilter',
+      filter: { scope: { kind: 'refs', refs: ['refs/heads/feature'] } },
+    });
+    await waitFor('the list of the feature branch', () =>
+      panel.posted.some(
+        (p) => p.message.type === 'filter' && p.message.filter.scope.kind === 'refs',
+      ),
+    );
+    const outside = git(repo, 'rev-parse', 'main').trim();
+    assert.notEqual(outside, target);
+    const before = panel.posted.length;
+    panel.send({ type: 'goTo', hash: outside });
+    await waitFor('the end of "Go to…"', () =>
+      panel.posted
+        .slice(before)
+        .some((p) => p.message.type === 'goToProgress' && !p.message.active),
+    );
+    assert.equal(revealed(outside), false);
+
+    // F13.4 and F13.5 for a commit of the (filtered) list.
+    panel.send({ type: 'containedIn', hash: tagged });
+    const contained = await waitFor(
+      'the "contained in" answer',
+      () =>
+        panel.posted.flatMap((p) =>
+          p.message.type === 'containedIn' && p.message.hash === tagged ? [p.message] : [],
+        )[0],
+    );
+    assert.deepEqual(
+      contained.branches,
+      git(repo, 'branch', '--contains', tagged, '--format=%(refname:short)')
+        .split('\n')
+        .filter((name) => name !== '')
+        .sort(),
+    );
+    assert.ok(contained.tags.includes('v0.1'));
+
+    panel.send({ type: 'copyCommitInfo', hashes: [tagged], what: 'all' });
+    let text = '';
+    for (let i = 0; i < 100 && !text.startsWith(`commit ${tagged}`); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      text = await vscode.env.clipboard.readText();
+    }
+    assert.ok(text.startsWith(`commit ${tagged}`), text);
+    assert.match(text, /changed files?:/);
+  });
 });

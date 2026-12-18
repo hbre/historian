@@ -6,6 +6,7 @@
 import { statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { emptyTreeFor, parentOf, WORKTREE } from '../core/gitArgs';
+import { formatCommitInfo, formatCommitMessage, joinCommitTexts } from '../core/commitInfo';
 import { describeError } from '../core/repository';
 import type { FileAction, ToHost, ToWebview } from '../shared/protocol';
 import type { CommitDetails, FileChange } from '../shared/types';
@@ -218,6 +219,46 @@ export class DetailController {
         if (file !== undefined && current?.right === message.hash) {
           await this.diffs.openFile(session.repo, current.right, file);
         }
+        return;
+      }
+      case 'containedIn': {
+        if (session.commit(message.hash) === undefined) {
+          return;
+        }
+        const { hash } = message;
+        try {
+          const found = await session.service.containedIn(hash, { signal: session.signal });
+          this.post(session, { type: 'containedIn', hash, ...found });
+        } catch (error) {
+          this.post(session, {
+            type: 'containedIn',
+            hash,
+            branches: [],
+            remotes: [],
+            tags: [],
+            error: describeError(error, session.repo),
+          });
+        }
+        return;
+      }
+      case 'copyCommitInfo': {
+        if (!message.hashes.every((hash) => session.commit(hash) !== undefined)) {
+          return;
+        }
+        // Read-only: details and file lists of commits of the list.
+        const texts = await Promise.all(
+          message.hashes.map(async (hash) => {
+            const details = await session.service.commitDetails(hash, { signal: session.signal });
+            if (message.what === 'message') {
+              return formatCommitMessage(details);
+            }
+            const files = await session.service.filesOfCommit(hash, details.parents.length > 1, {
+              signal: session.signal,
+            });
+            return formatCommitInfo(details, files);
+          }),
+        );
+        await this.host.copy(joinCommitTexts(texts, message.what));
         return;
       }
       case 'copy': {

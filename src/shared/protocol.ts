@@ -48,7 +48,15 @@ export type ToHost =
   | { type: 'selectWorkingTree' }
   // File list actions (SPEC F12); `hash` and `path` are those of the file list delivered last
   // (`hash` is its right side).
-  | { type: 'fileAction'; action: FileAction; hash: string; path: string };
+  | { type: 'fileAction'; action: FileAction; hash: string; path: string }
+  // "Go to…" (SPEC F13.3). `hash` is a hash, prefix, branch, tag or `HEAD` (parent links and
+  // pasted hashes); without it the host asks. The host answers with `commits` blocks and `reveal`.
+  | { type: 'goTo'; hash?: string }
+  | { type: 'cancelGoTo' }
+  // "Contained in" of a commit of the list (SPEC F13.4); answered with `containedIn`.
+  | { type: 'containedIn'; hash: string }
+  // "Copy message" / "Copy commit info" (SPEC F13.5); with two commits, both.
+  | { type: 'copyCommitInfo'; hashes: [string] | [string, string]; what: 'message' | 'all' };
 
 // Extension → Webview
 export type ToWebview =
@@ -73,4 +81,16 @@ export type ToWebview =
   | { type: 'files'; left: string; right: string; details?: CommitDetails; files: FileChange[] }
   // The file list for the current selection could not be delivered.
   | { type: 'detailError'; message: string }
+  // Select this commit of the list and scroll to it (answer of `goTo`).
+  | { type: 'reveal'; hash: string }
+  // A "Go to…" is loading the list (`active`) or has ended; the webview offers "Cancel".
+  | { type: 'goToProgress'; active: boolean }
+  | {
+      type: 'containedIn';
+      hash: string;
+      branches: string[];
+      remotes: string[];
+      tags: string[];
+      error?: string;
+    }
   | { type: 'error'; message: string };

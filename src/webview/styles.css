@@ -362,6 +362,17 @@ body {
   overflow-wrap: anywhere;
 }
 
+.detail-link {
+  color: var(--vscode-textLink-foreground);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.detail-link:hover {
+  color: var(--vscode-textLink-activeForeground);
+  text-decoration: underline;
+}
+
 .detail-label {
   flex: 0 0 6em;
   color: var(--vscode-descriptionForeground);

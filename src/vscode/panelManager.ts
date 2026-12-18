@@ -13,6 +13,7 @@ import {
   type CommitQuery,
   type CommitSource,
   type DeliveredCommit,
+  type GoToHost,
   type PanelWebview,
   type RepoState,
   type WebviewAssets,
@@ -62,6 +63,8 @@ export interface PanelManagerDeps {
   storeView?: (repo: string, view: ViewOptions) => void;
   /** "Select…" of the branch filter (see `LogPanelOptions.pickRefs`). */
   pickRefs?: (repo: string, selected: readonly string[]) => Promise<string[] | undefined>;
+  /** "Go to…" of a repository (SPEC F13.3). */
+  goTo?: (repo: string) => GoToHost;
 }
 
 /** `Log: <repo-name>` or `Log: <file>` (SPEC F2.1). */
@@ -158,6 +161,7 @@ export function createCommitSource(
       ),
     snapshot: (filter) => run(() => service.scopeStarts(filter, { signal })),
     findCommit: (revision, path) => run(() => service.findCommit(revision, path, { signal })),
+    resolve: (input) => run(() => service.resolveGoTo(input, { signal })),
   };
 }
 
@@ -214,6 +218,7 @@ export class PanelManager {
           (await service.workingTreeFiles(changed, { signal: abort.signal })).length > 0,
       },
       onViewChanged: (view) => this.deps.storeView?.(repo, view),
+      goTo: this.deps.goTo && this.deps.goTo(repo),
       pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected)),
       // Not before: a webview that is moved while it still loads stays blank in the new window.
       onReady: config.openInNewWindow

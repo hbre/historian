@@ -25,6 +25,12 @@ export type Detail =
     }
   | { status: 'error'; message: string };
 
+/** "Contained in" of the selected commit (SPEC F13.4); asked for on demand. */
+export type ContainedInState =
+  | { hash: string; status: 'loading' }
+  | { hash: string; status: 'ready'; branches: string[]; remotes: string[]; tags: string[] }
+  | { hash: string; status: 'error'; message: string };
+
 export interface ListState {
   repoName: string;
   path?: string;
@@ -58,6 +64,10 @@ export interface ListState {
   /** That row is selected; then `selected` is empty. */
   workingSelected: boolean;
   detail: Detail;
+  /** Set once the user asked; dropped with the selection. */
+  containedIn?: ContainedInState;
+  /** A "Go to…" is loading the list (SPEC F13.3). */
+  goTo: boolean;
   /** Last error message from the host, cleared by the next successful block. */
   error?: string;
 }
@@ -81,6 +91,7 @@ export function initialState(): ListState {
     workingTree: false,
     workingSelected: false,
     detail: { status: 'none' },
+    goTo: false,
   };
 }
 
@@ -119,6 +130,27 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
         workingTree: message.present,
         workingSelected: state.workingSelected && message.present,
         detail: lost ? { status: 'none' } : state.detail,
+        containedIn: lost ? undefined : state.containedIn,
+      };
+    }
+    case 'goToProgress':
+      // The list is complete up to what was loaded; a `loadMore` that the host ignored meanwhile
+      // must not leave the list "loading".
+      return { ...state, goTo: message.active, loading: message.active ? state.loading : false };
+    case 'reveal':
+      return indexOfHash(state.commits, message.hash) < 0 ? state : select(state, [message.hash]);
+    case 'containedIn': {
+      const asked = state.containedIn;
+      if (asked?.hash !== message.hash || asked.status !== 'loading') {
+        return state;
+      }
+      const { hash, branches, remotes, tags, error } = message;
+      return {
+        ...state,
+        containedIn:
+          error === undefined
+            ? { hash, status: 'ready', branches, remotes, tags }
+            : { hash, status: 'error', message: error },
       };
     }
     case 'repoState': {
@@ -143,6 +175,7 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
           selected: kept,
           worktree: unchanged && state.worktree,
           detail: unchanged ? state.detail : { status: kept.length === 0 ? 'none' : 'loading' },
+          containedIn: unchanged ? state.containedIn : undefined,
         };
       }
       if (message.skip !== state.commits.length) {
@@ -205,6 +238,7 @@ function belongsToSelection(
 export function requestAfter(state: ListState, message: ToWebview): ToHost | undefined {
   const needed =
     (message.type === 'commits' && message.skip === 0 && message.preliminary !== true) ||
+    (message.type === 'reveal' && state.detail.status === 'loading') ||
     (message.type === 'error' && state.detail.status === 'loading');
   return needed ? detailRequest(state) : undefined;
 }
@@ -218,6 +252,7 @@ export function select(state: ListState, hashes: readonly string[]): ListState {
     worktree: false,
     workingSelected: false,
     detail: { status: selected.length === 0 ? 'none' : 'loading' },
+    containedIn: undefined,
   };
 }
 
@@ -230,6 +265,7 @@ export function selectWorkingTree(state: ListState): ListState {
         worktree: false,
         workingSelected: true,
         detail: { status: 'loading' },
+        containedIn: undefined,
       }
     : state;
 }
@@ -253,6 +289,16 @@ export function detailRequest(state: ListState): ToHost | undefined {
     return { type: 'compareWorkingTree', hash: first };
   }
   return { type: 'selectCommits', hashes: second === undefined ? [first] : [first, second] };
+}
+
+/** "Contained in" was requested for `hash`; the host's answer follows. */
+export function requestContainedIn(state: ListState, hash: string): ListState {
+  return { ...state, containedIn: { hash, status: 'loading' } };
+}
+
+/** The single selected commit, if exactly one commit (not the working tree row) is selected. */
+export function currentCommit(state: ListState): string | undefined {
+  return state.selected.length === 1 && !state.workingSelected ? state.selected[0] : undefined;
 }
 
 /** A new filter, before it is sent; the host answers with `filter` and the new list. */

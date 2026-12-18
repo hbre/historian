@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { CONTENT_SCHEME, contentUriParts } from './core/contentUri';
 import { spawnDetached } from './core/externalGit';
 import { GitActions } from './core/gitActions';
+import type { Runner } from './core/exec';
 import { GitService } from './core/gitService';
 import { ActionController, type ActionHost, type Choice } from './vscode/actionController';
 import { readConfig } from './vscode/config';
@@ -13,7 +14,7 @@ import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService'
 import { GitContentProvider } from './vscode/gitContentProvider';
 import { LaunchService } from './vscode/launchService';
 import { PanelManager, type PanelHandle } from './vscode/panelManager';
-import { pickRefs, type RefPickItem } from './vscode/refPicker';
+import { goToItems, pickRefs, type GoToItem, type RefPickItem } from './vscode/refPicker';
 import type { ViewOptions } from './shared/types';
 import { registerRepositoryView } from './vscode/repositoryView';
 import { recordWebview, type RecordedPanel, type TestApi } from './vscode/testApi';
@@ -207,6 +208,39 @@ async function pickManyRefs(
   return chosen?.map((entry) => entry.item);
 }
 
+/** The QuickPick of "Go to…": refs to choose from, or any text typed as a revision. */
+async function askGoTo(repo: string, runner: Runner): Promise<string | undefined> {
+  const refs = await new GitActions(repo, runner).refs();
+  const toQuick = (item: GoToItem) =>
+    item.separator === true
+      ? { label: item.label, kind: vscode.QuickPickItemKind.Separator, item }
+      : {
+          label: item.label,
+          description: item.description,
+          alwaysShow: item.alwaysShow,
+          item,
+        };
+  const quick = vscode.window.createQuickPick<ReturnType<typeof toQuick>>();
+  quick.title = 'Go to a commit';
+  quick.placeholder = 'Hash, branch, tag or HEAD';
+  quick.matchOnDescription = true;
+  quick.items = goToItems(refs, '').map(toQuick);
+  return new Promise<string | undefined>((resolve) => {
+    quick.onDidChangeValue((value) => {
+      quick.items = goToItems(refs, value).map(toQuick);
+    });
+    quick.onDidAccept(() => {
+      resolve(quick.selectedItems[0]?.item.value);
+      quick.hide();
+    });
+    quick.onDidHide(() => {
+      resolve(undefined);
+      quick.dispose();
+    });
+    quick.show();
+  });
+}
+
 /** Returns a hook for the integration tests in the test host, otherwise nothing. */
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   const recorded: RecordedPanel[] | undefined =
@@ -263,6 +297,19 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
         { refs: () => new GitActions(repo, runner).refs(), pickMany: pickManyRefs },
         selected,
       ),
+    goTo: (repo) => ({
+      ask: () => askGoTo(repo, runner),
+      progress: async (title, run) =>
+        vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+          (_progress, token) => {
+            const abort = new AbortController();
+            token.onCancellationRequested(() => abort.abort());
+            return run(abort.signal);
+          },
+        ),
+      info: (message) => void vscode.window.showInformationMessage(message),
+    }),
     onUnhandled: (message, session) => {
       if (message.type === 'fetch' || message.type === 'refAction') {
         void actions.handle(message, session);

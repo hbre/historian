@@ -64,7 +64,22 @@ export interface CommitSource {
    * while the first `--topo-order` block of a new list takes long.
    */
   preview?(query: CommitQuery): Promise<Commit[]>;
+  /** The full hash of the commit that "Go to…" input names; `undefined` if there is none. */
+  resolve?(input: string): Promise<string | undefined>;
 }
+
+/** What "Go to…" needs from VS Code (SPEC F13.3). */
+export interface GoToHost {
+  /** Asks for a hash, branch, tag or `HEAD`; `undefined` if cancelled. */
+  ask(): Promise<string | undefined>;
+  /** Runs `run` with a progress display whose "Cancel" aborts the signal. */
+  progress<T>(title: string, run: (signal: AbortSignal) => Promise<T>): Promise<T>;
+  /** Tells the user something that is not an error. */
+  info(message: string): void;
+}
+
+/** Commits per block while "Go to…" loads the list up to a commit. */
+export const GO_TO_BLOCK = 1000;
 
 /** What the row "Working tree changes" needs to know (SPEC F11); backed by GitService. */
 export interface WorkingTreeSource {
@@ -139,6 +154,8 @@ export interface LogPanelOptions {
   pickRefs?: (selected: readonly string[]) => Promise<string[] | undefined>;
   /** Without it the list has no row "Working tree changes". */
   workingTree?: WorkingTreeSource;
+  /** Without it "Go to…" does nothing. */
+  goTo?: GoToHost;
   /** Nonce for the script tag; generated if omitted. */
   nonce?: string;
   /** Default `PREVIEW_DELAY_MS`. */
@@ -201,9 +218,13 @@ export function buildHtml(input: {
 <button id="${ids.matchCase}" class="toggle" type="button" aria-pressed="false" title="Match case">Aa</button>
 <button id="${ids.clearFilters}" type="button" title="Clear all filters" disabled>Clear</button>
 <button id="${ids.viewMenu}" type="button" aria-haspopup="menu" title="View options">View</button>
+<button id="${ids.back}" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>←</button>
+<button id="${ids.forward}" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>→</button>
+<button id="${ids.goTo}" type="button" title="Go to a commit: hash, branch, tag or HEAD">Go to…</button>
 <button id="${ids.refresh}" type="button" title="Reload the log">Refresh</button>
 <button id="${ids.fetch}" type="button" title="Fetch all remotes and remove stale remote branches" disabled>Fetch</button>
 <span id="${ids.status}" aria-live="polite"></span>
+<button id="${ids.goToCancel}" type="button" title="Stop loading the log" hidden>Cancel</button>
 </header>
 <div id="${ids.error}" class="error" hidden></div>
 <div id="${ids.empty}" class="empty" role="status" hidden></div>
@@ -347,6 +368,34 @@ export function parseToHost(raw: unknown): ToHost | undefined {
       return { type: 'fetch' };
     case 'selectWorkingTree':
       return { type: 'selectWorkingTree' };
+    case 'cancelGoTo':
+      return { type: 'cancelGoTo' };
+    case 'goTo':
+      if (raw.hash === undefined) {
+        return { type: 'goTo' };
+      }
+      return typeof raw.hash === 'string' && raw.hash.length <= 256 && !/[\0\r\n]/.test(raw.hash)
+        ? { type: 'goTo', hash: raw.hash }
+        : undefined;
+    case 'containedIn':
+      return typeof raw.hash === 'string' && HASH.test(raw.hash)
+        ? { type: 'containedIn', hash: raw.hash }
+        : undefined;
+    case 'copyCommitInfo': {
+      const { hashes, what } = raw;
+      if ((what !== 'message' && what !== 'all') || !Array.isArray(hashes)) {
+        return undefined;
+      }
+      if (hashes.length < 1 || hashes.length > 2) {
+        return undefined;
+      }
+      if (!hashes.every((hash) => typeof hash === 'string' && HASH.test(hash))) {
+        return undefined;
+      }
+      return hashes.length === 1
+        ? { type: 'copyCommitInfo', hashes: [hashes[0] as string], what }
+        : { type: 'copyCommitInfo', hashes: [hashes[0] as string, hashes[1] as string], what };
+    }
     case 'fileAction':
       return typeof raw.action === 'string' &&
         FILE_ACTIONS.has(raw.action) &&
@@ -448,6 +497,12 @@ export class LogPanel {
   private disposed = false;
   /** The row "Working tree changes" is shown (SPEC F11). */
   private workingTreeShown = false;
+  /** More commits follow the loaded ones (as of the last block). */
+  private hasMore = false;
+  /** The last block request; "Go to…" waits for it. */
+  private inFlight: Promise<void> | undefined;
+  /** The running "Go to…", if any. */
+  private goToAbort: AbortController | undefined;
 
   constructor(private readonly options: LogPanelOptions) {
     this.webview = options.webview;
@@ -488,7 +543,7 @@ export class LogPanel {
       }
       case 'loadMore':
         // Ignore a request while another one is in flight or if the skip does not match what is loaded.
-        if (this.busy || message.skip !== this.loaded) {
+        if (this.busy || this.goToAbort !== undefined || message.skip !== this.loaded) {
           return;
         }
         await this.load(message.skip);
@@ -510,6 +565,12 @@ export class LogPanel {
         }
         return;
       }
+      case 'goTo':
+        await this.goTo(message.hash);
+        return;
+      case 'cancelGoTo':
+        this.goToAbort?.abort();
+        return;
       case 'pickRefs': {
         const current = this.filter.scope.kind === 'refs' ? this.filter.scope.refs : [];
         let refs: string[] | undefined;
@@ -528,6 +589,89 @@ export class LogPanel {
       }
       default:
         this.options.onUnhandled?.(message);
+    }
+  }
+
+  /**
+   * "Go to…" (SPEC F13.3): resolves the input, loads the list block by block until the commit is
+   * in it (progress, can be cancelled) and tells the webview to select it. A new list (filter,
+   * refresh) or closing the panel ends it.
+   */
+  private async goTo(input: string | undefined): Promise<void> {
+    const host = this.options.goTo;
+    if (host === undefined || this.goToAbort !== undefined) {
+      return;
+    }
+    // Claimed before the first await: a second request while the first asks is dropped.
+    const abort = new AbortController();
+    this.goToAbort = abort;
+    try {
+      // A list that is still loading (also its first block) ends first.
+      for (let i = 0; this.busy && i < 10; i++) {
+        await this.inFlight;
+      }
+      if (this.busy || this.disposed) {
+        return;
+      }
+      let text: string | undefined;
+      try {
+        text = input ?? (await host.ask());
+        text = text?.trim();
+        if (text === undefined || text === '' || this.disposed || abort.signal.aborted) {
+          return;
+        }
+        const hash = await this.options.source.resolve?.(text);
+        if (this.disposed || abort.signal.aborted) {
+          return;
+        }
+        if (hash === undefined) {
+          host.info(`"${text}" is not a commit of this repository.`);
+          return;
+        }
+        await this.loadUntil(host, hash, abort);
+      } catch (error) {
+        if (!this.disposed) {
+          this.post({ type: 'error', message: errorMessage(error) });
+        }
+      }
+    } finally {
+      this.goToAbort = undefined;
+      this.post({ type: 'goToProgress', active: false });
+    }
+  }
+
+  private async loadUntil(host: GoToHost, hash: string, abort: AbortController): Promise<void> {
+    const list = this.listGeneration;
+    const current = (): boolean =>
+      !this.disposed && !abort.signal.aborted && list === this.listGeneration;
+    if (!this.delivered.has(hash)) {
+      this.post({ type: 'goToProgress', active: true });
+      await host.progress(`Loading the log up to ${hash.slice(0, 7)}…`, async (signal) => {
+        const stop = (): void => abort.abort();
+        signal.addEventListener('abort', stop, { once: true });
+        try {
+          while (current() && !this.delivered.has(hash) && this.hasMore) {
+            const before = this.loaded;
+            await this.load(before, Math.max(this.options.pageSize, GO_TO_BLOCK));
+            // No progress: a read error (posted by `load`) or a newer list.
+            if (this.loaded === before) {
+              return;
+            }
+          }
+        } finally {
+          signal.removeEventListener('abort', stop);
+        }
+      });
+    }
+    if (!current()) {
+      return;
+    }
+    if (this.delivered.has(hash)) {
+      this.post({ type: 'reveal', hash });
+    } else if (!this.hasMore) {
+      host.info(
+        `Commit ${hash.slice(0, 7)} is not part of the list with the current filter and view options.`,
+      );
     }
   }
 
@@ -595,11 +739,13 @@ export class LogPanel {
    * With `preview`, a new list of the whole repository with a graph shows the date-ordered block
    * first if the topological one takes long (no commit-graph, DESIGN "Performance").
    */
-  private async load(
-    skip: number,
-    maxCount = this.options.pageSize,
-    preview = false,
-  ): Promise<void> {
+  private load(skip: number, maxCount = this.options.pageSize, preview = false): Promise<void> {
+    const run = this.loadBlock(skip, maxCount, preview);
+    this.inFlight = run;
+    return run;
+  }
+
+  private async loadBlock(skip: number, maxCount: number, preview: boolean): Promise<void> {
     const generation = ++this.generation;
     const list = skip === 0 ? ++this.listGeneration : this.listGeneration;
     this.busy = true;
@@ -667,6 +813,7 @@ export class LogPanel {
         });
       });
       this.loaded = skip + commits.length;
+      this.hasMore = block.length >= maxCount;
       this.gitSkip = gitSkip + block.length;
       this.pinned = pinned;
       this.starts = starts;

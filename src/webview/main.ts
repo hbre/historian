@@ -11,15 +11,19 @@ import { showContextMenu, type MenuItem } from './contextMenu';
 import { DetailView } from './detailView';
 import { externalDiffEntry, fileMenuEntries } from './detailModel';
 import { FilterBar } from './filterBar';
+import { historyKey, parsePastedHash } from './goToModel';
+import { emptyHistory, stepBack, stepForward, visit, type History } from './history';
 import { emptyListMessage, showLogOf } from './filterModel';
 import { shouldLoadMore } from './listModel';
 import { createSplitter } from './splitter';
 import {
   applyMessage,
   compareWorktree,
+  currentCommit,
   detailRequest,
   initialState,
   requestAfter,
+  requestContainedIn,
   select,
   selectWorkingTree,
   setFilter,
@@ -51,6 +55,10 @@ function byId<T extends HTMLElement>(id: string): T {
 
 const elements = {
   title: byId<HTMLElement>(ids.title),
+  back: byId<HTMLButtonElement>(ids.back),
+  forward: byId<HTMLButtonElement>(ids.forward),
+  goTo: byId<HTMLButtonElement>(ids.goTo),
+  goToCancel: byId<HTMLButtonElement>(ids.goToCancel),
   refresh: byId<HTMLButtonElement>(ids.refresh),
   fetch: byId<HTMLButtonElement>(ids.fetch),
   status: byId<HTMLElement>(ids.status),
@@ -64,6 +72,8 @@ const elements = {
 };
 
 let state: ListState = initialState();
+/** The commits the user visited (SPEC F13.2). */
+let history: History = emptyHistory();
 
 const filterBar = new FilterBar(
   {
@@ -98,6 +108,11 @@ const list = new CommitList(elements.list, {
 const detailView = new DetailView(elements.commitInfo, elements.fileList, {
   onOpen: openWithDefaultTool,
   onContextMenu: showFileMenu,
+  onParent: goToCommit,
+  onContainedIn: (hash) => {
+    setState(requestContainedIn(state, hash));
+    post({ type: 'containedIn', hash });
+  },
 });
 
 const stored = vscodeApi.getState() as { detailHeight?: unknown } | undefined;
@@ -109,12 +124,44 @@ createSplitter({
   onResized: (detailHeight) => vscodeApi.setState({ detailHeight }),
 });
 
-/** Takes over the new selection and asks the host for its file list. */
-function requestDetail(next: ListState): void {
+/**
+ * Takes over the new selection and asks the host for its file list. A single selected commit
+ * becomes a step of the history unless `record` is false (going back or forward). The working
+ * tree row and two commits are not recorded.
+ */
+function requestDetail(next: ListState, record = true): void {
   setState(next);
+  const hash = currentCommit(next);
+  if (record && hash !== undefined) {
+    history = visit(history, hash);
+    renderChrome();
+  }
   const request = detailRequest(next);
   if (request !== undefined) {
     post(request);
+  }
+}
+
+/** Selects a commit of the list and scrolls to it; the host is asked if it is not loaded yet. */
+function goToCommit(hash: string, record = true): void {
+  if (state.commits.some((commit) => commit.hash === hash)) {
+    requestDetail(select(state, [hash]), record);
+    list.reveal(hash);
+  } else {
+    post({ type: 'goTo', hash });
+  }
+}
+
+const isLoaded = (hash: string): boolean => state.commits.some((commit) => commit.hash === hash);
+
+function navigate(direction: 'back' | 'forward'): void {
+  const step =
+    direction === 'back'
+      ? stepBack(history, currentCommit(state), isLoaded)
+      : stepForward(history, isLoaded);
+  if (step !== undefined) {
+    history = step.history;
+    goToCommit(step.hash, false);
   }
 }
 
@@ -151,6 +198,14 @@ function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
     },
     { label: 'Copy hash', run: () => post({ type: 'copy', text: hash }) },
     {
+      label: 'Copy message',
+      run: () => post({ type: 'copyCommitInfo', hashes: copyTargets(hash), what: 'message' }),
+    },
+    {
+      label: 'Copy commit info',
+      run: () => post({ type: 'copyCommitInfo', hashes: copyTargets(hash), what: 'all' }),
+    },
+    {
       label: 'Compare entire commit externally',
       run: () => post({ type: 'compareCommit', hash }),
     },
@@ -165,6 +220,14 @@ function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
   }
   items.push(...commitActions(state).map((entry) => toItem(entry)));
   showContextMenu(document, x, y, items);
+}
+
+/** The commits a copy action is about: both selected commits, else the one clicked. */
+function copyTargets(hash: string): [string] | [string, string] {
+  const [first, second] = state.selected;
+  return first !== undefined && second !== undefined && state.selected.includes(hash)
+    ? [first, second]
+    : [hash];
 }
 
 function openWithDefaultTool(file: FileChange): void {
@@ -204,6 +267,9 @@ function showFileMenu(file: FileChange, x: number, y: number): void {
 
 /** Requests the next block when the user is near the loaded end (SPEC F2.4). */
 function requestMoreIfNeeded(lastVisibleIndex: number): void {
+  if (state.goTo) {
+    return;
+  }
   const needed = shouldLoadMore({
     hasMore: state.hasMore,
     loading: state.loading,
@@ -244,8 +310,8 @@ function setState(next: ListState): void {
   } else if (next.selected !== previous.selected) {
     list.setSelection(next.selected);
   }
-  if (next.detail !== previous.detail) {
-    detailView.show(next.detail, next.commits);
+  if (next.detail !== previous.detail || next.containedIn !== previous.containedIn) {
+    detailView.show(next.detail, next.commits, next.containedIn);
   }
   list.setView(next.view);
   if (
@@ -262,6 +328,9 @@ function renderChrome(): void {
   elements.title.textContent = path === undefined ? repoName : `${repoName} · ${path}`;
   filterBar.render(state.filter);
   elements.fetch.disabled = !state.canWrite;
+  elements.back.disabled = stepBack(history, currentCommit(state), isLoaded) === undefined;
+  elements.forward.disabled = stepForward(history, isLoaded) === undefined;
+  elements.goToCancel.hidden = !state.goTo;
   elements.error.textContent = error ?? '';
   elements.error.hidden = error === undefined;
   const empty =
@@ -272,7 +341,9 @@ function renderChrome(): void {
   elements.empty.hidden = empty === undefined;
 
   let status: string;
-  if (loading) {
+  if (state.goTo) {
+    status = `${commits.length} commits, searching…`;
+  } else if (loading) {
     // With commits of a preliminary list: the final order is still being computed.
     status = commits.length === 0 ? 'Loading…' : `${commits.length} commits, loading…`;
   } else if (commits.length === 0) {
@@ -289,6 +360,36 @@ function renderChrome(): void {
 elements.refresh.addEventListener('click', () => {
   setState(setLoading(state, true));
   post({ type: 'refresh' });
+});
+
+elements.back.addEventListener('click', () => navigate('back'));
+elements.forward.addEventListener('click', () => navigate('forward'));
+elements.goTo.addEventListener('click', () => post({ type: 'goTo' }));
+elements.goToCancel.addEventListener('click', () => post({ type: 'cancelGoTo' }));
+
+// Alt+Left and Alt+Right, not inside text fields (there they move the cursor).
+document.addEventListener('keydown', (event) => {
+  const direction = historyKey(event);
+  const target = event.target;
+  const editing =
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+  if (direction !== undefined && !editing) {
+    event.preventDefault();
+    navigate(direction);
+  }
+});
+
+// Pasting a hash while the list has the focus does the same as "Go to…".
+document.addEventListener('paste', (event) => {
+  if (!(event.target instanceof Node) || !elements.list.contains(event.target)) {
+    return;
+  }
+  const hash = parsePastedHash(event.clipboardData?.getData('text/plain') ?? '');
+  if (hash !== undefined) {
+    event.preventDefault();
+    post({ type: 'goTo', hash });
+  }
 });
 
 elements.fetch.addEventListener('click', () => {
@@ -309,6 +410,11 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
   const request = requestAfter(state, message);
   if (request !== undefined) {
     post(request);
+  }
+  if (message.type === 'reveal' && currentCommit(state) === message.hash) {
+    history = visit(history, message.hash);
+    list.reveal(message.hash);
+    renderChrome();
   }
 });
 

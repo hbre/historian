@@ -536,27 +536,51 @@ Implementation (T23): `BlockQuery.view` takes the result of `logOptions` and is 
 ### Decisions
 
 - **`--follow` cannot be paged with `--skip`** (verified with Git 2.54: `--skip=2` returns other records than the third onwards). With follow, a restarted stream reads from the beginning and discards the records already delivered; `--skip` is never passed. `--follow` needs exactly one path that is a file, and no `--parents`.
+
 - **First parent:** `%P` still lists all parents, so the graph layout gets `parents.slice(0, 1)`; otherwise a lane stays open for every merged branch. The details and diffs keep using all parents.
+
 - **Graph visibility** is decided in one place (`logFilter.ts`): hidden for search, date range, no merges and follow (parents are not rewritten there, or not reliably); shown for scope, first parent and labeled only.
+
 - **R6 review fixes:**
+
   - The graph is also hidden for the range scopes `exclude` (`A..B`) and `symmetric` (`A...B`): the layout would keep one open lane per excluded parent. `hidesGraph`/`isGraphVisible` take the log `path` (not a `followActive` flag) and apply `canFollow(path)` internally, like `logOptions`.
   - `mergeWorkingTree` keys untracked entries separately from tracked ones, so `git rm --cached f` (still on disk) yields both `D` and untracked `A`, as `git status`. Untracked directories (nested repositories, printed as `dir/`) are skipped: there is nothing to diff, and no `directory` flag is added to `FileChange`.
   - `dateRange` clamps `since` to 0 for days before 1970 and returns `{ empty: true }` (no throw) when "To" ends before the epoch.
   - `loadUntil` does not close the stream on `found`/`notInList`: the caller owns the stream lifetime and may read on (e.g. to continue paging); it is closed only on cancel and on a read error.
+
 - **Preview** in date order (T13) only for the unfiltered list, as today.
+
 - **Hidden labels** are filtered in the webview; "Labeled commits only" always uses all decorations.
+
 - **Working tree row** is requested after the first block and sent in its own message, so that a large `ls-files` never delays the log. It is not a `Commit`: no hash, no lane, revision `WORKTREE`. Untracked files have status `A` and `untracked: true`; their left side is empty. The diff of this list runs filters, therefore only in trusted repositories (as `filesVsWorktree`).
+
 - **Go to…** reads the stream of the current list on the host until the hash appears, posting the blocks as they come; a new request or "cancel" stops it.
+
 - **Implementation (T24):** `workingTree.ts` merges the three outputs (`mergeWorkingTree`): conflicted paths override the `M` of the HEAD diff, untracked files are added as `A` with `untracked: true` (new optional field of `FileChange`), sorted by path. `GitService.workingTreeFiles(path?)` runs the three calls in parallel. `lookups.ts` has `parseContainedIn` (full ref names to short names, `refs/remotes/*/HEAD` skipped) and `loadUntil(stream, hash, …)`, which reads the open log stream block by block, reports each block and returns `found`, `notInList` (end of the filtered list) or `cancelled` (abort signal closes the stream). `GitService.resolveGoTo` returns `undefined` for empty input, input starting with `-` and unknown revisions instead of throwing.
+
 - **Implementation (T26):**
+
   - `workingTree` (host → webview, `present`) is sent after the first block of every new list (`LogPanel.updateWorkingTree`, never awaited by `load`) and only when it changes. `workingTreeEligible(filter, head)` (`workingTree.ts`) decides from the filter and `GitService.headState()` (HEAD commit, `symbolic-ref` branch): no row for search, date range, an empty repository, ranges `A..B`/`A...B`, a detached HEAD with "Select…", and for "Select…" unless the current branch is among the refs ("All", "Current branch" always). Restricted Mode is `WorkingTreeSource.trusted()` (`PanelManagerDeps.isTrusted`); without that dependency a view has no row. A filter that forbids the row hides it at once, before the new list is loaded.
   - The row is not a `Commit`. The webview keeps `workingTree`/`workingSelected` next to `selected` (which is empty while the row is selected). `CommitList` counts positions (the row is position 0, commits start at `offset()`); `onWindowChanged` still reports commit indexes. The row has no context menu; Cmd/Ctrl-click on a commit replaces the row's selection.
   - `selectWorkingTree` is answered with `files` (`left` = HEAD commit hash, `right` = `WORKTREE`, no `details`; `left` is a hash because content URIs only accept hashes). `LogSession.workingTree()` tells the host whether the row is shown; otherwise and in Restricted Mode the message is dropped (the latter with a `detailError`). The delivered files are keyed by path, untracked ones separately (`fileKey`), so `D` and the untracked `A` of one path stay distinct; `isFileChange` validates `untracked`.
   - Double-click on an untracked file always diffs internally (empty ↔ working file), also with `historian.defaultDiff = external`. An explicit "Diff (external)" is refused with a message; the menu entry is disabled and says "not available for untracked files".
   - File actions (`fileAction`, `DetailController.fileAction`) use `right` of the delivered list as "this version"; `hash` must equal it. "Save this version as…" asks for the target first, then reads `git show <right>:<path>` and writes only that file (`DetailHost.writeFile`); disabled for deleted files and in the working tree list. "Compare with working file" is an internal diff `<right>` ↔ working file (same restrictions). "Show log of this file" opens `PanelManager.show({ repo, path })`.
   - **Deviation (F12.4):** the menu cannot know whether the working file exists. "Open working file" and "Reveal in Explorer" are disabled only for deleted files of the working tree list; otherwise the host checks the file system when asked and shows "does not exist in the working tree".
+
+- **Implementation (T27):**
+
+  - **Deviation:** "Go to…" does not use `loadUntil` on a stream of its own. `LogPanel.goTo` reuses the ordinary block loading (`load(skip, …)` with `GO_TO_BLOCK` = 1000 commits per block), so the walk of `createCommitSource`, the graph layout, `delivered` and `loaded` stay consistent and the next `loadMore` continues after the last block. It ends when the hash is in `delivered` (then `reveal`), at the end of the list (`hasMore` false: message "not part of the list with the current filter and view options"), on cancel, on a new list (`listGeneration` changed) or on a read error (posted by `load`). While it runs, `loadMore` is ignored. A request during the first load waits for it (`inFlight`). `loadUntil` stays in `lookups.ts` for callers that own a stream.
+  - Input: `CommitSource.resolve` (`GitService.resolveGoTo`); unknown input gives an information message. `GoToHost` (`ask`, `progress`, `info`) is provided by `extension.ts`: `ask` is a QuickPick (`goToItems` in `refPicker.ts`): the typed text first, then `HEAD`, then the refs by full name; progress is a cancellable notification; its "Cancel" and the `cancelGoTo` message (button "Cancel" in the toolbar, shown while `goToProgress` is active) abort the same controller.
+  - Protocol additions: `goToProgress { active }` and `containedIn.error` (host → webview). `goTo.hash` is any text without line breaks up to 256 characters; Git gets it only through `resolveGoTo` (rejects a leading `-`).
+  - History (`webview/history.ts`): a stack of hashes, max 200. Every selection of exactly one commit by the user, a parent link or `reveal` is a visit; the working tree row and two selected commits are not recorded. Back from such a selection first returns to the last visited commit. Commits that are not in the current list are skipped, not deleted. Buttons ← →, `Alt+Left`/`Alt+Right` (not inside text fields; `preventDefault` so that the editor's own navigation does not also fire).
+  - Parents are links (`<a href="#">`); a parent in the loaded list is selected at once, otherwise `goTo` asks the host. A pasted text that is a hash of 7 to 64 hex digits, while the list has the focus, sends `goTo` (`goToModel.ts`).
+  - "Contained in" is requested with a link in the detail area (`containedIn` message, only for commits of the delivered list) and dropped with the selection. The result is lost when another commit is selected before it arrives (the webview checks the hash).
+  - Copy: `copyCommitInfo` is answered by `DetailController` (`core/commitInfo.ts`): the message, or hash, author, date (UTC, `+0000`), message and changed files (against the first parent for merges). With two commits the texts are joined in selection order.
+
 - **View options** are stored in `workspaceState`, keyed by the real repository root.
+
 - **Implementation (T25):**
+
   - Protocol: `init` no longer carries `allBranches`; the host sends `filter` (filter, view options, `graph = isGraphVisible(…)`) after every `init` and after every change. `setFilter` and `setView` are validated with `parseLogFilter`/`parseViewOptions` (`logFilter.ts`); invalid messages are dropped. A second `ready` (webview reloaded) keeps the filter and sends it again (the MVP cleared the search).
   - `CommitQuery` (LogPanel → CommitSource) replaces `grep`/`author` by `view` (the result of `logOptions`); `CommitSource.snapshot(filter)` is `GitService.scopeStarts`. `allBranches` is only used without `starts`. The hash lookup of the search uses `parseLogSearch(...).revision`. Graph rows only while `isGraphVisible`, laid out with `{ firstParent }`; the date-order preview only with a graph and without a path.
   - `--since-as-filter` or `--since`: `createCommitSource` sets `sinceAsFilter` from `GitService.supportsSinceAsFilter()` (`git version`, read once per service; an unreadable version counts as new enough). New in `gitArgs.ts`: `gitVersion`, `parseGitVersion`.
@@ -588,7 +612,8 @@ Extension → webview:
   | { type: 'filter'; filter: LogFilter; view: ViewOptions; graph: boolean }
   | { type: 'workingTree'; present: boolean }
   | { type: 'reveal'; hash: string }
-  | { type: 'containedIn'; hash: string; branches: string[]; remotes: string[]; tags: string[] }
+  | { type: 'goToProgress'; active: boolean }
+  | { type: 'containedIn'; hash: string; branches: string[]; remotes: string[]; tags: string[]; error?: string }
 ```
 
 `hash` and `path` of `fileAction` must be those of the file list delivered last (as for `openDiff`).

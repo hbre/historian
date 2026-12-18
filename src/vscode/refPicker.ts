@@ -76,3 +76,41 @@ export async function pickRefs(
   const order = new Map(items.map((item, i) => [item.refName, i]));
   return refs.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
 }
+
+/** One entry of the QuickPick of "Go to…" (SPEC F13.3). */
+export interface GoToItem {
+  label: string;
+  /** What is sent for resolving: a full ref name, `HEAD` or what the user typed. */
+  value?: string;
+  description?: string;
+  separator?: boolean;
+  /** Stays in the list whatever the filter text is. */
+  alwaysShow?: boolean;
+}
+
+/**
+ * Items of the "Go to…" QuickPick: what the user typed (any hash or revision) first, then
+ * `HEAD`, then the refs in groups. A ref is sent by its full name, so a branch and a tag of the
+ * same name stay distinct.
+ */
+export function goToItems(refs: readonly RefEntry[], typed: string): GoToItem[] {
+  const input = typed.trim();
+  const items: GoToItem[] = [];
+  if (input !== '') {
+    items.push({
+      label: input,
+      value: input,
+      description: 'Go to this commit',
+      alwaysShow: true,
+    });
+  }
+  items.push({ label: 'HEAD', value: 'HEAD', description: 'The checked out commit' });
+  for (const item of refPickItems(refs, [])) {
+    items.push(
+      item.separator === true
+        ? { label: item.label, separator: true }
+        : { label: item.label, value: item.refName, description: item.description },
+    );
+  }
+  return items;
+}

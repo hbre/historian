@@ -892,3 +892,174 @@ describe('filter and view options (SPEC F9, F10)', () => {
     expect(filters(fileLog.fake)[0]).toMatchObject({ graph: false });
   });
 });
+
+describe('parseToHost for navigation (SPEC F13)', () => {
+  it('accepts goTo with and without input and drops malformed input', () => {
+    expect(parseToHost({ type: 'goTo' })).toEqual({ type: 'goTo' });
+    expect(parseToHost({ type: 'goTo', hash: 'main' })).toEqual({ type: 'goTo', hash: 'main' });
+    expect(parseToHost({ type: 'goTo', hash: 5 })).toBeUndefined();
+    expect(parseToHost({ type: 'goTo', hash: 'a\nb' })).toBeUndefined();
+    expect(parseToHost({ type: 'goTo', hash: 'x'.repeat(300) })).toBeUndefined();
+    expect(parseToHost({ type: 'cancelGoTo' })).toEqual({ type: 'cancelGoTo' });
+  });
+
+  it('validates containedIn and copyCommitInfo', () => {
+    expect(parseToHost({ type: 'containedIn', hash: hash(1) })).toEqual({
+      type: 'containedIn',
+      hash: hash(1),
+    });
+    expect(parseToHost({ type: 'containedIn', hash: 'HEAD' })).toBeUndefined();
+    expect(
+      parseToHost({ type: 'copyCommitInfo', hashes: [hash(1), hash(2)], what: 'all' }),
+    ).toEqual({ type: 'copyCommitInfo', hashes: [hash(1), hash(2)], what: 'all' });
+    expect(parseToHost({ type: 'copyCommitInfo', hashes: [hash(1)], what: 'x' })).toBeUndefined();
+    expect(parseToHost({ type: 'copyCommitInfo', hashes: [], what: 'all' })).toBeUndefined();
+    expect(
+      parseToHost({ type: 'copyCommitInfo', hashes: [hash(1), hash(2), hash(3)], what: 'all' }),
+    ).toBeUndefined();
+    expect(parseToHost({ type: 'copyCommitInfo', hashes: ['HEAD'], what: 'all' })).toBeUndefined();
+  });
+});
+
+describe('Go to… (SPEC F13.3)', () => {
+  /** `total` commits are listed; `hidden` more exist but are not part of the list (filtered). */
+  function goToPanel(total: number, options: { hidden?: number; onRead?: () => void } = {}) {
+    const all = chain(total + (options.hidden ?? 0));
+    const infos: string[] = [];
+    const reads: number[] = [];
+    const fake = fakeWebview();
+    const state = { asked: 0, answer: {} as { input?: string } };
+    const source: CommitSource = {
+      async loadCommits(query) {
+        reads.push(query.skip);
+        options.onRead?.();
+        return all.slice(query.skip, Math.min(total, query.skip + query.maxCount));
+      },
+      async resolve(input) {
+        return input.startsWith('commit-') ? all[Number(input.slice(7))]?.hash : undefined;
+      },
+    };
+    const panel = new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'r',
+      pageSize: 2,
+      assets: { scriptUri: 'x', styleUri: 'y' },
+      nonce: 'n',
+      goTo: {
+        ask: async () => {
+          state.asked++;
+          return state.answer.input;
+        },
+        progress: async (_title, run) => run(new AbortController().signal),
+        info: (message) => void infos.push(message),
+      },
+    });
+    return { fake, panel, infos, reads, state };
+  }
+
+  const reveals = (fake: Fake) => fake.posted.filter((m) => m.type === 'reveal');
+  const loadedCount = (fake: Fake) =>
+    fake.posted.reduce((n, m) => n + (m.type === 'commits' ? m.commits.length : 0), 0);
+
+  it('reveals a commit that is loaded without reading more', async () => {
+    const { fake, panel, reads } = goToPanel(5000);
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'goTo', hash: 'commit-1' });
+    expect(reveals(fake)).toEqual([{ type: 'reveal', hash: hash(1) }]);
+    expect(reads).toEqual([0]);
+  });
+
+  it('loads blocks until the commit is in the list, then reveals it', async () => {
+    const { fake, panel, reads } = goToPanel(5000);
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'goTo', hash: 'commit-2500' });
+    expect(reads).toEqual([0, 2, 1002, 2002]);
+    expect(reveals(fake)).toEqual([{ type: 'reveal', hash: hash(2500) }]);
+    expect(fake.posted.filter((m) => m.type === 'goToProgress')).toEqual([
+      { type: 'goToProgress', active: true },
+      { type: 'goToProgress', active: false },
+    ]);
+    // The blocks were posted as they came, and the next `loadMore` continues after them.
+    expect(fake.posted.filter((m) => m.type === 'commits').at(-1)).toMatchObject({
+      skip: 2002,
+      hasMore: true,
+    });
+    await panel.handleMessage({ type: 'loadMore', skip: 3002 });
+    expect(reads.at(-1)).toBe(3002);
+  });
+
+  it('asks without input and does nothing when cancelled or empty', async () => {
+    const { fake, panel, state } = goToPanel(10);
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'goTo' });
+    state.answer.input = '   ';
+    await panel.handleMessage({ type: 'goTo' });
+    expect(state.asked).toBe(2);
+    expect(reveals(fake)).toEqual([]);
+    state.answer.input = 'commit-4';
+    await panel.handleMessage({ type: 'goTo' });
+    expect(reveals(fake)).toEqual([{ type: 'reveal', hash: hash(4) }]);
+  });
+
+  it('says so when the revision is unknown', async () => {
+    const { fake, panel, infos } = goToPanel(10);
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'goTo', hash: 'nonsense' });
+    expect(infos).toEqual(['"nonsense" is not a commit of this repository.']);
+    expect(reveals(fake)).toEqual([]);
+  });
+
+  it('says so when the commit is not part of the filtered list, after reading all of it', async () => {
+    const { fake, panel, infos } = goToPanel(5, { hidden: 3 });
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'goTo', hash: 'commit-6' });
+    expect(infos).toEqual([
+      `Commit ${hash(6).slice(0, 7)} is not part of the list with the current filter and view options.`,
+    ]);
+    expect(reveals(fake)).toEqual([]);
+    expect(loadedCount(fake)).toBe(5);
+  });
+
+  it('stops at "Cancel" and keeps the blocks that were loaded', async () => {
+    const ref: { panel?: LogPanel } = {};
+    const { fake, panel, reads } = goToPanel(5000, {
+      onRead: () => {
+        if (reads.length === 3) {
+          void ref.panel?.handleMessage({ type: 'cancelGoTo' });
+        }
+      },
+    });
+    const reads_ = reads;
+    ref.panel = panel;
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'goTo', hash: 'commit-4000' });
+    expect(reads_).toEqual([0, 2, 1002]);
+    expect(reveals(fake)).toEqual([]);
+    expect(fake.posted.at(-1)).toEqual({ type: 'goToProgress', active: false });
+    // The list is usable afterwards: the next block continues where the loaded ones end.
+    const skip = loadedCount(fake);
+    expect(skip).toBe(2002);
+    await panel.handleMessage({ type: 'loadMore', skip });
+    expect(reads_.at(-1)).toBe(skip);
+  });
+
+  it('ignores loadMore while it runs', async () => {
+    const { fake, panel, reads } = goToPanel(5000);
+    await panel.handleMessage({ type: 'ready' });
+    const running = panel.handleMessage({ type: 'goTo', hash: 'commit-4000' });
+    await flush();
+    await panel.handleMessage({ type: 'loadMore', skip: 2 });
+    await running;
+    expect(reads.filter((skip) => skip === 2)).toHaveLength(1);
+    expect(reveals(fake)).toHaveLength(1);
+  });
+
+  it('does nothing without a host', async () => {
+    const { source } = pageSource(5);
+    const { fake, panel } = makePanel(source);
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'goTo', hash: hash(1) });
+    expect(reveals(fake)).toEqual([]);
+  });
+});

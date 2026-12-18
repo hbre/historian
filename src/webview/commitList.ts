@@ -139,6 +139,23 @@ export class CommitList {
     }
   }
 
+  /**
+   * Scrolls to the commit, centered if it is out of view; does nothing for a commit that is not
+   * in the list. The working tree row, if shown, is position 0.
+   */
+  reveal(hash: string): void {
+    const index = indexOfHash(this.commits, hash);
+    if (index < 0) {
+      return;
+    }
+    const top = (index + this.offset()) * ROW_HEIGHT;
+    const { scrollTop, clientHeight } = this.viewport;
+    if (top < scrollTop || top + ROW_HEIGHT > scrollTop + clientHeight) {
+      this.viewport.scrollTop = Math.max(0, top - (clientHeight - ROW_HEIGHT) / 2);
+    }
+    this.render();
+  }
+
   dispose(): void {
     this.viewport.removeEventListener('scroll', this.onScroll);
     this.viewport.removeEventListener('keydown', this.onKeyDown);

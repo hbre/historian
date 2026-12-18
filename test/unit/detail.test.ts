@@ -617,3 +617,71 @@ describe('GitContentProvider and other repositories', () => {
     expect(created).toBe(0);
   });
 });
+
+describe('commit information (SPEC F13.4, F13.5)', () => {
+  let s: Setup;
+  beforeEach(() => {
+    s = setup();
+  });
+
+  const containedAnswer = (): Extract<ToWebview, { type: 'containedIn' }> => {
+    const last = s.posted.at(-1);
+    if (last?.type !== 'containedIn') {
+      throw new Error(`No containedIn: ${JSON.stringify(last)}`);
+    }
+    return last;
+  };
+
+  it('lists the branches and tags that contain a commit', async () => {
+    const initial = find('Initial commit');
+    await s.send({ type: 'containedIn', hash: initial.hash });
+    const answer = containedAnswer();
+    expect(answer.hash).toBe(initial.hash);
+    expect(answer.branches).toContain('feature');
+    expect(answer.tags).toContain('v0.1');
+    expect(answer.error).toBeUndefined();
+  });
+
+  it('is narrower for a commit that only one branch has', async () => {
+    const feature = find('Octopus branch A');
+    await s.send({ type: 'containedIn', hash: feature.hash });
+    const answer = containedAnswer();
+    expect(answer.branches).toContain('octo-a');
+    expect(answer.branches).not.toContain('feature');
+  });
+
+  it('drops a commit that is not in the delivered list', async () => {
+    await s.send({ type: 'containedIn', hash: 'f'.repeat(40) });
+    expect(s.posted).toEqual([]);
+  });
+
+  it('copies the message', async () => {
+    const commit = find('Add binary file');
+    await s.send({ type: 'copyCommitInfo', hashes: [commit.hash], what: 'message' });
+    expect(s.copied).toEqual([commit.subject]);
+  });
+
+  it('copies hash, author, date, message and changed files', async () => {
+    const commit = find('Add binary file');
+    await s.send({ type: 'copyCommitInfo', hashes: [commit.hash], what: 'all' });
+    const [text] = s.copied;
+    expect(text).toContain(`commit ${commit.hash}`);
+    expect(text).toContain(`Author: ${commit.author} <${commit.authorEmail}>`);
+    expect(text).toMatch(/Date: {3}\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000/);
+    expect(text).toContain(`    ${commit.subject}`);
+    expect(text).toContain('1 changed file:\nA\tlogo.bin');
+  });
+
+  it('copies both selected commits in the order given', async () => {
+    const first = find('Add binary file');
+    const second = find('Files with spaces');
+    await s.send({ type: 'copyCommitInfo', hashes: [first.hash, second.hash], what: 'message' });
+    expect(s.copied).toEqual([`${first.subject}\n\n${second.subject}`]);
+  });
+
+  it('copies nothing for a commit that is not in the delivered list', async () => {
+    const commit = find('Add binary file');
+    await s.send({ type: 'copyCommitInfo', hashes: [commit.hash, 'f'.repeat(40)], what: 'all' });
+    expect(s.copied).toEqual([]);
+  });
+});

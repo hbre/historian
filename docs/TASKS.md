@@ -210,7 +210,7 @@ SPEC F9 and F10 in the webview and `LogPanel`, ref picker, stored view options.
 
 SPEC F11 and F12, including Restricted Mode.
 
-### [ ] T27 Navigation and commit information
+### [x] T27 Navigation and commit information
 
 SPEC F13: parent links, history, "Go to…", paste, "contained in", copy.
 
