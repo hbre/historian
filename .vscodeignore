@@ -28,3 +28,4 @@ vitest.config.ts
 tsconfig.json
 tsconfig.integration.json
 CLAUDE.md
+images/*.webp

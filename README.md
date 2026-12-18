@@ -2,11 +2,11 @@
 
 A Git log for VS Code in the style of the TortoiseGit log dialog: commit graph with branches, tags and remotes, the changed files of a commit, and diffs on double-click, internal in VS Code or in an external tool such as Beyond Compare (`git difftool`). From the graph you can switch branches, create worktrees and delete branches; viewing alone never changes the repository. It starts from VS Code or from the terminal with `tgit log`.
 
-![Commit graph, commit details and file list](images/log.png)
+![Commit graph, commit details and file list](images/log.webp)
 
-![Double-click on a file opens the diff beside the log](images/diff.png)
+![Double-click on a file opens the diff beside the log](images/diff.webp)
 
-![Two selected commits and the commit context menu](images/compare.png)
+![Two selected commits and the commit context menu](images/compare.webp)
 
 ## Install
 
