@@ -392,6 +392,43 @@ export function filesVsWorktree(sha: string): string[] {
   return git('diff', '-z', '--name-status', '-M', assertRevision(sha), '--');
 }
 
+/**
+ * Working tree changes (staged and unstaged) against HEAD: `diff -z --name-status -M HEAD -- [<path>]`.
+ * Like `filesVsWorktree`, this reads the working tree and may run clean filters.
+ */
+export function workingTreeChanges(path?: string): string[] {
+  return git('diff', '-z', '--name-status', '-M', 'HEAD', '--', ...optionalPath(path));
+}
+
+/** Conflicted files: `diff -z --name-only --diff-filter=U -- [<path>]` (against HEAD they show as `M`). */
+export function conflictedFiles(path?: string): string[] {
+  return git('diff', '-z', '--name-only', '--diff-filter=U', '--', ...optionalPath(path));
+}
+
+/** Untracked files, ignored ones excluded: `ls-files --others --exclude-standard -z -- [<path>]`. */
+export function untrackedFiles(path?: string): string[] {
+  return git('ls-files', '--others', '--exclude-standard', '-z', '--', ...optionalPath(path));
+}
+
+function optionalPath(path: string | undefined): string[] {
+  return path === undefined || path.length === 0 ? [] : [assertPath(path)];
+}
+
+/**
+ * Branches, remote branches and tags that contain a commit:
+ * `for-each-ref --contains=<sha> --format=%(refname) refs/heads refs/remotes refs/tags`.
+ */
+export function containedIn(sha: string): string[] {
+  return git(
+    'for-each-ref',
+    `--contains=${assertRevision(sha, 'Hash')}`,
+    '--format=%(refname)',
+    'refs/heads',
+    'refs/remotes',
+    'refs/tags',
+  );
+}
+
 const NUMSTAT = ['-z', '--numstat', '-M'] as const;
 
 /** Line counts of a commit (`-` for binary files), same revisions as `filesOfCommit`. */

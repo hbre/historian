@@ -24,6 +24,7 @@ export interface FileChange {
   oldPath?: string; // for R/C
   similarity?: number; // for R/C
   binary?: boolean; // Git sees no text lines (SPEC F3.6)
+  untracked?: boolean; // only in the working tree list (SPEC F11.2); status is `A`
 }
 
 export interface GraphRow {

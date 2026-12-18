@@ -21,6 +21,8 @@ import { parseBinaryPaths, parseNameStatus } from './diffTreeParser';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import {
   commitDetails as commitDetailsArgs,
+  conflictedFiles as conflictedFilesArgs,
+  containedIn as containedInArgs,
   configuredDiffTool as configuredDiffToolArgs,
   DEFAULT_MAX_COUNT,
   filesBetween as filesBetweenArgs,
@@ -35,9 +37,13 @@ import {
   revParseToplevel,
   showFile as showFileArgs,
   startPoints as startPointsArgs,
+  untrackedFiles as untrackedFilesArgs,
+  workingTreeChanges as workingTreeChangesArgs,
 } from './gitArgs';
 import { startRevisions, type logOptions } from './logFilter';
 import { parseCommitDetails, parseLog } from './logParser';
+import { parseContainedIn, type ContainedIn } from './lookups';
+import { mergeWorkingTree } from './workingTree';
 import { parseSearchQuery } from './searchQuery';
 
 export { parseSearchQuery };
@@ -386,6 +392,40 @@ export class GitService {
     const gui = isGuiDefault(config.get('difftool.guidefault'));
     const keys = [...(gui ? ['diff.guitool', 'merge.guitool'] : []), 'diff.tool', 'merge.tool'];
     return keys.map((key) => config.get(key)).find((tool) => tool !== undefined && tool !== '');
+  }
+
+  /**
+   * The file list of the "Working tree changes" row (SPEC F11): staged and unstaged changes
+   * against HEAD, untracked files (`untracked: true`), conflicted files as `U`. Read-only.
+   * Runs filters like `filesVsWorktree`, so call it in trusted repositories only.
+   *
+   * @param path only changes under this path (relative to the root)
+   */
+  async workingTreeFiles(path?: string, options: CallOptions = {}): Promise<FileChange[]> {
+    const where = nonEmpty(path);
+    const [status, conflicted, untracked] = await Promise.all([
+      this.text(workingTreeChangesArgs(where), options),
+      this.text(conflictedFilesArgs(where), options),
+      this.text(untrackedFilesArgs(where), options),
+    ]);
+    return mergeWorkingTree(status, conflicted, untracked);
+  }
+
+  /** Branches, remote branches and tags that contain a commit (SPEC F13.4). */
+  async containedIn(sha: string, options: CallOptions = {}): Promise<ContainedIn> {
+    return parseContainedIn(await this.text(containedInArgs(sha), options));
+  }
+
+  /**
+   * Resolves the input of "Go to…" (hash or prefix, branch, tag, `HEAD`) to a full commit hash;
+   * `undefined` if unknown, ambiguous, not a commit or the input is empty or starts with `-`.
+   */
+  async resolveGoTo(input: string, options: CallOptions = {}): Promise<string | undefined> {
+    const text = input.trim();
+    if (text === '' || text.startsWith('-') || text.includes('\0')) {
+      return undefined;
+    }
+    return this.resolveCommit(text, options);
   }
 
   /** Full hash of a revision (prefix or ref) if it is a commit; otherwise `undefined`. */

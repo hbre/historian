@@ -192,7 +192,7 @@ Only `core/` and `shared/`, so it can run beside wave 5. Order: T22 first, then 
 
 Start commits for scope and ranges, follow paging without `--skip`, first parent in the graph layout. Tests against real Git.
 
-### [ ] T24 Working tree and lookups
+### [x] T24 Working tree and lookups
 
 Working tree list with untracked files, "contained in", resolving "Go to…" (SPEC F11, F13). Tests.
 
