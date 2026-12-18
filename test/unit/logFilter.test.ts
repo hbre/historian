@@ -10,6 +10,9 @@ import {
   isGraphVisible,
   logOptions,
   normalizeView,
+  parseLogFilter,
+  parseViewOptions,
+  sameFilter,
   startOfLocalDay,
   startRevisions,
   swapRefs,
@@ -270,5 +273,81 @@ describe('view options helpers', () => {
       'dev',
       'origin/main',
     ]);
+  });
+});
+
+describe('parseLogFilter (untrusted input)', () => {
+  it('accepts every valid shape and drops unknown fields', () => {
+    const refs = { kind: 'refs', refs: ['refs/heads/a', 'refs/heads/b'], range: 'symmetric' };
+    expect(parseLogFilter({ scope: { kind: 'all' }, extra: 1 })).toEqual({
+      scope: { kind: 'all' },
+    });
+    expect(parseLogFilter({ scope: refs, since: 1, until: 2, search: search('x') })).toEqual({
+      scope: refs,
+      since: 1,
+      until: 2,
+      search: search('x'),
+    });
+    expect(parseLogFilter({ scope: { kind: 'refs', refs: ['refs/tags/v1'] } })).toEqual({
+      scope: { kind: 'refs', refs: ['refs/tags/v1'] },
+    });
+  });
+
+  it('rejects malformed or invalid filters', () => {
+    const bad: unknown[] = [
+      null,
+      [],
+      { scope: 'all' },
+      { scope: { kind: 'none' } },
+      { scope: { kind: 'refs', refs: 'main' } },
+      { scope: { kind: 'refs', refs: [1] } },
+      { scope: { kind: 'refs', refs: [] } },
+      { scope: { kind: 'refs', refs: ['-x'] } },
+      { scope: { kind: 'refs', refs: ['a'], range: 'exclude' } },
+      { scope: { kind: 'refs', refs: ['a', 'b'], range: 'sideways' } },
+      { scope: { kind: 'all' }, since: '1' },
+      { scope: { kind: 'all' }, since: -1 },
+      { scope: { kind: 'all' }, since: 1.5 },
+      { scope: { kind: 'all' }, since: 3, until: 2 },
+      { scope: { kind: 'all' }, search: { ...search('x'), field: 'body' } },
+      { scope: { kind: 'all' }, search: { ...search('x'), regex: 'yes' } },
+      { scope: { kind: 'all' }, search: search('a\0b') },
+      { scope: { kind: 'all' }, search: 'x' },
+    ];
+    for (const raw of bad) {
+      expect(parseLogFilter(raw)).toBeUndefined();
+    }
+  });
+});
+
+describe('parseViewOptions (untrusted input)', () => {
+  it('accepts complete view options', () => {
+    const raw = { ...view({ noMerges: true }), hiddenLabels: ['tag', 'tag'], extra: true };
+    expect(parseViewOptions(raw)).toEqual(view({ noMerges: true, hiddenLabels: ['tag'] }));
+  });
+
+  it('rejects missing flags, wrong types and unknown labels', () => {
+    expect(parseViewOptions(undefined)).toBeUndefined();
+    expect(parseViewOptions({ ...view(), firstParent: undefined })).toBeUndefined();
+    expect(parseViewOptions({ ...view(), noMerges: 'true' })).toBeUndefined();
+    expect(parseViewOptions({ ...view(), hiddenLabels: 'tag' })).toBeUndefined();
+    expect(parseViewOptions({ ...view(), hiddenLabels: ['stash'] })).toBeUndefined();
+  });
+});
+
+describe('sameFilter', () => {
+  it('compares field by field, with "both" as the default range of two refs', () => {
+    const two: LogScope = { kind: 'refs', refs: ['a', 'b'] };
+    expect(sameFilter(filter({ scope: two }), filter({ scope: { ...two, range: 'both' } }))).toBe(
+      true,
+    );
+    expect(
+      sameFilter(filter({ scope: two }), filter({ scope: { ...two, refs: ['b', 'a'] } })),
+    ).toBe(false);
+    expect(sameFilter(filter({ since: 1 }), filter())).toBe(false);
+    expect(sameFilter(filter({ search: search('x') }), filter({ search: search('x') }))).toBe(true);
+    expect(
+      sameFilter(filter({ search: search('x') }), filter({ search: search('x', { regex: true }) })),
+    ).toBe(false);
   });
 });

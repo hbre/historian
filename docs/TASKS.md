@@ -202,7 +202,7 @@ Working tree list with untracked files, "contained in", resolving "Go to…" (SP
 
 Needs waves 5 and 6 merged (same files: protocol, `logPanel.ts`, context menus). Order: T25 first, then T26 and T27.
 
-### [ ] T25 Filter bar and view menu
+### [x] T25 Filter bar and view menu
 
 SPEC F9 and F10 in the webview and `LogPanel`, ref picker, stored view options.
 

@@ -3,12 +3,14 @@
 import './styles.css';
 import { WORKTREE } from '../core/gitArgs';
 import type { ToHost, ToWebview } from '../shared/protocol';
-import type { FileChange, Ref } from '../shared/types';
+import type { FileChange, LogFilter, Ref, ViewOptions } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
 import { commitActions, refActions, type ActionMenuEntry } from './actionMenu';
 import { CommitList } from './commitList';
 import { showContextMenu, type MenuItem } from './contextMenu';
 import { DetailView } from './detailView';
+import { FilterBar } from './filterBar';
+import { emptyListMessage, showLogOf } from './filterModel';
 import { shouldLoadMore } from './listModel';
 import { createSplitter } from './splitter';
 import {
@@ -18,13 +20,11 @@ import {
   initialState,
   requestAfter,
   select,
+  setFilter,
   setLoading,
-  setScope,
+  setView,
   type ListState,
 } from './state';
-
-/** Debounce for the search field in milliseconds. */
-const SEARCH_DEBOUNCE_MS = 250;
 
 /** Provided by the VS Code webview runtime. */
 declare function acquireVsCodeApi(): {
@@ -49,12 +49,11 @@ function byId<T extends HTMLElement>(id: string): T {
 
 const elements = {
   title: byId<HTMLElement>(ids.title),
-  search: byId<HTMLInputElement>(ids.search),
-  scope: byId<HTMLInputElement>(ids.scope),
   refresh: byId<HTMLButtonElement>(ids.refresh),
   fetch: byId<HTMLButtonElement>(ids.fetch),
   status: byId<HTMLElement>(ids.status),
   error: byId<HTMLElement>(ids.error),
+  empty: byId<HTMLElement>(ids.empty),
   list: byId<HTMLElement>(ids.list),
   splitter: byId<HTMLElement>(ids.splitter),
   detail: byId<HTMLElement>(ids.detail),
@@ -63,7 +62,28 @@ const elements = {
 };
 
 let state: ListState = initialState();
-let searchTimer: number | undefined;
+
+const filterBar = new FilterBar(
+  {
+    scope: byId<HTMLSelectElement>(ids.scope),
+    range: byId<HTMLSelectElement>(ids.range),
+    swap: byId<HTMLButtonElement>(ids.swap),
+    since: byId<HTMLInputElement>(ids.since),
+    until: byId<HTMLInputElement>(ids.until),
+    searchField: byId<HTMLSelectElement>(ids.searchField),
+    search: byId<HTMLInputElement>(ids.search),
+    regex: byId<HTMLButtonElement>(ids.regex),
+    matchCase: byId<HTMLButtonElement>(ids.matchCase),
+    clear: byId<HTMLButtonElement>(ids.clearFilters),
+    view: byId<HTMLButtonElement>(ids.viewMenu),
+  },
+  {
+    current: () => ({ filter: state.filter, view: state.view, path: state.path }),
+    onFilter: changeFilter,
+    onPickRefs: () => post({ type: 'pickRefs' }),
+    onView: changeView,
+  },
+);
 
 const list = new CommitList(elements.list, {
   onSelect: (hashes) => requestDetail(select(state, hashes)),
@@ -107,13 +127,17 @@ function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
   });
   const own = ref === undefined ? undefined : refActions(ref, state);
   if (own !== undefined) {
-    if (own.length > 0) {
-      showContextMenu(
-        document,
-        x,
-        y,
-        own.map((entry) => toItem(entry, ref)),
-      );
+    const items = own.map((entry) => toItem(entry, ref));
+    // SPEC F9.3; not for `<remote>/HEAD`, which has no menu.
+    const next = ref === undefined ? undefined : showLogOf(state.filter, ref);
+    if (ref !== undefined && next !== undefined && own.length > 0) {
+      items.unshift({
+        label: `Show log of ${ref.name}`,
+        run: () => changeFilter(next),
+      });
+    }
+    if (items.length > 0) {
+      showContextMenu(document, x, y, items);
     }
     return;
   }
@@ -181,10 +205,23 @@ function requestMoreIfNeeded(lastVisibleIndex: number): void {
   }
 }
 
-/** Requests a fresh list from the top (refresh, search, scope change). */
-function reload(message: Extract<ToHost, { type: 'refresh' | 'search' | 'setScope' }>): void {
-  setState(setLoading(state, true));
-  post(message);
+/** A new filter from the filter bar or a badge menu; the host loads the list for it. */
+function changeFilter(filter: LogFilter): void {
+  setState(setFilter(state, filter));
+  post({ type: 'setFilter', filter });
+}
+
+/** View options from the View menu; the host stores them and reloads if commits change. */
+function changeView(view: ViewOptions): void {
+  const { firstParent, noMerges, labeledOnly, followRenames } = state.view;
+  const reloads =
+    view.firstParent !== firstParent ||
+    view.noMerges !== noMerges ||
+    view.labeledOnly !== labeledOnly ||
+    view.followRenames !== followRenames;
+  const next = setView(state, view);
+  setState(reloads ? setLoading(next, true) : next);
+  post({ type: 'setView', view });
 }
 
 function setState(next: ListState): void {
@@ -199,16 +236,23 @@ function setState(next: ListState): void {
   if (next.detail !== previous.detail) {
     detailView.show(next.detail, next.commits);
   }
+  list.setView(next.view);
   renderChrome();
 }
 
 function renderChrome(): void {
   const { repoName, path, commits, hasMore, loading, preliminary, error } = state;
   elements.title.textContent = path === undefined ? repoName : `${repoName} · ${path}`;
-  elements.scope.checked = state.allBranches;
+  filterBar.render(state.filter);
   elements.fetch.disabled = !state.canWrite;
   elements.error.textContent = error ?? '';
   elements.error.hidden = error === undefined;
+  const empty =
+    !loading && commits.length === 0 && error === undefined
+      ? emptyListMessage(state.filter, state.view)
+      : undefined;
+  elements.empty.textContent = empty ?? '';
+  elements.empty.hidden = empty === undefined;
 
   let status: string;
   if (loading) {
@@ -225,22 +269,9 @@ function renderChrome(): void {
   elements.status.textContent = status;
 }
 
-elements.search.addEventListener('input', () => {
-  window.clearTimeout(searchTimer);
-  searchTimer = window.setTimeout(() => {
-    reload({ type: 'search', query: elements.search.value });
-  }, SEARCH_DEBOUNCE_MS);
-});
-
-elements.scope.addEventListener('change', () => {
-  const allBranches = elements.scope.checked;
-  // Before `reload`, which redraws the checkbox from the state.
-  state = setScope(state, allBranches);
-  reload({ type: 'setScope', allBranches });
-});
-
 elements.refresh.addEventListener('click', () => {
-  reload({ type: 'refresh' });
+  setState(setLoading(state, true));
+  post({ type: 'refresh' });
 });
 
 elements.fetch.addEventListener('click', () => {

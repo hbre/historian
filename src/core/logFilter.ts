@@ -4,7 +4,7 @@
  * decision whether the graph is shown. Pure functions, no `vscode` import.
  */
 
-import type { LabelKind, LogFilter, Ref, ViewOptions } from '../shared/types';
+import type { LabelKind, LogFilter, LogSearchInput, Ref, ViewOptions } from '../shared/types';
 import type { LogBlockOptions } from './gitArgs';
 import { parseLogSearch } from './searchQuery';
 
@@ -268,4 +268,118 @@ export function visibleRefs(refs: Ref[], view: ViewOptions): Ref[] {
       (ref.kind === 'tag' && hidden.has('tag'))
     );
   });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const SEARCH_FIELDS: ReadonlySet<string> = new Set(['message', 'author', 'committer']);
+const RANGES: ReadonlySet<string> = new Set(['both', 'exclude', 'symmetric']);
+const MAX_REFS = 1000;
+
+/**
+ * A `LogFilter` from untrusted data (a webview message), or `undefined` if it does not have the
+ * shape or `validateFilter` rejects it. Unknown fields are dropped.
+ */
+export function parseLogFilter(raw: unknown): LogFilter | undefined {
+  if (!isRecord(raw) || !isRecord(raw.scope)) {
+    return undefined;
+  }
+  const { kind, refs, range } = raw.scope;
+  let scope: LogFilter['scope'];
+  if (kind === 'all' || kind === 'current') {
+    scope = { kind };
+  } else if (kind === 'refs') {
+    if (
+      !Array.isArray(refs) ||
+      refs.length > MAX_REFS ||
+      !refs.every((ref) => typeof ref === 'string')
+    ) {
+      return undefined;
+    }
+    if (range !== undefined && (typeof range !== 'string' || !RANGES.has(range))) {
+      return undefined;
+    }
+    scope = {
+      kind,
+      refs: [...(refs as string[])],
+      ...(range === undefined ? {} : { range: range as 'both' | 'exclude' | 'symmetric' }),
+    };
+  } else {
+    return undefined;
+  }
+  const filter: LogFilter = { scope };
+  for (const key of ['since', 'until'] as const) {
+    const value = raw[key];
+    if (value !== undefined) {
+      if (typeof value !== 'number') {
+        return undefined;
+      }
+      filter[key] = value;
+    }
+  }
+  const search = raw.search;
+  if (search !== undefined) {
+    if (
+      !isRecord(search) ||
+      typeof search.text !== 'string' ||
+      typeof search.field !== 'string' ||
+      !SEARCH_FIELDS.has(search.field) ||
+      typeof search.regex !== 'boolean' ||
+      typeof search.matchCase !== 'boolean' ||
+      search.text.includes('\0')
+    ) {
+      return undefined;
+    }
+    filter.search = {
+      text: search.text,
+      field: search.field as LogSearchInput['field'],
+      regex: search.regex,
+      matchCase: search.matchCase,
+    };
+  }
+  try {
+    return validateFilter(filter);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `ViewOptions` from untrusted data, or `undefined` if a field has the wrong type. */
+export function parseViewOptions(raw: unknown): ViewOptions | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const flags = ['firstParent', 'noMerges', 'labeledOnly', 'followRenames'] as const;
+  if (!flags.every((flag) => typeof raw[flag] === 'boolean')) {
+    return undefined;
+  }
+  const hidden = raw.hiddenLabels;
+  if (
+    !Array.isArray(hidden) ||
+    !hidden.every((k) => typeof k === 'string' && LABEL_KINDS.includes(k as LabelKind))
+  ) {
+    return undefined;
+  }
+  return normalizeView(raw as Partial<ViewOptions>);
+}
+
+/** Whether two filters are the same (field by field; ref order counts). */
+export function sameFilter(a: LogFilter, b: LogFilter): boolean {
+  return JSON.stringify(canonicalFilter(a)) === JSON.stringify(canonicalFilter(b));
+}
+
+function canonicalFilter(filter: LogFilter): unknown {
+  const scope = filter.scope;
+  return [
+    scope.kind,
+    scope.kind === 'refs' ? scope.refs : null,
+    scope.kind === 'refs' && scope.refs.length === 2 ? (scope.range ?? 'both') : null,
+    filter.since ?? null,
+    filter.until ?? null,
+    filter.search === undefined
+      ? null
+      : [filter.search.text, filter.search.field, filter.search.regex, filter.search.matchCase],
+  ];
 }

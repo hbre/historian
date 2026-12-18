@@ -20,6 +20,8 @@ import {
   logBlock,
   mergeBases,
   supportsSinceAsFilter,
+  gitVersion,
+  parseGitVersion,
   parentOf,
   revParseCommit,
   revParseToplevel,
@@ -668,6 +670,13 @@ describe('logBlock with filter options (iteration 3)', () => {
     expect(supportsSinceAsFilter([2, 37])).toBe(true);
     expect(supportsSinceAsFilter([3, 0])).toBe(true);
     expect(supportsSinceAsFilter([1, 99])).toBe(false);
+  });
+
+  it('reads the Git version', () => {
+    expect(gitVersion()).toEqual([...GLOBAL_PREFIX, 'version']);
+    expect(parseGitVersion('git version 2.39.5 (Apple Git-154)\n')).toEqual([2, 39]);
+    expect(parseGitVersion('git version 2.45.1.windows.1\n')).toEqual([2, 45]);
+    expect(parseGitVersion('something else')).toBeUndefined();
   });
 
   it('searches the message with one --grep per term and --all-match', () => {

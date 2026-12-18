@@ -202,6 +202,17 @@ export function supportsSinceAsFilter(version: readonly [number, number]): boole
   );
 }
 
+/** `git version` (prints `git version 2.39.5 …`). */
+export function gitVersion(): string[] {
+  return git('version');
+}
+
+/** `[major, minor]` from the output of `gitVersion`, `undefined` if it cannot be read. */
+export function parseGitVersion(output: string): [number, number] | undefined {
+  const match = /git version (\d+)\.(\d+)/.exec(output);
+  return match ? [Number(match[1]), Number(match[2])] : undefined;
+}
+
 function assertTime(value: number, name: string): number {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new Error(`${name} must be a non-negative integer: ${value}`);

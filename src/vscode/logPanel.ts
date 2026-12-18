@@ -6,11 +6,28 @@
 // `CommitSource` (backed by GitService). That keeps the routing testable with Vitest.
 import { randomBytes } from 'node:crypto';
 import type { RefAction, ToHost, ToWebview } from '../shared/protocol';
-import type { ChangeStatus, Commit, FileChange, GraphRow, Ref, RefKind } from '../shared/types';
+import type {
+  ChangeStatus,
+  Commit,
+  FileChange,
+  GraphRow,
+  LogFilter,
+  Ref,
+  RefKind,
+  ViewOptions,
+} from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
 import { WORKTREE } from '../core/gitArgs';
 import { createLayout, layoutBlock, type LayoutState } from '../core/graphLayout';
-import { isFiltered, parseSearchQuery, type SearchSpec } from '../core/searchQuery';
+import {
+  DEFAULT_FILTER,
+  DEFAULT_VIEW_OPTIONS,
+  isGraphVisible,
+  logOptions,
+  parseLogFilter,
+  parseViewOptions,
+} from '../core/logFilter';
+import { parseLogSearch } from '../core/searchQuery';
 
 /** Parameters of one block request. Matches `logBlock` in src/core/gitArgs.ts. */
 export interface CommitQuery {
@@ -18,16 +35,14 @@ export interface CommitQuery {
   skip: number;
   /** Block size (`--max-count`). */
   maxCount: number;
-  /** `--all` instead of `HEAD`. */
+  /** `--all` instead of `HEAD`; only used without `starts`. */
   allBranches: boolean;
   /** Only commits touching this path (file log). */
   path?: string;
-  /** Message search (`--grep`); never together with `author`. */
-  grep?: string;
-  /** Author search (`--author`); never together with `grep`. */
-  author?: string;
   /** Snapshot of the start commits (`CommitSource.snapshot`) that all blocks of a list walk from. */
   starts?: readonly string[];
+  /** Date range, search and view options (`logOptions` in src/core/logFilter.ts). */
+  view?: ReturnType<typeof logOptions>;
 }
 
 /**
@@ -36,8 +51,11 @@ export interface CommitQuery {
  */
 export interface CommitSource {
   loadCommits(query: CommitQuery): Promise<Commit[]>;
-  /** The commits the log of this scope starts from now, taken for every new list. */
-  snapshot?(allBranches: boolean): Promise<string[]>;
+  /**
+   * The commits the log of the filter's scope starts from now (`GitService.scopeStarts`), taken
+   * for every new list. Rejects if a selected ref is not a commit.
+   */
+  snapshot?(filter: LogFilter): Promise<string[]>;
   /** The commit named by a hash prefix, `undefined` if there is none (for the search). */
   findCommit?(revision: string, path?: string): Promise<Commit | undefined>;
   /**
@@ -100,6 +118,15 @@ export interface LogPanelOptions {
   repoState?: () => Promise<RepoState>;
   /** Messages that are not handled here (selection, diffs, copy, writing actions). */
   onUnhandled?: (message: ToHost) => void;
+  /** The stored view options of the repository (SPEC F10); default: all off. */
+  view?: ViewOptions;
+  /** Stores changed view options. */
+  onViewChanged?: (view: ViewOptions) => void;
+  /**
+   * "Select…" of the branch filter: asks for refs (full names), `selected` preselected.
+   * `undefined` or no refs: cancelled.
+   */
+  pickRefs?: (selected: readonly string[]) => Promise<string[] | undefined>;
   /** Nonce for the script tag; generated if omitted. */
   nonce?: string;
   /** Default `PREVIEW_DELAY_MS`. */
@@ -142,13 +169,32 @@ export function buildHtml(input: {
 <body>
 <header id="${ids.toolbar}">
 <span id="${ids.title}"></span>
-<input id="${ids.search}" type="search" placeholder="Search message, author:name or hash" aria-label="Search commits">
-<label><input id="${ids.scope}" type="checkbox" checked> All branches</label>
+<select id="${ids.scope}" aria-label="Branches" title="Branches and tags the log starts from">
+<option value="all">All branches</option>
+<option value="current">Current branch</option>
+<option value="refs" hidden></option>
+<option value="pick">Select…</option>
+</select>
+<select id="${ids.range}" aria-label="Range of the two refs" hidden></select>
+<button id="${ids.swap}" type="button" title="Swap the two refs" aria-label="Swap the two refs" hidden>⇄</button>
+<label title="Commit date, first day (inclusive)">From <input id="${ids.since}" type="date"></label>
+<label title="Commit date, last day (inclusive)">To <input id="${ids.until}" type="date"></label>
+<select id="${ids.searchField}" aria-label="Search in">
+<option value="message">Message</option>
+<option value="author">Author</option>
+<option value="committer">Committer</option>
+</select>
+<input id="${ids.search}" type="search" placeholder="Search" aria-label="Search commits">
+<button id="${ids.regex}" class="toggle" type="button" aria-pressed="false" title="Regular expression">.*</button>
+<button id="${ids.matchCase}" class="toggle" type="button" aria-pressed="false" title="Match case">Aa</button>
+<button id="${ids.clearFilters}" type="button" title="Clear all filters" disabled>Clear</button>
+<button id="${ids.viewMenu}" type="button" aria-haspopup="menu" title="View options">View</button>
 <button id="${ids.refresh}" type="button" title="Reload the log">Refresh</button>
 <button id="${ids.fetch}" type="button" title="Fetch all remotes and remove stale remote branches" disabled>Fetch</button>
 <span id="${ids.status}" aria-live="polite"></span>
 </header>
 <div id="${ids.error}" class="error" hidden></div>
+<div id="${ids.empty}" class="empty" role="status" hidden></div>
 <main id="${ids.list}" class="commit-list"></main>
 <div id="${ids.splitter}" role="separator" aria-orientation="horizontal" aria-label="Resize the detail area" tabindex="0"></div>
 <section id="${ids.detail}" aria-label="Commit details">
@@ -267,12 +313,16 @@ export function parseToHost(raw: unknown): ToHost | undefined {
         : undefined;
     case 'copy':
       return typeof raw.text === 'string' ? { type: 'copy', text: raw.text } : undefined;
-    case 'setScope':
-      return typeof raw.allBranches === 'boolean'
-        ? { type: 'setScope', allBranches: raw.allBranches }
-        : undefined;
-    case 'search':
-      return typeof raw.query === 'string' ? { type: 'search', query: raw.query } : undefined;
+    case 'setFilter': {
+      const filter = parseLogFilter(raw.filter);
+      return filter === undefined ? undefined : { type: 'setFilter', filter };
+    }
+    case 'setView': {
+      const view = parseViewOptions(raw.view);
+      return view === undefined ? undefined : { type: 'setView', view };
+    }
+    case 'pickRefs':
+      return { type: 'pickRefs' };
     case 'fetch':
       return { type: 'fetch' };
     case 'refAction': {
@@ -302,6 +352,21 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Whether the list depends on more than the scope "All branches"/"Current branch". */
+function narrowed(filter: LogFilter): boolean {
+  return (
+    filter.scope.kind === 'refs' ||
+    filter.since !== undefined ||
+    filter.until !== undefined ||
+    parseLogSearch(filter.search) !== undefined
+  );
+}
+
+/** View options that change which commits are listed (not only the badges). */
+function listKey(view: ViewOptions): string {
+  return [view.firstParent, view.noMerges, view.labeledOnly, view.followRenames].join();
+}
+
 /** Message for an unfiltered log without any commit (SPEC F5). */
 function emptyMessage(allBranches: boolean, path: string | undefined): string {
   if (path !== undefined) {
@@ -315,15 +380,18 @@ function emptyMessage(allBranches: boolean, path: string | undefined): string {
 /**
  * One log view. Commits are loaded in blocks of `pageSize`: the first block on `ready`, further
  * blocks on `loadMore` (which must name the number of commits already loaded). `refresh`,
- * `setScope` and `search` replace the list (skip 0) and take a new snapshot of the start commits,
+ * `setFilter`, `setView` and `pickRefs` replace the list (skip 0) and take a new snapshot of the
+ * start commits,
  * which the later blocks use: commits made meanwhile do not shift `--skip`. `refresh` loads as
  * many commits as were loaded before in one block, so that the selection survives (SPEC F2.6).
  *
  * A search for a hash prefix puts the matching commit first. It does not count for `--skip`, and
  * it is dropped from later blocks, so `loaded` (shown) and `gitSkip` (read from Git) can differ.
  *
- * A second `ready` means the webview was reloaded (e.g. moved into its own window): the view
- * starts over with an empty search field.
+ * The filter (SPEC F9) lives only here, as long as the view is open; the view options (SPEC F10)
+ * come from `options.view` and are reported to `onViewChanged`. Both are sent to the webview with
+ * the `filter` message, after `init` and after every change. A second `ready` means the webview
+ * was reloaded (e.g. moved into its own window): it gets `init` and `filter` again.
  *
  * Responses of superseded requests are dropped (generation counter), so a slow old response
  * cannot overwrite the result of a newer search.
@@ -332,8 +400,8 @@ export class LogPanel {
   private readonly webview: PanelWebview;
   private readonly subscription: { dispose(): unknown };
   private readonly nonce: string;
-  private allBranches = true;
-  private search: SearchSpec = {};
+  private filter: LogFilter = DEFAULT_FILTER;
+  private view: ViewOptions;
   private generation = 0;
   private busy = false;
   private loaded = 0;
@@ -350,6 +418,7 @@ export class LogPanel {
   constructor(private readonly options: LogPanelOptions) {
     this.webview = options.webview;
     this.nonce = options.nonce ?? createNonce();
+    this.view = options.view ?? DEFAULT_VIEW_OPTIONS;
     this.webview.html = buildHtml({
       cspSource: this.webview.cspSource,
       nonce: this.nonce,
@@ -372,18 +441,14 @@ export class LogPanel {
     }
     switch (message.type) {
       case 'ready': {
-        const reloaded = this.started;
-        if (reloaded) {
-          this.search = {};
-        }
         this.started = true;
         this.post({
           type: 'init',
           repoName: this.options.repoName,
           path: this.options.path,
-          allBranches: this.allBranches,
           canWrite: this.options.canWrite?.() ?? false,
         });
+        this.postFilter();
         await this.load(0, this.options.pageSize, true);
         return;
       }
@@ -397,17 +462,59 @@ export class LogPanel {
       case 'refresh':
         await this.load(0, Math.max(this.options.pageSize, this.loaded));
         return;
-      case 'setScope':
-        this.allBranches = message.allBranches;
-        await this.load(0, this.options.pageSize, true);
+      case 'setFilter':
+        await this.applyFilter(message.filter);
         return;
-      case 'search':
-        this.search = parseSearchQuery(message.query);
-        await this.load(0, this.options.pageSize, true);
+      case 'setView': {
+        const reload = listKey(message.view) !== listKey(this.view);
+        this.view = message.view;
+        this.options.onViewChanged?.(message.view);
+        this.postFilter();
+        // Hidden labels only change the badges, which the webview filters itself.
+        if (reload) {
+          await this.load(0, this.options.pageSize, true);
+        }
         return;
+      }
+      case 'pickRefs': {
+        const current = this.filter.scope.kind === 'refs' ? this.filter.scope.refs : [];
+        let refs: string[] | undefined;
+        try {
+          refs = await this.options.pickRefs?.(current);
+        } catch (error) {
+          this.post({ type: 'error', message: errorMessage(error) });
+          return;
+        }
+        if (this.disposed || refs === undefined || refs.length === 0) {
+          return;
+        }
+        // Read after the pick: the other fields may have changed meanwhile.
+        await this.applyFilter({ ...this.filter, scope: { kind: 'refs', refs } });
+        return;
+      }
       default:
         this.options.onUnhandled?.(message);
     }
+  }
+
+  /** Takes over a new filter (already validated) and loads the list for it. */
+  private async applyFilter(filter: LogFilter): Promise<void> {
+    const checked = parseLogFilter(filter);
+    if (checked === undefined) {
+      return;
+    }
+    this.filter = checked;
+    this.postFilter();
+    await this.load(0, this.options.pageSize, true);
+  }
+
+  private postFilter(): void {
+    this.post({
+      type: 'filter',
+      filter: this.filter,
+      view: this.view,
+      graph: isGraphVisible(this.filter, this.view, this.options.path),
+    });
   }
 
   /** The commit with this hash in the list that the webview has, if any. */
@@ -443,10 +550,10 @@ export class LogPanel {
   }
 
   /**
-   * Loads one block and sends it. `skip === 0` starts a new list: the graph layout is reset,
-   * and with an active search no graph rows are produced (the parents are not rewritten by the search).
+   * Loads one block and sends it. `skip === 0` starts a new list: the graph layout is reset.
+   * While `isGraphVisible` says no (search, date range, …) no graph rows are produced.
    *
-   * With `preview`, a new unfiltered list of the whole repository shows the date-ordered block
+   * With `preview`, a new list of the whole repository with a graph shows the date-ordered block
    * first if the topological one takes long (no commit-graph, DESIGN "Performance").
    */
   private async load(
@@ -460,10 +567,12 @@ export class LogPanel {
       void this.postRepoState(generation);
     }
     try {
-      const search = this.search;
-      const allBranches = this.allBranches;
+      const { filter, view } = this;
+      const path = this.options.path;
+      const search = parseLogSearch(filter.search);
+      const graph = isGraphVisible(filter, view, path);
       const gitSkip = skip === 0 ? 0 : this.gitSkip;
-      const starts = skip === 0 ? await this.options.source.snapshot?.(allBranches) : this.starts;
+      const starts = skip === 0 ? await this.options.source.snapshot?.(filter) : this.starts;
       if (this.disposed || generation !== this.generation) {
         return;
       }
@@ -471,20 +580,20 @@ export class LogPanel {
         skip: gitSkip,
         maxCount,
         starts,
-        allBranches,
-        path: this.options.path,
-        grep: search.grep,
-        author: search.author,
+        allBranches: filter.scope.kind !== 'current',
+        path,
+        view: logOptions(filter, view, path),
       };
       const loading = Promise.all([
         this.options.source.loadCommits(query),
-        skip === 0 && search.revision !== undefined
-          ? this.options.source.findCommit?.(search.revision, this.options.path)
+        skip === 0 && search?.revision !== undefined
+          ? this.options.source.findCommit?.(search.revision, path)
           : undefined,
       ]);
-      // A search or a path filter has to walk far in any order, so a preview would not help.
-      if (preview && !isFiltered(search) && this.options.path === undefined) {
-        this.schedulePreview(query, generation, loading);
+      // A search, date range or path filter has to walk far in any order, so a preview would not
+      // help; without a graph it would not show anything new.
+      if (preview && graph && path === undefined) {
+        this.schedulePreview(query, generation, loading, view.firstParent);
       }
       const [block, hit] = await loading;
       if (this.disposed || generation !== this.generation) {
@@ -496,11 +605,11 @@ export class LogPanel {
         commits = [hit, ...commits];
       }
       let rows: GraphRow[] = [];
-      if (!isFiltered(search)) {
+      if (graph) {
         if (skip === 0) {
           this.layout = createLayout();
         }
-        const result = layoutBlock(this.layout, commits);
+        const result = layoutBlock(this.layout, commits, { firstParent: view.firstParent });
         this.layout = result.state;
         rows = result.rows;
       }
@@ -525,9 +634,10 @@ export class LogPanel {
         rows,
         hasMore: block.length >= maxCount,
       });
-      if (skip === 0 && commits.length === 0 && !isFiltered(search)) {
+      // A narrowed empty list is explained by the webview, which knows the active filters.
+      if (skip === 0 && commits.length === 0 && !narrowed(filter)) {
         // After `commits`, which clears the error box of the webview.
-        this.post({ type: 'error', message: emptyMessage(this.allBranches, this.options.path) });
+        this.post({ type: 'error', message: emptyMessage(filter.scope.kind === 'all', path) });
       }
     } catch (error) {
       if (!this.disposed && generation === this.generation) {
@@ -541,7 +651,12 @@ export class LogPanel {
   }
 
   /** Shows the preview of `query` unless the real block (`loading`) arrives first. */
-  private schedulePreview(query: CommitQuery, generation: number, loading: Promise<unknown>): void {
+  private schedulePreview(
+    query: CommitQuery,
+    generation: number,
+    loading: Promise<unknown>,
+    firstParent: boolean,
+  ): void {
     const { source, previewDelayMs = PREVIEW_DELAY_MS } = this.options;
     if (source.preview === undefined) {
       return;
@@ -560,7 +675,7 @@ export class LogPanel {
         type: 'commits',
         skip: 0,
         commits,
-        rows: layoutBlock(createLayout(), commits).rows,
+        rows: layoutBlock(createLayout(), commits, { firstParent }).rows,
         hasMore: false,
         preliminary: true,
       });

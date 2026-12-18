@@ -277,7 +277,7 @@ Implementation (T09):
 - Search (`parseSearchQuery`, `src/core/searchQuery.ts`, also used by GitService): `author:<q>` → `author`, otherwise `grep`; a hash prefix additionally yields `revision`. `CommitSource.findCommit(revision, path?)` looks it up (`GitService.findCommit`; with a path only if the commit itself touches it). LogPanel puts the hit first, drops it from later blocks and counts `--skip` separately from the number of commits shown; `hasMore` refers to the block read from Git.
 - A second `ready` means the webview was reloaded: LogPanel sends `init` again, clears the search and reloads from skip 0.
 - An unfiltered first block without commits is followed by an `error` message (no commits in the repository / current branch / for the path).
-- The scope reaches the webview only with `init`; on a change of the checkbox the webview updates its own state (`setScope`).
+- The scope reaches the webview only with `init`; on a change of the checkbox the webview updates its own state (`setScope`). (Iteration 3: replaced by `setFilter` and the `filter` message, see "Filter, navigation and lookups", T25.)
 - Webview: `src/webview/state.ts` (reducer), `listModel.ts` (pure helpers), `commitList.ts` (DOM, fixed row height `ROW_HEIGHT = 24`, only rows in view are rendered). Keyboard: ↑/↓/Home/End/PageUp/PageDown move and select (`selectCommits`), Enter sends `selectCommits` for the selected commit again.
 - Styles: `main.ts` imports `styles.css`; esbuild emits `dist/webview/main.css` next to the bundle, and the host links it (`asWebviewUri`). No separate copy step.
 - Markup of the webview is generated in `buildHtml` (`logPanel.ts`) with the element IDs from `src/shared/webviewIds.ts`. CSP exactly as in "Security" (`style-src <cspSource> 'unsafe-inline'`, no `img-src`).
@@ -486,7 +486,8 @@ All calls are read-only and belong to `gitArgs.ts` with its global prefix.
 core/logFilter.ts          LogFilter and ViewOptions: validation, mapping to log options, "graph visible?"
 core/searchQuery.ts        extended: terms, quotes, field, regex, case
 vscode/refPicker.ts        QuickPick for "Select…" and "Go to…"
-webview/filterBar.ts       toolbar controls and "View" menu
+webview/filterModel.ts     filter bar and "View" menu, pure part (labels, fields ⇄ filter, empty message)
+webview/filterBar.ts       toolbar controls and "View" menu (DOM)
 webview/history.ts         back/forward stack (pure)
 ```
 
@@ -548,6 +549,15 @@ Implementation (T23): `BlockQuery.view` takes the result of `logOptions` and is 
 - **Go to…** reads the stream of the current list on the host until the hash appears, posting the blocks as they come; a new request or "cancel" stops it.
 - **Implementation (T24):** `workingTree.ts` merges the three outputs (`mergeWorkingTree`): conflicted paths override the `M` of the HEAD diff, untracked files are added as `A` with `untracked: true` (new optional field of `FileChange`), sorted by path. `GitService.workingTreeFiles(path?)` runs the three calls in parallel. `lookups.ts` has `parseContainedIn` (full ref names to short names, `refs/remotes/*/HEAD` skipped) and `loadUntil(stream, hash, …)`, which reads the open log stream block by block, reports each block and returns `found`, `notInList` (end of the filtered list) or `cancelled` (abort signal closes the stream). `GitService.resolveGoTo` returns `undefined` for empty input, input starting with `-` and unknown revisions instead of throwing.
 - **View options** are stored in `workspaceState`, keyed by the real repository root.
+- **Implementation (T25):**
+  - Protocol: `init` no longer carries `allBranches`; the host sends `filter` (filter, view options, `graph = isGraphVisible(…)`) after every `init` and after every change. `setFilter` and `setView` are validated with `parseLogFilter`/`parseViewOptions` (`logFilter.ts`); invalid messages are dropped. A second `ready` (webview reloaded) keeps the filter and sends it again (the MVP cleared the search).
+  - `CommitQuery` (LogPanel → CommitSource) replaces `grep`/`author` by `view` (the result of `logOptions`); `CommitSource.snapshot(filter)` is `GitService.scopeStarts`. `allBranches` is only used without `starts`. The hash lookup of the search uses `parseLogSearch(...).revision`. Graph rows only while `isGraphVisible`, laid out with `{ firstParent }`; the date-order preview only with a graph and without a path.
+  - `--since-as-filter` or `--since`: `createCommitSource` sets `sinceAsFilter` from `GitService.supportsSinceAsFilter()` (`git version`, read once per service; an unreadable version counts as new enough). New in `gitArgs.ts`: `gitVersion`, `parseGitVersion`.
+  - `setView` stores the options (`PanelManagerDeps.storeView`, key `historian.view:<root>` in `workspaceState`) and reloads only if first parent, no merges, labeled only or follow changed. Hidden labels are dropped when a row is drawn (`CommitList.setView`); `data-ref` keeps the index in `commit.refs` for the badge menu.
+  - "Select…" sends `pickRefs`; the host shows a QuickPick (`refPicker.ts`: local branches, remote branches, tags under separators, `<remote>/HEAD` left out, current selection preselected) and sets `{ kind: 'refs', refs }` (range "both") keeping date and search. The refs are in the order of the list, so A is the one listed first; the swap button exchanges them. Cancel changes nothing; an error of the picker is posted as `error`.
+  - "Show log of <ref>" (badge menu of branches, remote branches and tags, F9.3) sends `setFilter` with that one full ref name and the other fields unchanged.
+  - Date fields are `<input type="date">`; malformed days or "To" before "From" mark the fields and are not sent. `dateRange().empty` (a "To" before 1970) is sent as `since = until = 0`, which matches no commit. Fields are rewritten from a `filter` message only if they do not already mean that filter and are not being edited, so the text the user typed stays.
+  - An empty list: the host posts its `error` ("no commits yet") only for the scopes "All"/"Current" without date and search. Otherwise the webview shows `#empty` with the active filters and view options (`emptyListMessage`). "Clear" resets the filter to "All branches" without date and search; view options stay.
 
 ### Protocol
 

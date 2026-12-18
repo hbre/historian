@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToHost, ToWebview } from '../../src/shared/protocol';
-import type { Commit } from '../../src/shared/types';
+import type { Commit, LogFilter, ViewOptions } from '../../src/shared/types';
 import {
   LogPanel,
   buildHtml,
@@ -11,6 +11,24 @@ import {
 } from '../../src/vscode/logPanel';
 
 const HASH_LEN = 40;
+
+function setFilter(filter: Partial<LogFilter>) {
+  return { type: 'setFilter', filter: { scope: { kind: 'all' }, ...filter } };
+}
+
+function search(text: string) {
+  return setFilter({ search: { text, field: 'message', regex: false, matchCase: false } });
+}
+
+const CURRENT = setFilter({ scope: { kind: 'current' } });
+
+const VIEW: ViewOptions = {
+  firstParent: false,
+  noMerges: false,
+  labeledOnly: false,
+  followRenames: false,
+  hiddenLabels: [],
+};
 
 function hash(i: number): string {
   return i.toString(16).padStart(HASH_LEN, '0');
@@ -159,11 +177,10 @@ describe('parseToHost (validation of webview messages)', () => {
     expect(parseToHost({ type: 'ready' })).toEqual({ type: 'ready' });
     expect(parseToHost({ type: 'refresh' })).toEqual({ type: 'refresh' });
     expect(parseToHost({ type: 'loadMore', skip: 500 })).toEqual({ type: 'loadMore', skip: 500 });
-    expect(parseToHost({ type: 'setScope', allBranches: false })).toEqual({
-      type: 'setScope',
-      allBranches: false,
-    });
-    expect(parseToHost({ type: 'search', query: 'x' })).toEqual({ type: 'search', query: 'x' });
+    expect(parseToHost(CURRENT)).toEqual(CURRENT);
+    expect(parseToHost(search('x'))).toEqual(search('x'));
+    expect(parseToHost({ type: 'setView', view: VIEW })).toEqual({ type: 'setView', view: VIEW });
+    expect(parseToHost({ type: 'pickRefs' })).toEqual({ type: 'pickRefs' });
     expect(parseToHost({ type: 'selectCommits', hashes: [hash(1)] })).toEqual({
       type: 'selectCommits',
       hashes: [hash(1)],
@@ -181,8 +198,17 @@ describe('parseToHost (validation of webview messages)', () => {
     expect(parseToHost({ type: 'loadMore', skip: -1 })).toBeUndefined();
     expect(parseToHost({ type: 'loadMore', skip: 1.5 })).toBeUndefined();
     expect(parseToHost({ type: 'loadMore', skip: '3' })).toBeUndefined();
-    expect(parseToHost({ type: 'setScope', allBranches: 'yes' })).toBeUndefined();
-    expect(parseToHost({ type: 'search' })).toBeUndefined();
+    expect(parseToHost({ type: 'setFilter' })).toBeUndefined();
+    expect(parseToHost(setFilter({ scope: { kind: 'some' } as never }))).toBeUndefined();
+    expect(parseToHost(setFilter({ since: '1' as never }))).toBeUndefined();
+    expect(
+      parseToHost(setFilter({ scope: { kind: 'refs', refs: ['a', 'b', 'c'], range: 'exclude' } })),
+    ).toBeUndefined();
+    expect(parseToHost(setFilter({ scope: { kind: 'refs', refs: ['--all'] } }))).toBeUndefined();
+    expect(parseToHost({ type: 'setView', view: { ...VIEW, noMerges: 1 } })).toBeUndefined();
+    expect(
+      parseToHost({ type: 'setView', view: { ...VIEW, hiddenLabels: ['x'] } }),
+    ).toBeUndefined();
     expect(parseToHost({ type: 'selectCommits', hashes: [] })).toBeUndefined();
     expect(parseToHost({ type: 'selectCommits', hashes: ['--output=/etc/x'] })).toBeUndefined();
     expect(parseToHost({ type: 'copy' })).toBeUndefined();
@@ -220,11 +246,16 @@ describe('LogPanel', () => {
       type: 'init',
       repoName: 'historian',
       path: 'src',
-      allBranches: true,
       canWrite: false,
     });
+    expect(fake.posted[1]).toEqual({
+      type: 'filter',
+      filter: { scope: { kind: 'all' } },
+      view: VIEW,
+      graph: true,
+    });
     expect(calls[0]).toMatchObject({ skip: 0, maxCount: 2, allBranches: true, path: 'src' });
-    const block = fake.posted[1];
+    const block = fake.posted[2];
     expect(block).toMatchObject({ type: 'commits', skip: 0, hasMore: true });
     expect(block?.type === 'commits' && block.commits.map((c) => c.hash)).toEqual([
       hash(0),
@@ -236,18 +267,19 @@ describe('LogPanel', () => {
     const { source } = pageSource(5);
     const { fake, panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
-    const block = fake.posted[1];
+    const block = fake.posted[2];
     expect(block?.type === 'commits' && block.rows).toHaveLength(2);
   });
 
-  it('starts over with an empty search when the webview is reloaded', async () => {
+  it('keeps the filter when the webview is reloaded and sends it again', async () => {
     const { source, calls } = pageSource(3);
     const { fake, panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
-    await panel.handleMessage({ type: 'search', query: 'fix' });
+    await panel.handleMessage(search('fix'));
     await panel.handleMessage({ type: 'ready' });
     expect(fake.posted.filter((m) => m.type === 'init')).toHaveLength(2);
-    expect(calls[2]).toMatchObject({ skip: 0, grep: undefined });
+    expect(fake.posted.at(-2)).toMatchObject({ type: 'filter', filter: search('fix').filter });
+    expect(calls[2]).toMatchObject({ skip: 0, view: { search: { terms: ['fix'] } } });
   });
 
   it('puts a commit found by hash first and pages without counting it', async () => {
@@ -262,13 +294,13 @@ describe('LogPanel', () => {
     };
     const { fake, panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
-    await panel.handleMessage({ type: 'search', query: 'abcd' });
+    await panel.handleMessage(search('abcd'));
     await panel.handleMessage({ type: 'loadMore', skip: 3 });
     await panel.handleMessage({ type: 'loadMore', skip: 4 });
 
     expect(calls.slice(1).map((q) => q.skip)).toEqual([0, 2, 4]);
     const shown = fake.posted
-      .slice(2)
+      .slice(4)
       .flatMap((m) => (m.type === 'commits' ? m.commits.map((c) => c.hash) : []));
     expect(shown).toEqual([3, 0, 1, 2, 4, 5].map(hash));
   });
@@ -284,7 +316,7 @@ describe('LogPanel', () => {
     };
     const { panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
-    await panel.handleMessage({ type: 'search', query: 'fix' });
+    await panel.handleMessage(search('fix'));
     expect(lookups).toBe(0);
   });
 
@@ -297,13 +329,13 @@ describe('LogPanel', () => {
       message: 'This repository has no commits yet.',
     });
 
-    await panel.handleMessage({ type: 'setScope', allBranches: false });
+    await panel.handleMessage(CURRENT);
     expect(fake.posted[fake.posted.length - 1]).toEqual({
       type: 'error',
       message: 'The current branch has no commits yet.',
     });
 
-    await panel.handleMessage({ type: 'search', query: 'fix' });
+    await panel.handleMessage(search('fix'));
     expect(fake.posted[fake.posted.length - 1]).toMatchObject({ type: 'commits' });
   });
 
@@ -357,11 +389,11 @@ describe('LogPanel', () => {
     await first;
   });
 
-  it('passes the scope to the source and replaces the list on setScope', async () => {
+  it('passes the scope to the source and replaces the list on a new scope', async () => {
     const { source, calls } = pageSource(5);
     const { fake, panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
-    await panel.handleMessage({ type: 'setScope', allBranches: false });
+    await panel.handleMessage(CURRENT);
 
     expect(calls[1]).toMatchObject({ skip: 0, allBranches: false });
     expect(fake.posted[fake.posted.length - 1]).toMatchObject({ type: 'commits', skip: 0 });
@@ -376,26 +408,29 @@ describe('LogPanel', () => {
     expect(calls.map((q) => q.skip)).toEqual([0, 2, 0]);
   });
 
-  it('turns a search into grep or author options and skips the graph rows', async () => {
+  it('turns a search into search options and skips the graph rows', async () => {
     const { source, calls } = pageSource(5);
     const { fake, panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
 
-    await panel.handleMessage({ type: 'search', query: 'fix' });
-    expect(calls[1]).toMatchObject({ skip: 0, grep: 'fix', author: undefined });
+    await panel.handleMessage(search('fix'));
+    expect(calls[1]).toMatchObject({
+      skip: 0,
+      view: { search: { field: 'message', terms: ['fix'], regex: false, matchCase: false } },
+    });
     const grepBlock = fake.posted[fake.posted.length - 1];
     expect(grepBlock?.type === 'commits' && grepBlock.rows).toEqual([]);
 
-    await panel.handleMessage({ type: 'search', query: 'author:ada' });
-    expect(calls[2]).toMatchObject({ author: 'ada', grep: undefined });
+    await panel.handleMessage(search('author:ada'));
+    expect(calls[2]).toMatchObject({ view: { search: { field: 'author', terms: ['ada'] } } });
   });
 
   it('restores the graph rows when the search is cleared', async () => {
     const { source } = pageSource(5);
     const { fake, panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
-    await panel.handleMessage({ type: 'search', query: 'fix' });
-    await panel.handleMessage({ type: 'search', query: '' });
+    await panel.handleMessage(search('fix'));
+    await panel.handleMessage(search(''));
     const last = fake.posted[fake.posted.length - 1];
     expect(last?.type === 'commits' && last.rows).toHaveLength(2);
   });
@@ -404,7 +439,7 @@ describe('LogPanel', () => {
     const slow = deferred<Commit[]>();
     const source: CommitSource = {
       loadCommits(query) {
-        if (query.grep === 'slow') {
+        if (query.view?.search?.terms[0] === 'slow') {
           return slow.promise;
         }
         return Promise.resolve(chain(5).slice(0, 1));
@@ -413,8 +448,8 @@ describe('LogPanel', () => {
     const { fake, panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
 
-    const pendingSlow = panel.handleMessage({ type: 'search', query: 'slow' });
-    await panel.handleMessage({ type: 'search', query: 'fast' });
+    const pendingSlow = panel.handleMessage(search('slow'));
+    await panel.handleMessage(search('fast'));
     slow.resolve(chain(5).slice(0, 2));
     await pendingSlow;
     await flush();
@@ -470,7 +505,7 @@ describe('LogPanel', () => {
     const { fake } = makePanel(source);
     fake.receive({ type: 'ready' });
     await flush();
-    expect(fake.posted.map((m) => m.type)).toEqual(['init', 'commits']);
+    expect(fake.posted.map((m) => m.type)).toEqual(['init', 'filter', 'commits']);
   });
 
   it('stops posting after dispose', async () => {
@@ -497,7 +532,7 @@ describe('delivered commits', () => {
     await panel.handleMessage({ type: 'ready' });
     await panel.handleMessage({ type: 'loadMore', skip: 2 });
     expect(panel.commit(hash(3))).toEqual({ index: 3, pinned: false, refs: [] });
-    await panel.handleMessage({ type: 'setScope', allBranches: false });
+    await panel.handleMessage(CURRENT);
     expect(panel.commit(hash(3))).toBeUndefined();
     expect(panel.commit(hash(1))).toEqual({ index: 1, pinned: false, refs: [] });
   });
@@ -545,20 +580,20 @@ describe('refresh', () => {
 describe('snapshot of the start commits', () => {
   it('is taken for every new list and used by its later blocks', async () => {
     const { source, calls } = pageSource(10);
-    const scopes: boolean[] = [];
-    source.snapshot = async (allBranches) => {
-      scopes.push(allBranches);
+    const scopes: string[] = [];
+    source.snapshot = async (filter) => {
+      scopes.push(filter.scope.kind);
       return [hash(scopes.length)];
     };
     const { panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
     await panel.handleMessage({ type: 'loadMore', skip: 2 });
     await panel.handleMessage({ type: 'refresh' });
-    await panel.handleMessage({ type: 'setScope', allBranches: false });
-    await panel.handleMessage({ type: 'search', query: 'fix' });
+    await panel.handleMessage(CURRENT);
+    await panel.handleMessage(search('fix'));
     await panel.handleMessage({ type: 'loadMore', skip: 2 });
 
-    expect(scopes).toEqual([true, true, false, false]);
+    expect(scopes).toEqual(['all', 'all', 'current', 'all']);
     expect(calls.map((q) => q.starts?.[0])).toEqual([1, 1, 2, 3, 4, 4].map(hash));
   });
 });
@@ -625,7 +660,7 @@ describe('LogPanel preview while the topological list is computed', () => {
 
     const slow = slowSource(2);
     panel(slow.source, 'a.txt').receive({ type: 'ready' });
-    panel(slow.source).receive({ type: 'search', query: 'x' });
+    panel(slow.source).receive(search('x'));
     await vi.advanceTimersByTimeAsync(100);
     expect(slow.previews).toEqual([]);
   });
@@ -635,7 +670,7 @@ describe('LogPanel preview while the topological list is computed', () => {
     const fake = panel(source);
     fake.receive({ type: 'ready' });
     await vi.advanceTimersByTimeAsync(0);
-    fake.receive({ type: 'search', query: 'x' });
+    fake.receive(search('x'));
     await vi.advanceTimersByTimeAsync(100);
     expect(previews).toHaveLength(1);
     expect(commitsOf(fake)).toEqual([]);
@@ -676,8 +711,10 @@ describe('LogPanel preview while the topological list is computed', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.posted.map((m) => m.type)).toEqual([
       'init',
+      'filter',
       'commits',
       'init',
+      'filter',
       'commits',
       'commits',
     ]);
@@ -715,5 +752,143 @@ describe('writing actions', () => {
     expect(parseToHost({ ...message, action: 'reset' })).toBeUndefined();
     expect(parseToHost({ ...message, hash: '--all' })).toBeUndefined();
     expect(parseToHost({ ...message, ref: { kind: 'note', name: 'x' } })).toBeUndefined();
+  });
+});
+
+describe('filter and view options (SPEC F9, F10)', () => {
+  function viewPanel(options: {
+    view?: ViewOptions;
+    path?: string;
+    pickRefs?: (selected: readonly string[]) => Promise<string[] | undefined>;
+  }) {
+    const { source, calls } = pageSource(5);
+    const fake = fakeWebview();
+    const stored: ViewOptions[] = [];
+    const panel = new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'r',
+      path: options.path,
+      pageSize: 2,
+      assets: { scriptUri: 's', styleUri: 'c' },
+      view: options.view,
+      onViewChanged: (view) => stored.push(view),
+      pickRefs: options.pickRefs,
+    });
+    return { fake, panel, calls, stored };
+  }
+
+  const filters = (fake: Fake) =>
+    fake.posted.filter((m): m is Extract<ToWebview, { type: 'filter' }> => m.type === 'filter');
+
+  it('starts with the stored view options and maps them to the log options', async () => {
+    const { fake, panel, calls } = viewPanel({ view: { ...VIEW, firstParent: true } });
+    await panel.handleMessage({ type: 'ready' });
+    expect(filters(fake)[0]).toMatchObject({ view: { firstParent: true }, graph: true });
+    expect(calls[0]?.view).toEqual({ firstParent: true });
+  });
+
+  it('stores changed view options and reloads only if the commits change', async () => {
+    const { fake, panel, calls, stored } = viewPanel({});
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'setView', view: { ...VIEW, hiddenLabels: ['tag'] } });
+    expect(calls).toHaveLength(1);
+    await panel.handleMessage({ type: 'setView', view: { ...VIEW, noMerges: true } });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.view).toEqual({ noMerges: true });
+    expect(stored).toEqual([
+      { ...VIEW, hiddenLabels: ['tag'] },
+      { ...VIEW, noMerges: true },
+    ]);
+    expect(filters(fake).at(-1)).toMatchObject({ graph: false });
+    expect(fake.posted.at(-1)).toMatchObject({ type: 'commits', rows: [] });
+  });
+
+  it('passes the date range and hides the graph', async () => {
+    const { fake, panel, calls } = viewPanel({});
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage(setFilter({ since: 100, until: 200 }));
+    expect(calls[1]?.view).toMatchObject({ since: 100, until: 200 });
+    expect(filters(fake).at(-1)).toMatchObject({
+      filter: { since: 100, until: 200 },
+      graph: false,
+    });
+    expect(fake.posted.at(-1)).toMatchObject({ type: 'commits', rows: [] });
+  });
+
+  it('hides the graph for a range scope but not for a selection of refs', async () => {
+    const { fake, panel } = viewPanel({});
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage(setFilter({ scope: { kind: 'refs', refs: ['refs/heads/a'] } }));
+    expect(filters(fake).at(-1)).toMatchObject({ graph: true });
+    const refs = ['refs/heads/a', 'refs/heads/b'];
+    await panel.handleMessage(setFilter({ scope: { kind: 'refs', refs, range: 'exclude' } }));
+    expect(filters(fake).at(-1)).toMatchObject({ graph: false });
+    expect(fake.posted.at(-1)).toMatchObject({ type: 'commits', rows: [] });
+  });
+
+  it('does not explain an empty list of selected refs (the webview names the filters)', async () => {
+    const fake = fakeWebview();
+    const panel = new LogPanel({
+      webview: fake.webview,
+      source: { loadCommits: async () => [] },
+      repoName: 'r',
+      pageSize: 2,
+      assets: { scriptUri: 's', styleUri: 'c' },
+    });
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage(setFilter({ scope: { kind: 'refs', refs: ['refs/tags/v1'] } }));
+    expect(fake.posted.at(-1)).toMatchObject({ type: 'commits', commits: [] });
+  });
+
+  it('asks for refs on pickRefs, keeping the other filters', async () => {
+    const asked: (readonly string[])[] = [];
+    const { fake, panel, calls } = viewPanel({
+      pickRefs: async (selected) => {
+        asked.push(selected);
+        return ['refs/heads/a', 'refs/tags/v1'];
+      },
+    });
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage(setFilter({ since: 100 }));
+    await panel.handleMessage({ type: 'pickRefs' });
+    expect(asked).toEqual([[]]);
+    expect(filters(fake).at(-1)?.filter).toEqual({
+      scope: { kind: 'refs', refs: ['refs/heads/a', 'refs/tags/v1'] },
+      since: 100,
+    });
+    expect(calls).toHaveLength(3);
+    await panel.handleMessage({ type: 'pickRefs' });
+    expect(asked[1]).toEqual(['refs/heads/a', 'refs/tags/v1']);
+  });
+
+  it('changes nothing when the ref picker is cancelled or fails', async () => {
+    let fail = false;
+    const { fake, panel, calls } = viewPanel({
+      pickRefs: async () => {
+        if (fail) {
+          throw new Error('no refs');
+        }
+        return undefined;
+      },
+    });
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'pickRefs' });
+    expect(calls).toHaveLength(1);
+    expect(filters(fake)).toHaveLength(1);
+    fail = true;
+    await panel.handleMessage({ type: 'pickRefs' });
+    expect(fake.posted.at(-1)).toEqual({ type: 'error', message: 'no refs' });
+  });
+
+  it('follows renames only in the log of a file', async () => {
+    const view = { ...VIEW, followRenames: true };
+    const repoLog = viewPanel({ view });
+    await repoLog.panel.handleMessage({ type: 'ready' });
+    expect(repoLog.calls[0]?.view).toEqual({});
+    const fileLog = viewPanel({ view, path: 'a.txt' });
+    await fileLog.panel.handleMessage({ type: 'ready' });
+    expect(fileLog.calls[0]?.view).toEqual({ follow: true });
+    expect(filters(fileLog.fake)[0]).toMatchObject({ graph: false });
   });
 });

@@ -28,15 +28,18 @@ import {
   filesBetween as filesBetweenArgs,
   filesOfCommit as filesOfCommitArgs,
   filesVsWorktree as filesVsWorktreeArgs,
+  gitVersion,
   logBlock,
   mergeBases as mergeBasesArgs,
   numstatBetween,
   numstatOfCommit,
   numstatVsWorktree,
+  parseGitVersion,
   revParseCommit,
   revParseToplevel,
   showFile as showFileArgs,
   startPoints as startPointsArgs,
+  supportsSinceAsFilter as versionSupportsSinceAsFilter,
   untrackedFiles as untrackedFilesArgs,
   workingTreeChanges as workingTreeChangesArgs,
 } from './gitArgs';
@@ -121,6 +124,7 @@ function decode(buffer: Buffer): string {
 
 export class GitService {
   private readonly runner: Runner;
+  private sinceAsFilter: Promise<boolean> | undefined;
 
   /**
    * @param root repository root (work tree); cwd of all Git calls
@@ -166,6 +170,24 @@ export class GitService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Whether this Git knows `--since-as-filter` (2.37); read once. An unreadable version counts
+   * as new enough, a failed call is not cached.
+   */
+  supportsSinceAsFilter(options: CallOptions = {}): Promise<boolean> {
+    this.sinceAsFilter ??= this.text(gitVersion(), options).then(
+      (out) => {
+        const version = parseGitVersion(out);
+        return version === undefined || versionSupportsSinceAsFilter(version);
+      },
+      (error: unknown) => {
+        this.sinceAsFilter = undefined;
+        throw error;
+      },
+    );
+    return this.sinceAsFilter;
   }
 
   /**

@@ -1,5 +1,13 @@
 // Message protocol extension ⇄ webview (see docs/DESIGN.md).
-import type { Commit, CommitDetails, FileChange, GraphRow, Ref } from './types';
+import type {
+  Commit,
+  CommitDetails,
+  FileChange,
+  GraphRow,
+  LogFilter,
+  Ref,
+  ViewOptions,
+} from './types';
 
 /** The writing actions of a commit or ref badge (SPEC F6 to F8). */
 export type RefAction = 'switch' | 'checkoutDetached' | 'newBranch' | 'newWorktree' | 'delete';
@@ -24,15 +32,22 @@ export type ToHost =
   | { type: 'openFileAtRevision'; hash: string; path: string }
   | { type: 'copy'; text: string }
   | { type: 'refresh' }
-  | { type: 'setScope'; allBranches: boolean }
-  | { type: 'search'; query: string }
+  // Filter bar (SPEC F9); replaces the whole filter and reloads the list. Not stored.
+  | { type: 'setFilter'; filter: LogFilter }
+  // View menu (SPEC F10); stored per repository.
+  | { type: 'setView'; view: ViewOptions }
+  // "Select…" of the branch filter: the host asks with a QuickPick and answers with `filter`.
+  | { type: 'pickRefs' }
   // `ref` is the badge the menu was opened on; without it the action is about the commit.
   | { type: 'refAction'; action: RefAction; hash: string; ref?: Ref }
   | { type: 'fetch' };
 
 // Extension → Webview
 export type ToWebview =
-  | { type: 'init'; repoName: string; path?: string; allBranches: boolean; canWrite: boolean }
+  | { type: 'init'; repoName: string; path?: string; canWrite: boolean }
+  // The filter and view options the list is loaded with; after `init` and after every change.
+  // `graph`: whether the list has graph rows (SPEC F10.6).
+  | { type: 'filter'; filter: LogFilter; view: ViewOptions; graph: boolean }
   // Sent with every new list: what the menus of the ref badges need to know.
   | { type: 'repoState'; canWrite: boolean; localBranches: string[]; remotes: string[] }
   // `preliminary`: date order, shown while the topological list is still computed and replaced by it.

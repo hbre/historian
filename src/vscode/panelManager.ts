@@ -2,9 +2,10 @@
 // created by a factory (extension.ts), so the bookkeeping is testable with Vitest.
 import { basename } from 'node:path';
 import type { ToHost } from '../shared/protocol';
-import type { Commit } from '../shared/types';
+import type { Commit, ViewOptions } from '../shared/types';
 import type { GitService, LogStream } from '../core/gitService';
 import type { LaunchRequest } from '../core/launchRequest';
+import { normalizeView } from '../core/logFilter';
 import { describeError } from '../core/repository';
 import type { HistorianConfig } from './config';
 import {
@@ -52,6 +53,11 @@ export interface PanelManagerDeps {
   repoState?: (repo: string) => Promise<RepoState>;
   /** Messages that LogPanel does not handle (selection, diffs, copy, writing actions). */
   onUnhandled?: (message: ToHost, session: LogSession) => void;
+  /** View options stored for a repository (SPEC F10), possibly partial or outdated. */
+  loadView?: (repo: string) => Partial<ViewOptions> | undefined;
+  storeView?: (repo: string, view: ViewOptions) => void;
+  /** "Select…" of the branch filter (see `LogPanelOptions.pickRefs`). */
+  pickRefs?: (repo: string, selected: readonly string[]) => Promise<string[] | undefined>;
 }
 
 /** `Log: <repo-name>` or `Log: <file>` (SPEC F2.1). */
@@ -100,7 +106,17 @@ export function createCommitSource(
   };
   signal?.addEventListener('abort', stop, { once: true });
 
-  const read = async (query: CommitQuery): Promise<Commit[]> => {
+  // `--since-as-filter` needs Git 2.37; older versions get `--since` (DESIGN "Git calls").
+  const withSince = async (query: CommitQuery): Promise<CommitQuery> =>
+    query.view?.since === undefined
+      ? query
+      : {
+          ...query,
+          view: { ...query.view, sinceAsFilter: await service.supportsSinceAsFilter({ signal }) },
+        };
+
+  const read = async (original: CommitQuery): Promise<Commit[]> => {
+    const query = await withSince(original);
     const { skip, maxCount, ...rest } = query;
     const key = JSON.stringify(rest);
     // `skip === 0` is a new list, also with the same query: the refs may have changed.
@@ -132,8 +148,11 @@ export function createCommitSource(
 
   return {
     loadCommits: (query) => run(() => read(query)),
-    preview: (query) => run(() => service.loadBlock({ ...query, topoOrder: false }, { signal })),
-    snapshot: (allBranches) => run(() => service.startPoints(allBranches, { signal })),
+    preview: (query) =>
+      run(async () =>
+        service.loadBlock({ ...(await withSince(query)), topoOrder: false }, { signal }),
+      ),
+    snapshot: (filter) => run(() => service.scopeStarts(filter, { signal })),
     findCommit: (revision, path) => run(() => service.findCommit(revision, path, { signal })),
   };
 }
@@ -182,6 +201,9 @@ export class PanelManager {
       canWrite: this.deps.canWrite && (() => this.deps.canWrite?.(repo) === true),
       repoState: this.deps.repoState && (async () => this.deps.repoState!(repo)),
       onUnhandled: onUnhandled && ((message) => onUnhandled(message, session)),
+      view: normalizeView(this.deps.loadView?.(repo)),
+      onViewChanged: (view) => this.deps.storeView?.(repo, view),
+      pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected)),
       // Not before: a webview that is moved while it still loads stays blank in the new window.
       onReady: config.openInNewWindow
         ? () => {

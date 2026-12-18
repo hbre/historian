@@ -122,6 +122,39 @@ suite('Log view', () => {
     assert.ok(loaded.length < hashes('--all').length);
   });
 
+  test('a range filter shows the same commits as git log (SPEC F9.2)', async () => {
+    const panel = await open('historian.showLog');
+    await loadedHashes(panel);
+    const start = panel.posted.length;
+    const refs = ['refs/heads/feature', 'refs/heads/main'];
+    panel.send({ type: 'setFilter', filter: { scope: { kind: 'refs', refs, range: 'exclude' } } });
+    const after = () => panel.posted.slice(start);
+    await waitFor('the filtered list', () =>
+      after().some(
+        ({ message, delivered }) =>
+          message.type === 'commits' && !message.hasMore && delivered === true,
+      ),
+    );
+    assert.deepEqual(after().find(({ message }) => message.type === 'filter')?.message, {
+      type: 'filter',
+      filter: { scope: { kind: 'refs', refs, range: 'exclude' } },
+      view: {
+        firstParent: false,
+        noMerges: false,
+        labeledOnly: false,
+        followRenames: false,
+        hiddenLabels: [],
+      },
+      graph: false,
+    });
+    const shown = after().flatMap(({ message }) =>
+      message.type === 'commits' ? message.commits.map((c) => c.hash) : [],
+    );
+    const expected = hashes('--topo-order', 'feature..main');
+    assert.ok(expected.length > PAGE_SIZE);
+    assert.deepEqual(shown, expected);
+  });
+
   test('double-click on a changed file opens the internal diff', async () => {
     const panel = await open('historian.showLog');
     await loadedHashes(panel);

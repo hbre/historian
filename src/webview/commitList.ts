@@ -2,7 +2,8 @@
 // with a fixed row height. Keyboard: ArrowUp/ArrowDown/Home/End/PageUp/PageDown move the
 // selection, Enter activates it. The list is DOM only; the index math lives in listModel.ts.
 import { laneCount } from '../core/graphLayout';
-import type { Commit, GraphRow, Ref } from '../shared/types';
+import { DEFAULT_VIEW_OPTIONS, visibleRefs } from '../core/logFilter';
+import type { Commit, GraphRow, Ref, ViewOptions } from '../shared/types';
 import { createGraphSvg, graphWidth, isHeadCommit } from './graphRenderer';
 import {
   ROW_HEIGHT,
@@ -43,6 +44,8 @@ export class CommitList {
   private lanes = 0;
   /** Selected hashes; the last one is where the keyboard is. */
   private selected: readonly string[] = [];
+  /** Which ref badges are shown (SPEC F10.5). */
+  private view: ViewOptions = DEFAULT_VIEW_OPTIONS;
   private frameRequested = false;
   private readonly content: HTMLElement;
   private readonly onScroll = (): void => this.scheduleRender();
@@ -93,6 +96,14 @@ export class CommitList {
   setSelection(selected: readonly string[]): void {
     this.selected = selected;
     this.render();
+  }
+
+  /** Hides the badges of the kinds in `view.hiddenLabels`; the commits stay. */
+  setView(view: ViewOptions): void {
+    if (view.hiddenLabels.join() !== this.view.hiddenLabels.join()) {
+      this.view = view;
+      this.render();
+    }
   }
 
   /** Scrolls the row with this index into view. */
@@ -170,7 +181,12 @@ export class CommitList {
 
     const message = doc.createElement('span');
     message.className = 'cell cell-message';
+    const shown = new Set(visibleRefs(commit.refs, this.view));
     for (const [i, ref] of commit.refs.entries()) {
+      // `data-ref` stays the index in `commit.refs`, which the context menu looks up.
+      if (!shown.has(ref)) {
+        continue;
+      }
       const badge = doc.createElement('span');
       badge.dataset.ref = String(i);
       badge.className = refClassNames(ref);

@@ -11,6 +11,8 @@ import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService'
 import { GitContentProvider } from './vscode/gitContentProvider';
 import { LaunchService } from './vscode/launchService';
 import { PanelManager, type PanelHandle } from './vscode/panelManager';
+import { pickRefs, type RefPickItem } from './vscode/refPicker';
+import type { ViewOptions } from './shared/types';
 import { registerRepositoryView } from './vscode/repositoryView';
 import { recordWebview, type RecordedPanel, type TestApi } from './vscode/testApi';
 import { createTrustRunner, isInWorkspace, isRepoTrusted } from './vscode/trust';
@@ -180,6 +182,29 @@ function createActionHost(config: ActionHost['config']): ActionHost {
   };
 }
 
+/** Key of the stored view options of a repository (SPEC F10, per real repository root). */
+function viewKey(repo: string): string {
+  return `historian.view:${repo}`;
+}
+
+/** A QuickPick with several choices and group separators (branch filter "Select…"). */
+async function pickManyRefs(
+  title: string,
+  items: RefPickItem[],
+): Promise<readonly RefPickItem[] | undefined> {
+  const quickItems = items.map((item) =>
+    item.separator === true
+      ? { label: item.label, kind: vscode.QuickPickItemKind.Separator, item }
+      : { label: item.label, description: item.description, picked: item.picked, item },
+  );
+  const chosen = await vscode.window.showQuickPick(quickItems, {
+    title,
+    canPickMany: true,
+    matchOnDescription: true,
+  });
+  return chosen?.map((entry) => entry.item);
+}
+
 /** Returns a hook for the integration tests in the test host, otherwise nothing. */
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   const recorded: RecordedPanel[] | undefined =
@@ -217,6 +242,13 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
         remotes,
       };
     },
+    loadView: (repo) => context.workspaceState.get<Partial<ViewOptions>>(viewKey(repo)),
+    storeView: (repo, view) => void context.workspaceState.update(viewKey(repo), view),
+    pickRefs: (repo, selected) =>
+      pickRefs(
+        { refs: () => new GitActions(repo, runner).refs(), pickMany: pickManyRefs },
+        selected,
+      ),
     onUnhandled: (message, session) => {
       if (message.type === 'fetch' || message.type === 'refAction') {
         void actions.handle(message, session);

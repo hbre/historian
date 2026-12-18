@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ToWebview } from '../../src/shared/protocol';
-import type { Commit, CommitDetails, GraphRow } from '../../src/shared/types';
+import type { Commit, CommitDetails, GraphRow, LogFilter } from '../../src/shared/types';
 import {
   applyMessage,
   compareWorktree,
@@ -9,7 +9,8 @@ import {
   requestAfter,
   select,
   setLoading,
-  setScope,
+  setFilter,
+  setView,
   type ListState,
 } from '../../src/webview/state';
 
@@ -48,12 +49,18 @@ describe('applyMessage', () => {
       type: 'init',
       repoName: 'historian',
       path: 'src/core',
-      allBranches: false,
       canWrite: true,
     });
     expect(state.repoName).toBe('historian');
     expect(state.path).toBe('src/core');
-    expect(state.allBranches).toBe(false);
+    expect(state.canWrite).toBe(true);
+  });
+
+  it('stores filter, view options and graph visibility from filter', () => {
+    const filter: LogFilter = { scope: { kind: 'current' }, since: 5 };
+    const view = { ...initialState().view, noMerges: true };
+    const state = applyMessage(initialState(), { type: 'filter', filter, view, graph: false });
+    expect(state).toMatchObject({ filter, view, graph: false });
   });
 
   it('replaces the list on skip 0 and clears loading and error', () => {
@@ -175,13 +182,15 @@ describe('select, detailRequest and setLoading', () => {
   });
 });
 
-describe('setScope', () => {
-  it('keeps the chosen scope across blocks, so "All branches" can be switched on again', () => {
-    let state = setScope(initialState(), false);
-    state = applyMessage(setLoading(state, true), commitsMessage(0, 2));
-    expect(state.allBranches).toBe(false);
-    state = setScope(state, true);
-    expect(applyMessage(state, commitsMessage(0, 2)).allBranches).toBe(true);
+describe('setFilter and setView', () => {
+  it('keep the chosen filter across blocks until the host sends another one', () => {
+    const filter: LogFilter = { scope: { kind: 'current' } };
+    let state = setFilter(initialState(), filter);
+    expect(state.loading).toBe(true);
+    state = applyMessage(state, commitsMessage(0, 2));
+    expect(state.filter).toBe(filter);
+    const view = { ...state.view, hiddenLabels: ['tag' as const] };
+    expect(setView(state, view).view).toBe(view);
   });
 });
 

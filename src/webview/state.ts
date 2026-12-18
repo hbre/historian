@@ -1,7 +1,15 @@
 // Webview state and its reducer. Pure: no DOM, no VS Code API.
 import { WORKTREE } from '../core/gitArgs';
 import type { ToHost, ToWebview } from '../shared/protocol';
-import type { Commit, CommitDetails, FileChange, GraphRow } from '../shared/types';
+import { DEFAULT_FILTER, DEFAULT_VIEW_OPTIONS } from '../core/logFilter';
+import type {
+  Commit,
+  CommitDetails,
+  FileChange,
+  GraphRow,
+  LogFilter,
+  ViewOptions,
+} from '../shared/types';
 import { indexOfHash } from './listModel';
 
 /** What the detail area shows for the selection. */
@@ -20,7 +28,12 @@ export type Detail =
 export interface ListState {
   repoName: string;
   path?: string;
-  allBranches: boolean;
+  /** The filter of the list (SPEC F9): sent by the host, or set here before it is sent. */
+  filter: LogFilter;
+  /** The view options (SPEC F10), likewise. */
+  view: ViewOptions;
+  /** Whether the host sends graph rows for this filter (SPEC F10.6). */
+  graph: boolean;
   /** Writing actions are allowed (SPEC G2). */
   canWrite: boolean;
   /** For the menus of the ref badges. */
@@ -48,7 +61,9 @@ export interface ListState {
 export function initialState(): ListState {
   return {
     repoName: '',
-    allBranches: true,
+    filter: DEFAULT_FILTER,
+    view: DEFAULT_VIEW_OPTIONS,
+    graph: true,
     canWrite: false,
     localBranches: [],
     remotes: [],
@@ -66,7 +81,8 @@ export function initialState(): ListState {
 /**
  * Applies a message from the host.
  *
- * - `init` sets repo name, path, scope and whether writing is allowed.
+ * - `init` sets repo name, path and whether writing is allowed.
+ * - `filter` sets filter, view options and graph visibility.
  * - `repoState` updates that and the branch and remote names.
  * - `commits` with `skip === 0` replaces the list (refresh, search, scope change). The selected
  *   commits that still exist stay selected (SPEC F2.6). If the selection changes, the file list
@@ -85,9 +101,10 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
         ...state,
         repoName: message.repoName,
         path: message.path,
-        allBranches: message.allBranches,
         canWrite: message.canWrite,
       };
+    case 'filter':
+      return { ...state, filter: message.filter, view: message.view, graph: message.graph };
     case 'repoState': {
       const { canWrite, localBranches, remotes } = message;
       return { ...state, canWrite, localBranches, remotes };
@@ -201,9 +218,14 @@ export function detailRequest(state: ListState): ToHost | undefined {
   return { type: 'selectCommits', hashes: second === undefined ? [first] : [first, second] };
 }
 
-/** The scope toggle; the host only reports the scope in `init`, so the webview keeps it itself. */
-export function setScope(state: ListState, allBranches: boolean): ListState {
-  return { ...state, allBranches };
+/** A new filter, before it is sent; the host answers with `filter` and the new list. */
+export function setFilter(state: ListState, filter: LogFilter): ListState {
+  return { ...state, filter, loading: true };
+}
+
+/** New view options, before they are sent. */
+export function setView(state: ListState, view: ViewOptions): ListState {
+  return { ...state, view };
 }
 
 /** Marks a request as in flight or finished. */
