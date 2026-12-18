@@ -723,6 +723,36 @@ export function lostCommits(target: string, currentRef?: string): string[] {
   );
 }
 
+/** Files whose index differs from HEAD (staged changes), NUL-separated. Needs a HEAD. */
+export function stagedChanges(): string[] {
+  return git('diff', '-z', '--name-only', '--cached', 'HEAD', '--');
+}
+
+/** Files whose working tree differs from the index (unstaged changes, unresolved files). */
+export function unstagedChanges(): string[] {
+  return git('diff', '-z', '--name-only', '--');
+}
+
+/**
+ * Untracked files at or below `paths` (`ls-files --others --exclude-standard`), NUL-separated;
+ * with `ignored` only the ignored ones. A nested repository is one entry ending in `/`. The read
+ * prefix makes the paths literal.
+ */
+export function otherFiles(paths: readonly string[], ignored: boolean): string[] {
+  if (paths.length === 0) {
+    throw new Error('At least one path is required');
+  }
+  return git(
+    'ls-files',
+    '-z',
+    '--others',
+    ...(ignored ? ['--ignored'] : []),
+    '--exclude-standard',
+    '--',
+    ...paths.map((path) => assertPath(path)),
+  );
+}
+
 /** The parents of a commit, space-separated (empty for a root commit). */
 export function commitParents(sha: string): string[] {
   return git('log', '-n', '1', '--format=%P', assertRevision(sha, 'Hash'), '--');

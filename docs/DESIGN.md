@@ -649,7 +649,8 @@ Same split as "Writing actions": `core` decides what needs confirmation, the VS 
 
 ```
 core/operationState.ts     which operation is in progress, unresolved files (read-only)
-core/applyActions.ts       cherry-pick, revert, continue/skip/abort, reset
+core/applyActions.ts       cherry-pick, revert, continue/skip/abort
+core/resetActions.ts       reset: plan (what each mode loses), stash first, reset (T31)
 core/tagActions.ts         create, push, delete
 vscode/actionController.ts extended (dialogs); split by topic if it grows too large
 webview/operationBar.ts    the bar of F16
@@ -697,6 +698,26 @@ Deviations from the table and the plan above:
 - "Local changes in the way" of a commit-mode run is `DirtyWorkingTree` (tracked changes, named from `diff HEAD`), untracked files are `WouldOverwrite`. An overwrite on the second of two commits leaves the first one committed and the sequencer in progress; the bar shows it.
 - An empty result in commit mode (`EmptyResult`) and a conflict (`ApplyConflict.stopped = true`) leave the operation in progress; "Skip" or "Abort" follow. Without committing, an empty result is no error: `ApplyResult.unchanged`.
 - `undo` refuses during an operation, if HEAD moved (`expectedHead`) or if there is nothing to undo. `reset --merge` drops the user's own staged changes too, so the UI offers "Undo" only from the message of the conflict that just happened (the tree was clean before, F14.2), never as a standing command.
+
+Implementation (T31), `core/resetActions.ts`, class `ResetActions(root, runner)`. **Deviation:** its own module instead of `applyActions.ts` (see "Modules"), which is large already.
+
+- `planReset(hash)` → `ResetPlan` `{ target, head, branch?, lostCommits, hardLoses: { tracked, untracked, ignored }, mixedLoses, unresolved }`; refuses during any operation (F16.4), for an unknown commit and an unborn branch. Changes nothing (a porcelain `diff` may refresh the index stat data).
+- Pure helpers for the dialogs: `resetLoss(plan, mode, stashFirst?)` → `ResetLoss` `{ commits, files }` (what is lost: commits in every mode, files for mixed and hard; with `stashFirst` only what a stash cannot take), `needsConfirmation(loss)`, `canStash(plan, mode)` (a stash saves files, no unresolved files), `lossCovered(loss, confirmed)`.
+- `reset(hash, { mode = 'mixed', stashFirst?, expectedHead?, expectedBranch?, confirmed? })` → `ResetResult` `{ mode, branch?, oldHead, newHead, stash? }` (`stash` is the kept `StashEntry`). It plans again and refuses with `HeadMoved` if HEAD or the branch (`expectedBranch`, `null` = detached) changed, and with `ResetConfirmationRequired(commits, files)` (new in `actionErrors.ts`) unless `confirmed` covers the loss as it is now: not more commits, no file that was not named. The confirmation is enforced in core, as for cherry-pick and revert.
+- New read calls in `gitArgs.ts`: `stagedChanges()` (`diff -z --name-only --cached HEAD --`), `unstagedChanges()` (`diff -z --name-only --`), `otherFiles(paths, ignored)` (`ls-files -z --others [--ignored] --exclude-standard -- <paths>`, at most 200 paths per call; `ls-files` has no `--pathspec-from-file`).
+
+What a hard reset loses (verified with Git 2.56, which overwrites all of it without warning):
+
+- `tracked`: `trackedChanges()` (index or working tree against HEAD): staged, unstaged, deleted, staged new, intent-to-add and unresolved files.
+- Files in the way of a file of the target that the index does not have (`trackedOnlyByCommit`): `DiskPaths.inTheWay` (`lstat`, no symlinks followed) takes the path itself if something exists there, or the first entry on the way that is not a folder (a file where the target needs a folder). With `core.ignorecase` a name matches an entry that differs only in case, spelled as on disk (`README.md` of the target replaces an untracked `readme.md`). These entries are classified with `otherFiles`: untracked → `untracked`, ignored → `ignored`, so a folder in the way contributes the untracked and ignored files inside it and nothing for tracked ones. A nested repository in the way (`ls-files` prints `dir/`; `reset --hard` deletes it, `.git` included) and a file inside a nested repository (found by a `.git` in a folder above it; `ls-files` does not list it) count as `ignored`, because a stash does not take them either.
+- A file tracked only by the commits being left is not a lost file: its content is in those commits, which `lostCommits` counts.
+- Files marked assume-unchanged or skip-worktree hide their changes from `diff`; Git refuses `reset --hard` with "not uptodate" when it would overwrite such a changed file, so they are not listed (the refusal is a `GitFailed`).
+
+Further deviations from SPEC F17:
+
+- **Mixed** also asks: it loses staged content that the working tree no longer has (staged, then changed again: in both `stagedChanges` and `unstagedChanges`) and the stages of unresolved files (`mixedLoses`). SPEC F17.2 names only "Hard"; US28 asks to know beforehand what gets lost. "Stash, then reset" may be offered there too (`canStash`).
+- Unresolved files outside an operation (e.g. after a conflicting `stash pop`): a soft reset and "Stash, then reset" are refused up front (Git refuses both), mixed and hard list them.
+- "Stash, then reset": `stash push --include-untracked` with a unique message, found again in the stash list and kept. Then the loss is computed again; anything left that was not confirmed (the stash did not take it) stops before the reset, with the stash kept. A failed stash (e.g. intent-to-add entries) changes nothing and resets nothing. If the reset itself fails after the stash, the stash is kept and not applied again; the message names it.
 
 ### Decisions
 

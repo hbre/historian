@@ -272,7 +272,7 @@ New calls in `gitWriteArgs.ts` / `gitArgs.ts`, `operationState.ts`, new typed er
 
 SPEC F14 to F16 in `applyActions.ts`. Tests for conflicts, empty results, merge commits, two commits, apply without committing.
 
-### [ ] T31 Reset
+### [x] T31 Reset
 
 SPEC F17: lost commits, lost files, stash first. Tests for every mode and kind of file.
 
