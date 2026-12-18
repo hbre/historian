@@ -152,6 +152,22 @@ export class ConfirmationRequired extends ActionError {
   }
 }
 
+/**
+ * A reset would lose more than the caller confirmed (SPEC F17.2): `commits` that become
+ * unreachable and `files` whose contents are lost, as the state is now.
+ */
+export class ResetConfirmationRequired extends ActionError {
+  constructor(
+    readonly commits: number,
+    readonly files: readonly string[],
+  ) {
+    super(
+      `The reset would lose ${String(commits)} commit(s) and ${String(files.length)} file(s). ` +
+        'Confirm to continue.',
+    );
+  }
+}
+
 /** HEAD is no longer where the confirmation saw it. */
 export class HeadMoved extends ActionError {
   constructor(

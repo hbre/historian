@@ -26,6 +26,9 @@ import {
   trackedChanges,
   trackedOnlyByCommit,
   unmergedFiles,
+  otherFiles,
+  stagedChanges,
+  unstagedChanges,
   supportsSinceAsFilter,
   gitVersion,
   parseGitVersion,
@@ -795,6 +798,33 @@ describe('calls of iteration 4', () => {
       SHA,
       '--',
     ]);
+  });
+
+  it('lists staged, unstaged and other files for the reset plan', () => {
+    expect(stagedChanges()).toEqual([...P, 'diff', '-z', '--name-only', '--cached', 'HEAD', '--']);
+    expect(unstagedChanges()).toEqual([...P, 'diff', '-z', '--name-only', '--']);
+    expect(otherFiles(['-a', 'b c'], false)).toEqual([
+      ...P,
+      'ls-files',
+      '-z',
+      '--others',
+      '--exclude-standard',
+      '--',
+      '-a',
+      'b c',
+    ]);
+    expect(otherFiles(['x'], true)).toEqual([
+      ...P,
+      'ls-files',
+      '-z',
+      '--others',
+      '--ignored',
+      '--exclude-standard',
+      '--',
+      'x',
+    ]);
+    expect(() => otherFiles([], false)).toThrow();
+    expect(() => otherFiles([''], false)).toThrow();
   });
 
   it('counts the commits that no other ref keeps', () => {
