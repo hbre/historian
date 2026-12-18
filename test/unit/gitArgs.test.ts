@@ -21,6 +21,7 @@ import {
   mergeBases,
   checkTagName,
   commitParents,
+  sortedByDate,
   lostCommits,
   trackedChanges,
   trackedOnlyByCommit,
@@ -817,6 +818,15 @@ describe('calls of iteration 4', () => {
 
   it('reads parents and checks tag names', () => {
     expect(commitParents(SHA)).toEqual([...P, 'log', '-n', '1', '--format=%P', SHA, '--']);
+    expect(sortedByDate([SHA, SHA])).toEqual([
+      ...P,
+      'rev-list',
+      '--no-walk=sorted',
+      SHA,
+      SHA,
+      '--',
+    ]);
+    expect(() => sortedByDate([])).toThrow();
     expect(checkTagName('v1/a')).toEqual([...P, 'check-ref-format', 'refs/tags/v1/a']);
     expect(() => checkTagName('')).toThrow();
     expect(() => checkTagName('-x')).toThrow();

@@ -672,6 +672,22 @@ Implementation (T29), names in `gitWriteArgs.ts`: `cherryPick(shas, {noCommit, r
 - `operationState.ts` reads the marker files with `rev-parse --git-path` and the file system, finds a rebase first (it uses `CHERRY_PICK_HEAD` itself), and also recognizes the rest of a multi-commit cherry-pick or revert by the first command of `sequencer/todo` when the user committed the resolved commit by hand and no `CHERRY_PICK_HEAD` is left. The unresolved files come from `unmergedFiles()`.
 - Typed errors in `actionErrors.ts`: `OperationInProgress`, `DirtyWorkingTree`, `ApplyConflict` (`stopped` tells "Continue/Skip/Abort" from "Undo"), `EmptyResult`, `UnresolvedFiles`, `HeadMoved`, `TagExists`, `RemoteTagDiffers`, `RemoteTagMoved`; `classifyApplyFailure(stderr)` tells conflict, empty result, overwrite and unresolved files from the output of Git. Conflict lines (`CONFLICT …`) go to stdout, which `GitFailed` does not keep; `error: could not apply` on stderr is enough.
 
+Implementation (T30), `core/applyActions.ts`, class `ApplyActions(root, runner)`:
+
+- `planCherryPick(hashes)` / `planRevert(hashes)` → `ApplyPlan` `{ operation, hashes` (application order), `mergeCommits, alreadyOnBranch` (cherry-pick), `notOnBranch` (revert), `head, branch? }`; they refuse during any operation (F16.4). One or two full hashes; two are ordered by ancestry, otherwise by commit date.
+- `cherryPick(hashes, options)` / `revert(hashes, options)` → `ApplyResult` `{ operation, applied, skipped, head, unchanged? }`; `options` `{ mode?: 'commit' | 'recordOrigin' | 'noCommit', confirmed?: { mergeCommit?, notOnBranch? }, expectedHead? }`.
+- `continueOperation()`, `skipOperation()`, `abortOperation()` → `{ state? }` (what is still in progress, e.g. the next commit stopped as well is an `ApplyConflict` instead); `undo(expectedHead?)`; `operationState()`.
+- New typed errors: `AlreadyOnBranch` (all commits of a cherry-pick are on the branch), `ConfirmationRequired(confirmation, hashes)` (the caller did not pass `confirmed.mergeCommit` / `confirmed.notOnBranch`).
+
+Deviations from the table and the plan above:
+
+- `cherry-pick|revert --quit` is also used (`operationStep(op, 'quit')`, new in `gitWriteArgs.ts`; `sortedByDate(shas)`, new in `gitArgs.ts`, orders unrelated commits). Reason: `cherry-pick --no-commit A B` that stops in B leaves `sequencer/` behind (Git 2.56), `revert --no-commit` leaves `REVERT_HEAD`. After every run without committing, `ApplyActions` removes such state with `--quit`, whether it succeeded or hit a conflict, so no operation is left (acceptance 3) and "Continue" and "Abort" do not exist there (F16.3). Not only `revert --quit` after success, as the table says.
+- A failure other than a conflict without committing (untracked file in the way of the second commit, …) is followed by `reset --merge`: the tree was clean, so nothing but the half-applied first commit is dropped.
+- Commits already on the branch are left out of a cherry-pick (`ApplyResult.skipped`); `AlreadyOnBranch` only if none is left (F14.4). The confirmations of F14.3, F15.3 and F15.4 are enforced in core: without `confirmed.*` the action throws `ConfirmationRequired` before it writes.
+- "Local changes in the way" of a commit-mode run is `DirtyWorkingTree` (tracked changes, named from `diff HEAD`), untracked files are `WouldOverwrite`. An overwrite on the second of two commits leaves the first one committed and the sequencer in progress; the bar shows it.
+- An empty result in commit mode (`EmptyResult`) and a conflict (`ApplyConflict.stopped = true`) leave the operation in progress; "Skip" or "Abort" follow. Without committing, an empty result is no error: `ApplyResult.unchanged`.
+- `undo` refuses during an operation, if HEAD moved (`expectedHead`) or if there is nothing to undo. `reset --merge` drops the user's own staged changes too, so the UI offers "Undo" only from the message of the conflict that just happened (the tree was clean before, F14.2), never as a standing command.
+
 ### Decisions
 
 Verified with Git 2.54:

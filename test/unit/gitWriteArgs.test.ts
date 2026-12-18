@@ -97,6 +97,7 @@ describe('calls of iteration 4', () => {
     [write.operationStep('cherry-pick', 'continue'), ['cherry-pick', '--continue']],
     [write.operationStep('revert', 'skip'), ['revert', '--skip']],
     [write.operationStep('revert', 'abort'), ['revert', '--abort']],
+    [write.operationStep('cherry-pick', 'quit'), ['cherry-pick', '--quit']],
     [write.resetMerge(), ['reset', '--merge']],
     [write.reset('soft', SHA), ['reset', '--soft', SHA, '--']],
     [write.reset('mixed', SHA), ['reset', '--mixed', SHA, '--']],

@@ -236,7 +236,7 @@ Needs wave 4 merged. Order: T29 first, then T30 to T32 in parallel.
 
 New calls in `gitWriteArgs.ts` / `gitArgs.ts`, `operationState.ts`, new typed errors. Unit tests.
 
-### [ ] T30 Cherry-pick and revert
+### [x] T30 Cherry-pick and revert
 
 SPEC F14 to F16 in `applyActions.ts`. Tests for conflicts, empty results, merge commits, two commits, apply without committing.
 

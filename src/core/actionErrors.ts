@@ -124,6 +124,34 @@ export class UnresolvedFiles extends ActionError {
   }
 }
 
+/** Every given commit is part of the current branch already; nothing is applied (SPEC F14.4). */
+export class AlreadyOnBranch extends ActionError {
+  constructor(readonly hashes: readonly string[]) {
+    super(
+      hashes.length === 1
+        ? 'The commit is already part of the current branch.'
+        : 'The commits are already part of the current branch.',
+    );
+  }
+}
+
+/** What the user has to confirm before cherry-pick or revert runs (SPEC F14.3, F15.3, F15.4). */
+export type ApplyConfirmation = 'mergeCommit' | 'notOnBranch';
+
+/** The action needs a confirmation that the caller did not pass. `hashes` are the commits concerned. */
+export class ConfirmationRequired extends ActionError {
+  constructor(
+    readonly confirmation: ApplyConfirmation,
+    readonly hashes: readonly string[],
+  ) {
+    super(
+      confirmation === 'mergeCommit'
+        ? 'A merge commit is applied relative to its first parent. Confirm to continue.'
+        : 'The commit is not part of the current branch. Confirm to continue.',
+    );
+  }
+}
+
 /** HEAD is no longer where the confirmation saw it. */
 export class HeadMoved extends ActionError {
   constructor(
