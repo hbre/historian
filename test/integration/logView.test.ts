@@ -11,6 +11,7 @@ import {
   loadedHashes,
   logTabs,
   repo,
+  select,
   testApi,
   waitFor,
 } from './helpers';
@@ -22,20 +23,6 @@ function setPageSize(value: number | undefined): Thenable<void> {
   return vscode.workspace
     .getConfiguration('historian')
     .update('pageSize', value, vscode.ConfigurationTarget.Global);
-}
-
-/** Selects a commit and returns the file list that was posted for it. */
-async function select(panel: RecordedPanel, hash: string) {
-  panel.send({ type: 'selectCommits', hashes: [hash] });
-  return waitFor('the file list', () => {
-    for (const { message } of panel.posted) {
-      assert.notEqual(message.type, 'detailError');
-      if (message.type === 'files' && message.right === hash) {
-        return message;
-      }
-    }
-    return undefined;
-  });
 }
 
 /** Opens the internal diff as a double-click would and returns the texts of both sides. */

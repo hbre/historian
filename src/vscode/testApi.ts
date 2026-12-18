@@ -27,6 +27,11 @@ export interface TestApi {
   panels: RecordedPanel[];
   /** The registered URI handler; tests call it without going through the operating system. */
   uriHandler: UriHandler;
+  /**
+   * Stands in for the "Save as" dialog, which a test cannot answer: the next dialog returns
+   * `target` (once), or `undefined` (cancelled) if it is not set.
+   */
+  saveDialog: { target?: string; asked: string[] };
 }
 
 /** Wraps the webview of a new panel so that its traffic is added to `panels`. */

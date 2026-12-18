@@ -46,9 +46,32 @@ Open the log with `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L`, with the command "Histori
 | Arrow keys, `Home`, `End`, page keys | Move in the commit list or the file list                                           |
 | Drag the splitter                    | Resize the detail area                                                             |
 | Search field                         | Text in the message, `author:<name>` or a hash prefix (4+ characters); hides graph |
-| "All branches" / "Refresh"           | All refs or only the current branch / reload (the view does not update by itself)  |
+| "Refresh"                            | Reload (the view does not update by itself)                                        |
 
 Merge commits are compared with their first parent, root commits with the empty tree.
+
+## Filter and view options
+
+Nothing in this section changes the repository. Filters are not saved when the view closes; the view options are remembered per repository.
+
+| Control                   | Result                                                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Branch selector           | All branches, the current branch, or "Select…" for any local branches, remote branches and tags                    |
+| Two refs selected         | Both histories, `A..B` (in B, not in A) or `A...B` (in one, not in both); a button swaps A and B                   |
+| "From" / "To"             | Commit date, whole days, both inclusive; each is optional                                                          |
+| Search field and selector | Message (default), author or committer; words must all occur, `"quoted words"` are one term; "Regex", "Aa"         |
+| "Clear"                   | Removes all filters                                                                                                |
+| "View" menu               | First parent, no merges, labeled commits only, follow renames (log of one file), hide branch, remote or tag badges |
+| Right-click a ref badge   | "Show log of <ref>"                                                                                                |
+
+The graph is hidden while a search, a date range, "No merges", "Follow renames" or a range is active.
+
+## Working tree, files and navigation
+
+- **Working tree changes:** if the working tree or the index differs from HEAD, or there are untracked files, the list starts with this row. It shows staged, unstaged and untracked files (conflicts as `U`); double-click diffs HEAD against the working file. It is not shown with a search or date range, without the current branch in the list, or in Restricted Mode, and it is updated by "Refresh".
+- **File list (right-click):** show the log of the file, save this version as…, compare with the working file, open the working file, reveal in Explorer. "Save this version as…" writes only the file you choose.
+- **Navigation:** the parents in the detail area are links. `Alt+Left` / `Alt+Right` (or the arrow buttons) go back and forward through the selected commits. "Go to…" takes a hash, branch, tag or `HEAD` (pasting a hash into the list does the same), loads the list up to the commit and can be cancelled. "Contained in" lists the branches and tags that contain a commit.
+- **Copy:** "Copy message" and "Copy commit info" (hash, author, date, message, changed files) in the commit menu; with two selected commits, both.
 
 ## Branches and worktrees
 
@@ -78,7 +101,7 @@ For Beyond Compare set `historian.externalDiffTool` to `bc`, or configure Git wi
 
 ## Restricted Mode
 
-The external diff tool, the comparison with the working tree, fetch and all branch and worktree actions can run commands configured in a repository (hooks, filters). They therefore need a trusted window with a workspace folder that is the repository, contains it or lies inside it. Otherwise only the log and the internal diff between commits work.
+The external diff tool, the comparison with the working tree, the working tree row, "Compare with working file", fetch and all branch and worktree actions can run commands configured in a repository (hooks, filters). They therefore need a trusted window with a workspace folder that is the repository, contains it or lies inside it. Otherwise only the log and the internal diff between commits work.
 
 ## Development
 

@@ -243,6 +243,7 @@ async function askGoTo(repo: string, runner: Runner): Promise<string | undefined
 
 /** Returns a hook for the integration tests in the test host, otherwise nothing. */
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
+  const saveDialog: TestApi['saveDialog'] = { asked: [] };
   const recorded: RecordedPanel[] | undefined =
     context.extensionMode === vscode.ExtensionMode.Test ? [] : undefined;
   const runner = createTrustRunner(isTrusted);
@@ -255,13 +256,21 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     showError,
     showRestricted,
     showLog: (repo, path) => panels.show({ repo, path }),
-    pickSaveFile: async (defaultName) =>
-      (
+    pickSaveFile: async (defaultName) => {
+      if (recorded !== undefined) {
+        // Test host: no real dialog.
+        saveDialog.asked.push(defaultName);
+        const { target } = saveDialog;
+        saveDialog.target = undefined;
+        return target;
+      }
+      return (
         await vscode.window.showSaveDialog({
           defaultUri: vscode.Uri.file(join(homedir(), defaultName)),
           saveLabel: 'Save',
         })
-      )?.fsPath,
+      )?.fsPath;
+    },
     writeFile: (fsPath, data) => vscode.workspace.fs.writeFile(vscode.Uri.file(fsPath), data),
     openFile: (fsPath) => vscode.commands.executeCommand('vscode.open', vscode.Uri.file(fsPath)),
     reveal: (fsPath) => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(fsPath)),
@@ -373,7 +382,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   );
 
   void launch.checkPending();
-  return recorded && { panels: recorded, uriHandler };
+  return recorded && { panels: recorded, uriHandler, saveDialog };
 }
 
 export function deactivate(): void {

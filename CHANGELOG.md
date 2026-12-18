@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Filter bar: branches, remote branches and tags ("Select…"), the ranges `A..B` and `A...B`, a date range, and search by message, author or committer with several words, quoted terms, regular expressions and "Match case". "Show log of <ref>" in the context menu of a ref badge.
+- "View" menu: first parent, no merges, labeled commits only, follow renames in the log of a file, and hiding local branches, remote branches or tags. Stored per repository.
+- The row "Working tree changes" at the top of the log lists staged, unstaged and untracked files with their diffs.
+- File list: show the log of a file, save a version as…, compare with the working file, open the working file, reveal in Explorer.
+- Navigation: parent links, back and forward (`Alt+Left`, `Alt+Right`), "Go to…" (hash, branch, tag, `HEAD`; cancellable), paste a hash into the list, "Contained in", "Copy message" and "Copy commit info".
+
 ## 0.2.0
 
 - Context menus on ref badges and commits: switch (with stash and restore), detached checkout, new branch, new worktree, delete a branch locally and on the remote.

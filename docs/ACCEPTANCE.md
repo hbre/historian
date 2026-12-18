@@ -151,3 +151,67 @@ cd /tmp/hist-actions && git clone -q --bare repo remote.git && git -C repo remot
 ## Cleanup
 
 `rm -rf /tmp/hist-actions`
+
+# Iteration 3: Filter, navigate, look up (T28)
+
+Manual run of what the automated tests do not prove: the toolbar, menus and keys of SPEC F9 to F13 in a real VS Code. The unit tests cover the Git calls and the models; the integration tests cover the message flow (view options, search, date range, follow renames, working tree row, file actions, copy, "Go to…") on the fixture repository.
+
+## Preparation
+
+```bash
+mkdir -p /tmp/hist-iter3 && sh test/fixtures/make-repo.sh /tmp/hist-iter3/repo
+```
+
+For the large repository (criterion 2) use the 100,000 commit repository from `test/perf/make-big-repo.mjs` (see `docs/PERFORMANCE.md`). Open `/tmp/hist-iter3/repo` in VS Code and trust it.
+
+## 1. Filters (F9, criterion 1)
+
+- [ ] "Select…" opens a picker with local branches, remote branches and tags; selecting two refs shows the mode list "A and B", `A..B`, `A...B` and the swap button.
+- [ ] `feature..main` and `main...feature` show exactly the commits of `git log --topo-order feature..main` and `main...feature`; no graph while a range is active.
+- [ ] Right-click a branch, tag or remote badge: "Show log of <ref>" limits the list to that ref.
+- [ ] "From" and "To": the first and last day are included; one of them alone works. An impossible range (From after To) shows an empty list that says that filters are active.
+- [ ] Search "extended feature" finds only commits that contain both words; `"Feature: new" file` treats the quotes as one term; "Author" and "Committer" search those fields; "Regex" and "Match case" change the result as expected; `author:Grace` and a hash prefix still work.
+- [ ] Filters combine: a branch, a date range and a search together show the intersection.
+- [ ] "Clear" resets all of them. Close and reopen the view: the filters are gone.
+
+## 2. View options (F10, criteria 3)
+
+- [ ] "First parent" and "No merges" show the commits of `git log --first-parent` and `--no-merges`; "No merges" hides the graph.
+- [ ] "Labeled commits only" keeps commits with a branch or tag.
+- [ ] Log of a renamed file (`src/main.txt`) with "Follow renames": the history continues under `src/app.txt`; scroll through all blocks (set `historian.pageSize` to 2): no gap, no duplicate. The option is disabled in the log of the whole repository.
+- [ ] "Show local branches", "Show remote branches" and "Show tags" hide only the badges; the current branch and HEAD stay.
+- [ ] Reload the window: the options are still set for this repository, but not for another one.
+
+## 3. Working tree row (F11, criterion 4)
+
+- [ ] Clean tree: no row. Edit `README.md`, create `new.txt`, stage another change, then "Refresh": the row "Working tree changes" is first in the list and appears after the commits (it does not delay them).
+- [ ] Select it: staged and unstaged changes against HEAD, `new.txt` marked as untracked; the list equals `git status --short` without ignored files. A merge conflict shows `U`.
+- [ ] Double-click `README.md`: HEAD on the left, the working file on the right. For `new.txt` the external diff entry says it is not available.
+- [ ] The row is gone with a date range, a search, a branch filter without the current branch, in an empty repository (`git init`) and in a window that is not trusted.
+- [ ] `git status` and `git diff --stat` are the same before and after viewing the row; `.git/index` is not rewritten.
+
+## 4. File actions (F12, criterion 5)
+
+- [ ] Right-click a file of a commit: "Show log of this file" opens the log of the path.
+- [ ] "Save this version as…" writes the version of that commit to the chosen file and nothing else; cancelling the dialog writes nothing. It is disabled for a deleted file.
+- [ ] "Compare with working file" opens the diff of the commit's version against the current file.
+- [ ] "Open working file" and "Reveal in Explorer" work for files that exist, and are disabled for files that do not.
+
+## 5. Navigation and commit information (F13, criterion 2)
+
+- [ ] A parent hash in the detail area is a link; clicking selects and scrolls to the parent. A merge commit has several links.
+- [ ] Back and forward buttons walk through the selected commits.
+- [ ] `Alt+Left` and `Alt+Right` (`Option+Left`/`Right` on macOS) with the log focused go back and forward, and the editor's own back navigation does **not** also fire (the active editor does not change, no earlier cursor position is restored). Check this with another editor open and with navigation history in it. In the text fields of the toolbar, the keys move the cursor and do not navigate.
+- [ ] "Go to…" with a full hash, a prefix, `v1.0`, `main` and `HEAD` selects the commit. Pasting a hash while the list has the focus does the same. An unknown name says so and keeps the list.
+- [ ] In the large repository: "Go to…" of a commit near the end shows a progress notification, the first view stays under 1 s, and "Cancel" (notification and toolbar) ends it at once; the list stays usable and no `git` process keeps running (`ps`).
+- [ ] With a filter that leaves the commit out, "Go to…" says that the commit is not part of the list.
+- [ ] "Contained in" in the detail area lists branches, remote branches and tags; for `v0.1` it names `main`.
+- [ ] "Copy message" and "Copy commit info" put the expected text on the clipboard; with two selected commits both are copied.
+
+## 6. Windows
+
+- [ ] On Windows: paths with spaces, `Grüße.txt` and a path with backslashes work in "Save this version as…", "Compare with working file" and the working tree row; `Alt+Left`/`Alt+Right` behave as above. (Not tested by hand yet.)
+
+## Cleanup
+
+`rm -rf /tmp/hist-iter3`, and reset `historian.pageSize`.

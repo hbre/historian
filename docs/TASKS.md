@@ -218,7 +218,7 @@ SPEC F13: parent links, history, "Go to…", paste, "contained in", copy.
 
 ## Wave 8: Acceptance (iteration 3)
 
-### [ ] T28 Integration tests, performance, README
+### [x] T28 Integration tests, performance, README
 
 Integration tests for the message flow, measurement with the large repository (filtered lists, "Go to…", working tree row), ACCEPTANCE.md for iteration 3, README.
 
