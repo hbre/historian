@@ -2,7 +2,7 @@
 // options, search, date range, follow renames, the working tree row, file actions, copy. What
 // logView.test.ts covers (range scope, "Go to…", working tree list) is not repeated here.
 import * as assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import * as vscode from 'vscode';
 import type { ToHost } from '../../src/shared/protocol';
@@ -258,19 +258,36 @@ suite('Filters, view options and file actions', () => {
     const readme = join(repo, 'README.md');
 
     // F12.3: the version of the commit against the working file, in the internal diff.
-    // `fsPath` of a Uri is normalised (drive letter in lower case on Windows), a joined path is not.
-    const readmeFsPath = vscode.Uri.file(readme).fsPath;
+    // Compare real paths: on Windows a Uri's `fsPath` has a lower-case drive letter, and the
+    // runner's temp folder may be given as a short (8.3) name.
+    const canonical = (path: string): string => {
+      const real = existsSync(path) ? realpathSync.native(path) : path;
+      return process.platform === 'win32' ? real.toLowerCase() : real;
+    };
+    const wanted = canonical(readme);
+    const openTabs = (): string[] =>
+      vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .map((tab) =>
+          tab.input instanceof vscode.TabInputTextDiff
+            ? `diff ${tab.input.original.toString()} <-> ${tab.input.modified.toString()}`
+            : `${tab.label} (${tab.input?.constructor.name ?? 'unknown'})`,
+        );
     panel.send({ type: 'fileAction', action: 'compareWorking', hash: list.right, path: file.path });
     const input = await waitFor('the diff editor', () => {
       for (const tab of vscode.window.tabGroups.all.flatMap((group) => group.tabs)) {
         if (
           tab.input instanceof vscode.TabInputTextDiff &&
-          tab.input.modified.fsPath === readmeFsPath
+          canonical(tab.input.modified.fsPath) === wanted
         ) {
           return tab.input;
         }
       }
       return undefined;
+    }).catch((error: unknown) => {
+      // Name what was open, so that a failure on another platform can be read from the log.
+      const detail = `wanted ${wanted}; open tabs: ${JSON.stringify(openTabs())}`;
+      throw new Error(`${String(error)} (${detail})`);
     });
     const text = async (uri: vscode.Uri) =>
       (await vscode.workspace.openTextDocument(uri)).getText();
