@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GitService } from '../../src/core/gitService';
 import { loadUntil, parseContainedIn } from '../../src/core/lookups';
-import { mkdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseWorkingTreeStatus } from '../../src/core/workingTree';
 import { commit, git, makeRepos, runner, write, type Repos } from './actionRepo';
@@ -130,11 +130,20 @@ describe('workingTreeFiles', () => {
     const past = new Date(Date.now() - 3600_000);
     utimesSync(join(repos.repo, 'file.txt'), past, past);
     const index = join(repos.repo, '.git', 'index');
-    const before = { mtime: statSync(index).mtimeMs, content: readFileSync(index) };
+    const snapshot = (): { mtime: number; content: Buffer } => {
+      const fd = openSync(index, 'r');
+      try {
+        return { mtime: fstatSync(fd).mtimeMs, content: readFileSync(fd) };
+      } finally {
+        closeSync(fd);
+      }
+    };
+    const before = snapshot();
     expect(await service.workingTreeFiles()).toEqual([]);
     expect(await service.workingTreeFiles('file.txt')).toEqual([]);
-    expect(statSync(index).mtimeMs).toBe(before.mtime);
-    expect(readFileSync(index).equals(before.content)).toBe(true);
+    const after = snapshot();
+    expect(after.mtime).toBe(before.mtime);
+    expect(after.content.equals(before.content)).toBe(true);
   });
 });
 
