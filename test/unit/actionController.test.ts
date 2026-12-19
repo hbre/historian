@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { ApplyActions } from '../../src/core/applyActions';
 import { GitActions } from '../../src/core/gitActions';
+import { ResetActions } from '../../src/core/resetActions';
+import { TagActions } from '../../src/core/tagActions';
 import type { ToHost } from '../../src/shared/protocol';
 import type { Ref } from '../../src/shared/types';
 import { ActionController, type ActionHost } from '../../src/vscode/actionController';
@@ -41,7 +44,8 @@ afterEach(() => {
   repos.cleanup();
 });
 
-function setup(refs: Ref[] = []): Fake {
+/** `known`: further commits of the list besides HEAD; every commit has the badges `refs`. */
+function setup(refs: Ref[] = [], known: string[] = []): Fake {
   const fake = {
     trusted: true,
     errors: [],
@@ -92,6 +96,11 @@ function setup(refs: Ref[] = []): Fake {
       fake.dialogs.push({ title: message, labels: detail === undefined ? [] : [detail] });
       return fake.answers.shift() === button;
     },
+    confirmWith: async ({ message, detail, buttons }) => {
+      fake.dialogs.push({ title: message, labels: [detail ?? '', ...buttons] });
+      const answer = fake.answers.shift() as string | undefined;
+      return answer !== undefined && buttons.includes(answer) ? answer : undefined;
+    },
     copy: async (text) => fake.copied.push(text),
     withProgress: async (title, run) => {
       fake.progress.push(title);
@@ -113,12 +122,21 @@ function setup(refs: Ref[] = []): Fake {
   fake.session = {
     repo: repos.repo,
     signal: new AbortController().signal,
-    commit: (hash: string) => (hash === head ? { index: 0, pinned: false, refs } : undefined),
+    commit: (hash: string) =>
+      hash === head || known.includes(hash) ? { index: 0, pinned: false, refs } : undefined,
     reload: async () => {
       fake.reloads++;
     },
   } as unknown as LogSession;
-  fake.controller = new ActionController(fake.host, (repo) => new GitActions(repo, runner));
+  fake.controller = new ActionController(
+    fake.host,
+    (repo) => new GitActions(repo, runner),
+    (repo) => ({
+      apply: new ApplyActions(repo, runner),
+      reset: new ResetActions(repo, runner),
+      tags: new TagActions(repo, runner),
+    }),
+  );
   fake.send = (message) => fake.controller.handle(message, fake.session);
   return fake;
 }
@@ -165,7 +183,7 @@ describe('ActionController', () => {
     expect(fake.restricted).toHaveLength(2);
   });
 
-  describe('actions of iteration 4 (menus and protocol; the flows are T34)', () => {
+  describe('actions of iteration 4: trust and checks', () => {
     const messages = (): ToHost[] => [
       { type: 'commitAction', action: 'cherryPick', hashes: [head()] },
       { type: 'commitAction', action: 'reset', hashes: [head()] },
@@ -192,13 +210,6 @@ describe('ActionController', () => {
       await fake.send({ type: 'commitAction', action: 'revert', hashes: [other] });
       await fake.send(messages()[2]!);
       expect(fake.infos).toEqual([]);
-      expect(fake.errors).toEqual([]);
-    });
-
-    it('routes valid messages of the delivered commit', async () => {
-      const fake = setup([{ kind: 'tag', name: 'v1' }]);
-      for (const message of messages()) await fake.send(message);
-      expect(fake.infos).toHaveLength(4);
       expect(fake.errors).toEqual([]);
     });
   });
@@ -374,5 +385,459 @@ describe('ActionController', () => {
     await fake.send(deleteAction(topic));
     expect(fake.errors[0]).toContain('has changes');
     expect(existsSync(tree)).toBe(true);
+  });
+
+  const short = (hash: string): string => hash.slice(0, 8);
+  const subject = (): string => git(repos.repo, 'log', '-1', '--format=%s');
+  const status = (): string => git(repos.repo, 'status', '--porcelain');
+  const commitAction = (
+    action: 'cherryPick' | 'revert' | 'reset' | 'newTag',
+    ...hashes: string[]
+  ): ToHost => ({ type: 'commitAction', action, hashes: hashes as [string] });
+  const inProgress = (): boolean =>
+    ['CHERRY_PICK_HEAD', 'REVERT_HEAD', 'sequencer'].some((name) =>
+      existsSync(join(repos.repo, '.git', name)),
+    );
+  /** A Git call that is expected to fail (a conflicting cherry-pick). */
+  const failing = (...args: string[]): void => {
+    expect(() => git(repos.repo, ...args)).toThrow();
+  };
+
+  describe('cherry-pick and revert (SPEC F14 to F16)', () => {
+    /** `side` with commits A (a.txt) and B (b.txt); back on `main`. */
+    function side(): { a: string; b: string } {
+      git(repos.repo, 'switch', '-q', '-c', 'side');
+      const a = commit(repos.repo, 'a.txt', 'a\n', 'A');
+      const b = commit(repos.repo, 'b.txt', 'b\n', 'B');
+      git(repos.repo, 'switch', '-q', 'main');
+      return { a, b };
+    }
+
+    /** `side` with S, which conflicts with M on `main` (file.txt); on `main`. */
+    function conflicting(): string {
+      git(repos.repo, 'switch', '-q', '-c', 'side');
+      const s = commit(repos.repo, 'file.txt', 'side\n', 'S');
+      git(repos.repo, 'switch', '-q', 'main');
+      commit(repos.repo, 'file.txt', 'main\n', 'M');
+      return s;
+    }
+
+    it('cherry-picks a commit onto the current branch', async () => {
+      const { a } = side();
+      const fake = setup([], [a]);
+      fake.answers = ['Commit'];
+      await fake.send(commitAction('cherryPick', a));
+      expect(subject()).toBe('A');
+      expect(fake.dialogs).toEqual([
+        {
+          title: `Cherry-pick ${short(a)} onto main`,
+          labels: ['Commit', 'Commit and record the origin', 'Apply without committing'],
+        },
+      ]);
+      expect(fake.infos).toEqual([`Historian: Cherry-picked ${short(a)} onto main.`]);
+      expect(fake.reloads).toBe(1);
+    });
+
+    it('changes nothing if the choice is dismissed', async () => {
+      const { a } = side();
+      const before = head();
+      const fake = setup([], [a]);
+      await fake.send(commitAction('cherryPick', a));
+      expect(head()).toBe(before);
+      expect(fake.reloads).toBe(0);
+    });
+
+    it('applies two commits, the older first, and records the origin', async () => {
+      const { a, b } = side();
+      const fake = setup([], [a, b]);
+      fake.answers = ['Commit and record the origin'];
+      await fake.send(commitAction('cherryPick', b, a));
+      expect(git(repos.repo, 'log', '-2', '--format=%s')).toBe('B\nA');
+      expect(git(repos.repo, 'log', '-1', '--format=%b')).toContain(
+        `cherry picked from commit ${b}`,
+      );
+    });
+
+    it('says that a commit of the current branch is not applied', async () => {
+      const fake = setup();
+      await fake.send(commitAction('cherryPick', head()));
+      expect(fake.dialogs).toEqual([]);
+      expect(fake.infos).toEqual([
+        'Historian: The commit is already part of main; nothing is cherry-picked.',
+      ]);
+    });
+
+    it('asks before a merge commit is applied relative to its first parent', async () => {
+      git(repos.repo, 'switch', '-q', '-c', 'side');
+      git(repos.repo, 'switch', '-q', '-c', 'feature');
+      commit(repos.repo, 'f.txt', 'f\n');
+      git(repos.repo, 'switch', '-q', 'side');
+      commit(repos.repo, 's.txt', 's\n');
+      git(repos.repo, 'merge', '-q', '--no-ff', '-m', 'Merge', 'feature');
+      const merge = head();
+      git(repos.repo, 'switch', '-q', 'main');
+      const before = head();
+      const fake = setup([], [merge]);
+      fake.answers = ['Commit'];
+      await fake.send(commitAction('cherryPick', merge));
+      expect(fake.dialogs[1]?.title).toBe(
+        `${short(merge)} is a merge commit. Cherry-pick the changes relative to the first parent?`,
+      );
+      expect(head()).toBe(before);
+
+      fake.answers = ['Commit', 'Cherry-pick'];
+      await fake.send(commitAction('cherryPick', merge));
+      expect(read(repos.repo, 'f.txt')).toBe('f\n');
+      expect(read(repos.repo, 's.txt')).toBeUndefined();
+    });
+
+    it('asks before reverting a commit that is not part of the branch', async () => {
+      // main has the same change as A, so the revert of A applies.
+      const { a } = side();
+      commit(repos.repo, 'a.txt', 'a\n', 'A on main');
+      const fake = setup([], [a]);
+      fake.answers = ['Commit'];
+      await fake.send(commitAction('revert', a));
+      expect(fake.dialogs[0]?.labels).toEqual(['Commit', 'Apply without committing']);
+      expect(fake.dialogs[1]?.title).toBe(`${short(a)} is not part of main. Revert anyway?`);
+      expect(subject()).toBe('A on main');
+
+      fake.answers = ['Commit', 'Revert Anyway'];
+      await fake.send(commitAction('revert', a));
+      expect(subject()).toBe('Revert "A"');
+      expect(read(repos.repo, 'a.txt')).toBeUndefined();
+    });
+
+    it('stops on conflicts and aborts after a confirmation', async () => {
+      const s = conflicting();
+      const before = head();
+      const fake = setup([], [s]);
+      fake.answers = ['Commit', 'Abort Cherry-pick'];
+      fake.choice = 'Abort';
+      await fake.send(commitAction('cherryPick', s));
+      expect(fake.errors[0]).toContain('The cherry-pick stopped because of conflicts.');
+      expect(fake.errors[0]).toContain('file.txt');
+      expect(fake.dialogs[1]?.title).toBe('Abort the cherry-pick?');
+      expect(fake.dialogs[1]?.labels[0]).toContain('file.txt');
+      expect(inProgress()).toBe(false);
+      expect(head()).toBe(before);
+      expect(read(repos.repo, 'file.txt')).toBe('main\n');
+      expect(fake.infos).toEqual(['Historian: The cherry-pick was aborted.']);
+    });
+
+    it('keeps the operation if Abort is refused and continues once resolved', async () => {
+      const s = conflicting();
+      const fake = setup([], [s]);
+      fake.answers = ['Commit'];
+      await fake.send(commitAction('cherryPick', s));
+      expect(inProgress()).toBe(true);
+
+      await fake.send({ type: 'operationAction', action: 'abort' });
+      expect(inProgress()).toBe(true);
+
+      fake.errors = [];
+      fake.choice = 'Continue';
+      await fake.send({ type: 'operationAction', action: 'continue' });
+      expect(fake.errors).toHaveLength(1);
+      expect(fake.errors[0]).toContain('1 file(s) still have unresolved conflicts.');
+      expect(inProgress()).toBe(true);
+
+      write(repos.repo, 'file.txt', 'both\n');
+      git(repos.repo, 'add', 'file.txt');
+      await fake.send({ type: 'operationAction', action: 'continue' });
+      expect(subject()).toBe('S');
+      expect(inProgress()).toBe(false);
+      expect(fake.infos.at(-1)).toBe('Historian: The cherry-pick is complete.');
+    });
+
+    it('offers to skip a commit whose changes the branch has already', async () => {
+      git(repos.repo, 'switch', '-q', '-c', 'side');
+      const s = commit(repos.repo, 'file.txt', 'same\n', 'S');
+      commit(repos.repo, 'file.txt', 'more\n', 'S2');
+      git(repos.repo, 'switch', '-q', 'main');
+      commit(repos.repo, 'file.txt', 'same\n', 'M');
+      const s2 = git(repos.repo, 'rev-parse', 'side');
+      const fake = setup([], [s, s2]);
+      fake.answers = ['Commit'];
+      fake.choice = 'Skip';
+      await fake.send(commitAction('cherryPick', s, s2));
+      expect(fake.errors[0]).toContain('would change nothing');
+      expect(inProgress()).toBe(false);
+      expect(subject()).toBe('S2');
+      expect(fake.infos.at(-1)).toBe('Historian: Skipped the commit; the cherry-pick is complete.');
+    });
+
+    it('undoes the conflicts of an application without committing after a confirmation', async () => {
+      const s = conflicting();
+      const fake = setup([], [s]);
+      fake.answers = ['Apply without committing', 'Undo'];
+      fake.choice = 'Undo';
+      await fake.send(commitAction('cherryPick', s));
+      expect(fake.errors[0]).toContain('Nothing is left to continue or abort');
+      expect(fake.dialogs[1]?.title).toBe('Undo the cherry-pick?');
+      expect(fake.dialogs[1]?.labels[0]).toContain('file.txt');
+      expect(status()).toBe('');
+      expect(inProgress()).toBe(false);
+      expect(read(repos.repo, 'file.txt')).toBe('main\n');
+    });
+
+    it('leaves the conflicts if Undo is not confirmed', async () => {
+      const s = conflicting();
+      const fake = setup([], [s]);
+      fake.answers = ['Apply without committing'];
+      fake.choice = 'Undo';
+      await fake.send(commitAction('cherryPick', s));
+      expect(status()).toContain('file.txt');
+      expect(inProgress()).toBe(false);
+    });
+
+    it('applies without committing and leaves no operation', async () => {
+      const { a } = side();
+      const before = head();
+      const fake = setup([], [a]);
+      fake.answers = ['Apply without committing'];
+      await fake.send(commitAction('cherryPick', a));
+      expect(head()).toBe(before);
+      expect(status()).toBe('A  a.txt');
+      expect(inProgress()).toBe(false);
+    });
+
+    it('refuses to apply without committing over local changes and names them', async () => {
+      const { a } = side();
+      write(repos.repo, 'file.txt', 'local\n');
+      const fake = setup([], [a]);
+      fake.answers = ['Apply without committing'];
+      await fake.send(commitAction('cherryPick', a));
+      expect(fake.errors[0]).toContain('Commit or stash them first.\nfile.txt');
+      expect(read(repos.repo, 'a.txt')).toBeUndefined();
+    });
+
+    it('refuses cherry-pick, revert and reset during an operation', async () => {
+      const s = conflicting();
+      failing('cherry-pick', s);
+      const fake = setup([], [s]);
+      await fake.send(commitAction('revert', head()));
+      await fake.send(commitAction('reset', s));
+      expect(fake.errors).toEqual([
+        'Historian: A cherry-pick is in progress. Finish or abort it first.',
+        'Historian: A cherry-pick is in progress. Finish or abort it first.',
+      ]);
+      expect(fake.dialogs).toEqual([]);
+    });
+  });
+
+  describe('reset (SPEC F17)', () => {
+    it('resets mixed by default without a question and copies the old hash', async () => {
+      const first = head();
+      const old = commit(repos.repo, 'two.txt', 'two\n');
+      git(repos.repo, 'branch', 'keep');
+      const fake = setup([], [first]);
+      fake.answers = ['Mixed'];
+      fake.choice = 'Copy old hash';
+      await fake.send(commitAction('reset', first));
+      expect(head()).toBe(first);
+      expect(fake.dialogs).toEqual([
+        { title: `Reset main to ${short(first)}`, labels: ['Mixed', 'Soft', 'Hard'] },
+      ]);
+      expect(fake.infos).toEqual([
+        `Historian: Reset main (mixed) from ${short(old)} to ${short(first)}.`,
+      ]);
+      expect(fake.copied).toEqual([old]);
+      expect(status()).toBe('?? two.txt');
+    });
+
+    it('changes nothing if the mode is not chosen', async () => {
+      const first = head();
+      const old = commit(repos.repo, 'two.txt', 'two\n');
+      const fake = setup([], [first]);
+      await fake.send(commitAction('reset', first));
+      expect(head()).toBe(old);
+      expect(fake.reloads).toBe(0);
+    });
+
+    it('names lost commits and files before a hard reset and does nothing if refused', async () => {
+      const first = head();
+      const old = commit(repos.repo, 'two.txt', 'two\n');
+      write(repos.repo, 'file.txt', 'changed\n');
+      const fake = setup([], [first]);
+      fake.answers = ['Hard'];
+      await fake.send(commitAction('reset', first));
+      expect(fake.dialogs[1]).toEqual({
+        title: `Reset main to ${short(first)} (hard)? This loses data.`,
+        labels: [
+          '1 commit will no longer be reachable from any branch or tag.\n\n' +
+            '1 file will lose its contents:\nfile.txt\n\n' +
+            '"Stash, then Reset" first stashes the changes to tracked files and the untracked ' +
+            'files and keeps the stash.',
+          'Reset',
+          'Stash, then Reset',
+        ],
+      });
+      expect(head()).toBe(old);
+      expect(read(repos.repo, 'file.txt')).toBe('changed\n');
+
+      fake.answers = ['Hard', 'Reset'];
+      await fake.send(commitAction('reset', first));
+      expect(head()).toBe(first);
+      expect(read(repos.repo, 'file.txt')).toBe('one\n');
+    });
+
+    it('stashes first on request and names the kept stash', async () => {
+      const first = head();
+      commit(repos.repo, 'two.txt', 'two\n');
+      git(repos.repo, 'branch', 'keep');
+      write(repos.repo, 'file.txt', 'changed\n');
+      const fake = setup([], [first]);
+      fake.answers = ['Hard', 'Stash, then Reset'];
+      await fake.send(commitAction('reset', first));
+      expect(head()).toBe(first);
+      expect(status()).toBe('');
+      expect(git(repos.repo, 'stash', 'list').split('\n')).toHaveLength(1);
+      expect(fake.infos[0]).toContain('Your changes are kept in the stash');
+    });
+
+    it('offers no stash if only ignored files would be lost', async () => {
+      const target = commit(repos.repo, 'build.txt', 'v1\n');
+      git(repos.repo, 'rm', '-q', 'build.txt');
+      commit(repos.repo, '.gitignore', 'build.txt\n');
+      git(repos.repo, 'branch', 'keep');
+      write(repos.repo, 'build.txt', 'mine\n');
+      const fake = setup([], [target]);
+      fake.answers = ['Hard'];
+      await fake.send(commitAction('reset', target));
+      expect(fake.dialogs[1]?.labels).toEqual([
+        '1 file will lose its contents:\nbuild.txt',
+        'Reset',
+      ]);
+      expect(read(repos.repo, 'build.txt')).toBe('mine\n');
+    });
+
+    it('asks again if more would be lost than was confirmed', async () => {
+      const first = head();
+      commit(repos.repo, 'two.txt', 'two\n');
+      git(repos.repo, 'branch', 'keep');
+      write(repos.repo, 'file.txt', 'changed\n');
+      const fake = setup([], [first]);
+      fake.answers = ['Hard'];
+      const asked: string[] = [];
+      fake.host.confirmWith = async ({ message, detail }) => {
+        asked.push(`${message}\n${detail ?? ''}`);
+        // Between the confirmation and the reset, another file changes.
+        if (asked.length === 1) write(repos.repo, 'two.txt', 'changed too\n');
+        return 'Reset';
+      };
+      await fake.send(commitAction('reset', first));
+      expect(asked).toHaveLength(2);
+      expect(asked[1]).toContain('The repository has changed since the last confirmation.');
+      expect(asked[1]).toContain('file.txt\ntwo.txt');
+      expect(head()).toBe(first);
+    });
+  });
+
+  describe('tags (SPEC F18)', () => {
+    const v1: Ref = { kind: 'tag', name: 'v1' };
+    const remoteTags = (remote = repos.remote): string => git(remote, 'tag', '--list');
+    const tagAction = (action: 'push' | 'delete', hash = head()): ToHost => ({
+      type: 'tagAction',
+      action,
+      hash,
+      ref: v1,
+    });
+
+    it('creates a lightweight tag and pushes it on request', async () => {
+      const fake = setup();
+      fake.answers = ['v1', ''];
+      fake.choice = 'Push to origin';
+      await fake.send(commitAction('newTag', head()));
+      expect(git(repos.repo, 'cat-file', '-t', 'v1')).toBe('commit');
+      expect(remoteTags()).toBe('v1');
+      expect(fake.infos).toEqual([
+        `Historian: Created the tag v1 at ${short(head())}.`,
+        'Historian: Pushed v1 to origin.',
+      ]);
+    });
+
+    it('creates an annotated tag and leaves it local if the push is not chosen', async () => {
+      const fake = setup();
+      fake.answers = ['v2', 'Release 2'];
+      await fake.send(commitAction('newTag', head()));
+      expect(git(repos.repo, 'cat-file', '-t', 'v2')).toBe('tag');
+      expect(remoteTags()).toBe('');
+    });
+
+    it('rejects an existing name and creates nothing if the message is dismissed', async () => {
+      git(repos.repo, 'tag', 'v1');
+      const fake = setup();
+      fake.answers = ['v1'];
+      await fake.send(commitAction('newTag', head()));
+      expect(fake.errors).toEqual(['The tag "v1" exists already.']);
+      fake.answers = ['v3', undefined];
+      await fake.send(commitAction('newTag', head()));
+      expect(git(repos.repo, 'tag', '--list', 'v3')).toBe('');
+      expect(fake.reloads).toBe(0);
+    });
+
+    it('keeps the new tag if the push fails', async () => {
+      const first = head();
+      commit(repos.repo, 'two.txt', 'two\n');
+      git(repos.remote, 'tag', 'v1', first);
+      const fake = setup();
+      fake.answers = ['v1', ''];
+      fake.choice = 'Push to origin';
+      await fake.send(commitAction('newTag', head()));
+      expect(fake.errors[0]).toContain('is not overwritten');
+      expect(fake.errors[0]).toContain('The tag v1 was created locally and is kept.');
+      expect(git(repos.repo, 'rev-parse', 'v1')).toBe(head());
+      expect(git(repos.remote, 'rev-parse', 'v1')).toBe(first);
+    });
+
+    it('pushes the tag of a badge and asks for the remote if there are several', async () => {
+      const backup = join(repos.dir, 'backup.git');
+      git(repos.dir, 'init', '-q', '--bare', backup);
+      git(repos.repo, 'remote', 'add', 'backup', backup);
+      git(repos.repo, 'tag', 'v1');
+      const fake = setup([v1]);
+      fake.answers = ['backup'];
+      await fake.send(tagAction('push'));
+      expect(fake.dialogs).toEqual([{ title: 'Push tag v1 to', labels: ['origin', 'backup'] }]);
+      expect(remoteTags(backup)).toBe('v1');
+      expect(remoteTags()).toBe('');
+    });
+
+    it('deletes a tag locally and on the remote after one confirmation', async () => {
+      git(repos.repo, 'tag', 'v1');
+      git(repos.repo, 'push', '-q', 'origin', 'v1');
+      const fake = setup([v1]);
+      fake.answers = [['local v1', 'v1 on origin'], 'Delete Tag'];
+      await fake.send(tagAction('delete'));
+      expect(fake.dialogs[0]).toEqual({
+        title: 'Delete tag v1',
+        labels: ['[x] local v1', '[ ] v1 on origin'],
+      });
+      expect(fake.dialogs[1]?.title).toBe('Delete the tag v1 locally and on origin?');
+      expect(git(repos.repo, 'tag', '--list')).toBe('');
+      expect(remoteTags()).toBe('');
+      expect(fake.infos).toEqual(['Historian: Deleted the tag v1 locally and on origin.']);
+    });
+
+    it('names a remote it cannot ask and the commits only the tag reaches', async () => {
+      git(repos.repo, 'remote', 'add', 'broken', join(repos.dir, 'missing.git'));
+      const tagged = commit(repos.repo, 'two.txt', 'two\n');
+      git(repos.repo, 'tag', 'v1');
+      git(repos.repo, 'reset', '-q', '--hard', 'HEAD~1');
+      const fake = setup([v1], [tagged]);
+      fake.answers = ['preselected'];
+      await fake.send(tagAction('delete', tagged));
+      expect(fake.dialogs[0]).toEqual({
+        title: 'Delete tag v1 (could not ask broken)',
+        labels: ['[x] local v1'],
+      });
+      expect(fake.dialogs[1]?.title).toBe('Delete the tag v1 locally?');
+      expect(fake.dialogs[1]?.labels[0]).toContain(
+        '1 commit is reachable only from this tag and will no longer be reachable.',
+      );
+      expect(fake.dialogs[1]?.labels[0]).toContain('Not asked: broken (');
+      expect(git(repos.repo, 'tag', '--list')).toBe('v1');
+    });
   });
 });
