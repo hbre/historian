@@ -1,0 +1,67 @@
+# Coverage of the acceptance checklist (T36)
+
+Sorts the items of [ACCEPTANCE.md](ACCEPTANCE.md) that were open on 2026-12-19 (98). An item is ticked without a manual run only if existing tests assert everything it says: the result in Git and the texts of the dialogs. Those tests answer the dialogs with a stand-in; that the real dialogs work is shown by `test/ui/`. Items about menus, keys, typing or the look of something stay open until a UI test or a person has checked them.
+
+|                                                                  | Items |
+| ---------------------------------------------------------------- | ----- |
+| Proved by existing tests or runs, ticked                         | 15    |
+| Package 1: keyboard, splitter, search, entry points (T37)        | 6     |
+| Package 2: filters, view options, navigation, working tree (T38) | 29    |
+| Package 3: menus and dialogs of the actions (T39)                | 27    |
+| Package 4: Restricted Mode and error cases (T40)                 | 8     |
+| Package 5: large repository, local scripts (T41)                 | 8     |
+| Only by hand                                                     | 5     |
+
+## Ticked
+
+Runs of 2026-12-19: the integration tests on Windows with the downloaded VS Code (50 passing), the unit tests on Windows (1022 passing, 1 skipped), and the CI on ubuntu, macos and windows for commit `bcdad4d`.
+
+| Item (iteration 4)                               | Proof                                                                                                                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 3: modes of the pick                             | `operations.test.ts` "cherry-pick offers the three modes…", "revert commits with Git's message…"                                                                         |
+| 3: commit already part of the branch             | `operations.test.ts` "a commit that is already part of the branch is not applied"                                                                                        |
+| 3: merge commit                                  | `actionController.test.ts` "asks before a merge commit is applied…", `operations.test.ts` "revert commits with Git's message…"                                           |
+| 3: revert of a commit not on the branch          | `operations.test.ts`, `actionController.test.ts` "asks before reverting a commit that is not part of the branch"                                                         |
+| 3: "Apply without committing" with local changes | `actionController.test.ts` "refuses to apply without committing over local changes…", `applyActions.test.ts` "ignores untracked files"                                   |
+| 3: "Skip"                                        | `actionController.test.ts` "offers to skip a commit whose changes the branch has already", `operations.test.ts` '"Skip" leaves out the stopped commit'                   |
+| 3: "Continue" refuses                            | `operations.test.ts` "a conflicting cherry-pick is resolved and continued from the log"                                                                                  |
+| 4: confirmation counts, "Stash, then Reset"      | both reset tests of `operations.test.ts`, `actionController.test.ts` "offers no stash if only ignored files would be lost", `resetActions.test.ts` (nested repositories) |
+| 4: notification, "Copy old hash"                 | `operations.test.ts` "the reset pick lists Mixed first…"                                                                                                                 |
+| 4: branch or HEAD changed                        | `resetActions.test.ts` "refuses if HEAD moved or the branch changed since the plan"                                                                                      |
+| 5: delete, sides and confirmation                | `operations.test.ts` '"Delete tag…" offers local and remote sides…'                                                                                                      |
+| 5: remote that cannot be asked                   | `operations.test.ts` "a remote that cannot be asked is named…"                                                                                                           |
+| 5: tag changed on the remote                     | `operations.test.ts` "a tag that moved on the remote after the dialog…"                                                                                                  |
+
+The other two are iteration 1, section 7: the local run of the integration tests and the CI run.
+
+## Open, by package
+
+"Logic proved" means that unit or integration tests cover the result, and only the way through the real user interface is missing.
+
+### Package 1 (T37)
+
+Iteration 1, section 4, all six items. The models are covered (`listModel.test.ts`, `launchService.test.ts`), the DOM and the keys are not. Theme: the test switches the themes and writes screenshots; a person judges them.
+
+### Package 2 (T38)
+
+Iteration 3, sections 1 to 6, except "Go to…" in the large repository. Logic proved for most of it (`filters.test.ts`, `logView.test.ts`, `gitServiceRanges.test.ts`, `lookups.test.ts`, `detail.test.ts`). Not covered by anything yet: that `Alt+Left` does not also trigger the navigation of the editor, pasting a hash, and that view options survive a reload of the window. Section 6 is done by running the package on Windows.
+
+### Package 3 (T39)
+
+- Iteration 2, sections 1 to 3 (12 items). Logic proved (`actionController.test.ts`, `gitActions*.test.ts`).
+- Iteration 4, section 1 except Restricted Mode, section 2, and the rest of sections 3 to 5: two commits, menu of "Reset", a name rejected while typing, several remotes. Section 6, Windows.
+
+`test/ui/commitMenu.test.mjs` (T36) covers parts of these: the entries of the commit menu, an annotated tag, a hard reset with "Cancel" and "Reset". No item is complete with that alone.
+
+### Package 4 (T40)
+
+Iteration 1, section 5 and the two open items of section 7; iteration 2, section 4; iteration 4, section 1, criterion 5. Existing integration tests run with Workspace Trust disabled, so a window that is not trusted has not been tested in a real VS Code.
+
+### Package 5 (T41)
+
+Iteration 1, section 6, except the trackpad; iteration 3, "Go to…" in the large repository; iteration 4, section 6, the first view with 100,000 commits. `test/perf/` has the measurements; missing are the interaction during the preview and the check for `git` processes left behind.
+
+## Only by hand
+
+- Iteration 1, section 1 (4 items): `tgit` with VS Code closed, with another window in front, the focus change, file and folder. They depend on the system's URI handler, and `tgit` supports macOS and Linux only.
+- Iteration 1, section 6: smooth scrolling with the trackpad. `test/perf/vscode.mjs` measures the frame times only.

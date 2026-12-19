@@ -1,6 +1,6 @@
 # Acceptance checklist (T14)
 
-Manual run of what the automated tests do not prove (SPEC acceptance criteria and F1 to F5). Ordered by importance. Tick an item if the expected result is what you see.
+Manual run of what the automated tests do not prove (SPEC acceptance criteria and F1 to F5). Ordered by importance. Tick an item if the expected result is what you see, or if automated tests assert all of it; which test proves what, and what is planned for the open items, is in [ACCEPTANCE-COVERAGE.md](ACCEPTANCE-COVERAGE.md).
 
 The unit and integration tests already cover the Git calls, parsers, graph layout, URI and pending-request logic, message routing, trust decisions, `git difftool` with a fake tool, and in a real VS Code: activation, `showLog` and the file log, the internal diff and the URI handler.
 
@@ -97,8 +97,8 @@ Without commit-graph (`rm -f /tmp/hist-big/.git/objects/info/commit-graph; rm -r
 
 - [ ] `Cmd+Alt+L` in a folder without repository, and in a fresh `git init` folder: an understandable message, no empty or broken view.
 - [ ] **Git missing:** start a second instance with a `PATH` without Git: `env PATH=/nonexistent VSCODE_CLI=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --user-data-dir /tmp/hist-nogit /tmp/hist-demo`. (`VSCODE_CLI` keeps VS Code from reading `PATH` from the login shell). `Cmd+Alt+L` says that Git was not found.
-- [ ] Locally: `VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:integration` passes.
-- [ ] After the push, the CI run is green, including the integration tests on ubuntu, macos and windows.
+- [x] Locally: `VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:integration` passes. (2026-12-19 on Windows with the downloaded VS Code: 50 passing.)
+- [x] After the push, the CI run is green, including the integration tests on ubuntu, macos and windows. (2026-12-19, commit `bcdad4d`.)
 
 Not tested: Linux and Windows by hand, and a real clone of the Linux kernel.
 
@@ -272,29 +272,29 @@ A conflict to resolve: `git -C /tmp/hist-iter4/repo switch -c work v0.1`. Cherry
 
 ## 3. Cherry-pick and revert (F14, F15)
 
-- [ ] Modes of the pick: "Commit" first (default), "Commit and record the origin", "Apply without committing". Auto: 'cherry-pick offers the three modes, records the origin and reloads'. For revert only "Commit" and "Apply without committing": auto 'revert commits with Git's message…'.
-- [ ] A commit that is already part of the branch is not applied and a message says so. Auto: 'a commit that is already part of the branch is not applied'.
-- [ ] A merge commit: the confirmation names the first parent; for a revert also that merging the branch again will not bring the changes back. Auto: 'revert commits with Git's message, and asks for a merge commit'.
-- [ ] A revert of a commit that is not on the branch needs a confirmation. Auto: 'a revert of a commit that is not on the branch needs a confirmation'.
-- [ ] "Apply without committing" with changes to tracked files is refused and lists the files (unit `applyActions.test.ts`). Manual: edit a tracked file, try it: the message names the file; an untracked file does not matter.
+- [x] Modes of the pick: "Commit" first (default), "Commit and record the origin", "Apply without committing". Auto: 'cherry-pick offers the three modes, records the origin and reloads'. For revert only "Commit" and "Apply without committing": auto 'revert commits with Git's message…'.
+- [x] A commit that is already part of the branch is not applied and a message says so. Auto: 'a commit that is already part of the branch is not applied'.
+- [x] A merge commit: the confirmation names the first parent; for a revert also that merging the branch again will not bring the changes back. Auto: 'revert commits with Git's message, and asks for a merge commit'.
+- [x] A revert of a commit that is not on the branch needs a confirmation. Auto: 'a revert of a commit that is not on the branch needs a confirmation'.
+- [x] "Apply without committing" with changes to tracked files is refused and lists the files (unit `applyActions.test.ts`). Manual: edit a tracked file, try it: the message names the file; an untracked file does not matter.
 - [ ] Two commits: both are applied, the older one first for a cherry-pick and the newer one first for a revert. Unit only; manual: `Cmd`-click two commits, "Cherry-pick 2 commits onto…", check `git log` order.
-- [ ] "Skip" also for a commit that became empty (unit); "Skip" after a conflict: auto '"Skip" leaves out the stopped commit'.
-- [ ] "Continue" refuses while files are unresolved and names them. Auto: in the "conflicting cherry-pick" test.
+- [x] "Skip" also for a commit that became empty (unit); "Skip" after a conflict: auto '"Skip" leaves out the stopped commit'.
+- [x] "Continue" refuses while files are unresolved and names them. Auto: in the "conflicting cherry-pick" test.
 
 ## 4. Reset (F17)
 
 - [ ] The pick lists "Mixed" first, then "Soft" and "Hard"; only the current branch can be reset. Auto: the labels, in the reset test.
-- [ ] The confirmation counts the commits that become unreachable and the files that lose their contents; "Stash, then Reset" appears if a stash can save something and keeps the stash. Auto: both reset tests; unit for ignored files and nested repositories (named, not stashed).
-- [ ] After the reset the notification names the old and the new commit; "Copy old hash" puts the old hash on the clipboard. Auto: the reset test (clipboard).
-- [ ] A reset while the branch or HEAD changed after the confirmation (second window or terminal) is refused. Unit only.
+- [x] The confirmation counts the commits that become unreachable and the files that lose their contents; "Stash, then Reset" appears if a stash can save something and keeps the stash. Auto: both reset tests; unit for ignored files and nested repositories (named, not stashed).
+- [x] After the reset the notification names the old and the new commit; "Copy old hash" puts the old hash on the clipboard. Auto: the reset test (clipboard).
+- [x] A reset while the branch or HEAD changed after the confirmation (second window or terminal) is refused. Unit only.
 
 ## 5. Tags (F18)
 
 - [ ] "New tag here…": name, then message. An existing name is rejected while typing and no tag is moved. Auto: 'creates annotated and lightweight tags, never moves one'.
 - [ ] After creating with a remote, the notification offers "Push to <remote>". Auto: 'a new tag is pushed to the only remote from the notification'. With several remotes a pick asks, `origin` first (manual, or unit).
-- [ ] Delete: one multi-select with "local <tag>" preselected and "<tag> on <remote>" not preselected, then one confirmation naming the sides. Auto: '"Delete tag…" offers local and remote sides, the local one preselected'.
-- [ ] A remote that cannot be asked is named in the title, the local side is still offered. Auto: 'a remote that cannot be asked is named, the local side is still offered'.
-- [ ] The delete fails if the tag changed on the remote since the dialog asked. Auto: 'a tag that moved on the remote after the dialog is neither deleted there nor locally'.
+- [x] Delete: one multi-select with "local <tag>" preselected and "<tag> on <remote>" not preselected, then one confirmation naming the sides. Auto: '"Delete tag…" offers local and remote sides, the local one preselected'.
+- [x] A remote that cannot be asked is named in the title, the local side is still offered. Auto: 'a remote that cannot be asked is named, the local side is still offered'.
+- [x] The delete fails if the tag changed on the remote since the dialog asked. Auto: 'a tag that moved on the remote after the dialog is neither deleted there nor locally'.
 
 ## 6. Windows and large repositories
 

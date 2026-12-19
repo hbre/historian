@@ -1,0 +1,579 @@
+// Drives a real VS Code with this extension for the UI tests: real mouse and keyboard events over
+// the Chrome DevTools Protocol, so the menus, pickers, dialogs and notifications are the ones the
+// user sees (the integration tests answer them with `TestApi.dialogs` instead). No dependency.
+//
+// VS Code starts with a fresh profile in a temporary directory; nothing of the user's profile,
+// Git configuration or running windows is touched. VSCODE_PATH = executable of an installed
+// VS Code; without it the stable version in .vscode-test/ is used (downloaded if missing).
+import { downloadAndUnzipVSCode } from '@vscode/test-electron';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SH } from '../unit/sh.ts';
+
+const project = fileURLToPath(new URL('../..', import.meta.url));
+const MAC = process.platform === 'darwin';
+const WINDOWS = process.platform === 'win32';
+/** Modifier bits of the DevTools Protocol. */
+const MODIFIERS = { Alt: 1, Control: 2, Meta: 4, Shift: 8, Mod: MAC ? 4 : 2 };
+/** Key name: [code, virtual key code, text]. */
+const KEYS = {
+  Enter: ['Enter', 13, '\r'],
+  Escape: ['Escape', 27],
+  Tab: ['Tab', 9],
+  Space: ['Space', 32, ' '],
+  Backspace: ['Backspace', 8],
+  Delete: ['Delete', 46],
+  Home: ['Home', 36],
+  End: ['End', 35],
+  PageUp: ['PageUp', 33],
+  PageDown: ['PageDown', 34],
+  ArrowLeft: ['ArrowLeft', 37],
+  ArrowUp: ['ArrowUp', 38],
+  ArrowRight: ['ArrowRight', 39],
+  ArrowDown: ['ArrowDown', 40],
+};
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Waits for a truthy result; an error of the probe counts as "not yet" and is reported. */
+export async function until(what, probe, timeout = 15_000) {
+  const end = Date.now() + timeout;
+  let last;
+  for (;;) {
+    try {
+      const result = await probe();
+      if (result) return result;
+      last = undefined;
+    } catch (error) {
+      last = error;
+    }
+    if (Date.now() > end) {
+      throw new Error(`Timed out waiting for ${what}`, { cause: last });
+    }
+    await sleep(50);
+  }
+}
+
+const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) delete gitEnv[key];
+
+export function git(cwd, ...args) {
+  return execFileSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' }).trim();
+}
+
+/** A temporary directory with fixture repositories; `dispose` removes it. */
+export function createSandbox() {
+  // /tmp: VS Code puts a socket into the user data dir, and macOS limits its path.
+  const root = realpathSync.native(mkdtempSync(join(WINDOWS ? tmpdir() : '/tmp', 'hui-')));
+  return {
+    root,
+    /** The repository of test/fixtures/make-repo.sh, with an identity for new commits. */
+    repo(name = 'repo') {
+      const path = join(root, name);
+      execFileSync(SH, [join(project, 'test/fixtures/make-repo.sh'), path]);
+      git(path, 'config', 'user.name', 'Test');
+      git(path, 'config', 'user.email', 'test@example.com');
+      return path;
+    },
+    dispose() {
+      rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 });
+    },
+  };
+}
+
+async function freePort() {
+  const server = createServer();
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address();
+  await new Promise((done) => server.close(done));
+  return port;
+}
+
+/** A DevTools session with one target (the workbench window or a webview). */
+async function connect(url) {
+  const socket = new WebSocket(url);
+  await new Promise((done, fail) => {
+    socket.onopen = done;
+    socket.onerror = () => fail(new Error(`Cannot connect to ${url}`));
+  });
+  let id = 0;
+  const pending = new Map();
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    pending.get(message.id)?.(message);
+    pending.delete(message.id);
+  };
+  socket.onclose = () => {
+    for (const settle of pending.values()) settle({ error: { message: 'target closed' } });
+    pending.clear();
+  };
+  const send = (method, params = {}) =>
+    new Promise((done, fail) => {
+      if (socket.readyState !== WebSocket.OPEN) {
+        fail(new Error(`${method}: target closed`));
+        return;
+      }
+      pending.set(++id, (m) =>
+        m.error ? fail(new Error(`${method}: ${m.error.message}`)) : done(m.result),
+      );
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  const evaluate = async (expression) => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (exceptionDetails) {
+      throw new Error(exceptionDetails.exception?.description ?? 'evaluation failed');
+    }
+    return result.value;
+  };
+  return { send, evaluate, close: () => socket.close() };
+}
+
+/**
+ * Runs in the page. Centre of the only visible element that matches; with `text`, its trimmed
+ * text must be equal (string) or match (regular expression source). Throws if there is none,
+ * several, or if another element covers it, so a click never goes to something else.
+ */
+function locate(doc, selector, text, pattern) {
+  const found = [...doc.querySelectorAll(selector)].filter((element) => {
+    const { width, height } = element.getBoundingClientRect();
+    if (width === 0 || height === 0) return false;
+    const own = element.textContent.trim();
+    return pattern ? new RegExp(text).test(own) : text === undefined || own === text;
+  });
+  const name = text === undefined ? selector : `${selector} "${text}"`;
+  if (found.length !== 1) throw new Error(`${found.length} visible elements for ${name}`);
+  const [element] = found;
+  element.scrollIntoView({ block: 'nearest' });
+  const { left, top, width, height } = element.getBoundingClientRect();
+  const point = { x: left + width / 2, y: top + height / 2 };
+  const hit = doc.elementFromPoint(point.x, point.y);
+  if (hit === null || !(element.contains(hit) || hit.contains(element))) {
+    throw new Error(`${name} is covered by <${hit?.tagName} class="${hit?.className}">`);
+  }
+  return point;
+}
+
+/** Queries of a document: the workbench (`doc` = `document`) or the content of a webview. */
+class Surface {
+  constructor(app, session, doc) {
+    this.app = app;
+    this.session = session;
+    this.doc = doc;
+  }
+
+  /** Runs `fn(document, ...args)` in the page; arguments and result must be JSON. */
+  run(fn, ...args) {
+    const list = [this.doc, ...args.map((arg) => JSON.stringify(arg) ?? 'undefined')].join(', ');
+    return this.session.evaluate(`(${String(fn)})(${list})`);
+  }
+
+  /** Trimmed texts of the visible elements. */
+  texts(selector) {
+    return this.run(
+      (doc, query) =>
+        [...doc.querySelectorAll(query)]
+          .filter((element) => element.getBoundingClientRect().height > 0)
+          .map((element) => element.textContent.trim()),
+      selector,
+    );
+  }
+
+  /** Offset of the document in the window. */
+  async origin() {
+    return { x: 0, y: 0 };
+  }
+
+  /** Waits for the element and returns its centre in window coordinates. */
+  async point(selector, text) {
+    const pattern = text instanceof RegExp;
+    const inner = await until(`${selector} ${String(text ?? '')}`, () =>
+      this.run(locate, selector, pattern ? text.source : text, pattern),
+    );
+    const origin = await this.origin();
+    return { x: origin.x + inner.x, y: origin.y + inner.y };
+  }
+
+  /** `options`: `button` ('left' | 'right'), `count` (2 = double-click), `modifiers` (names). */
+  async click(selector, text, options) {
+    await this.app.mouse(await this.point(selector, text), options);
+  }
+}
+
+/** The log view. */
+class LogView extends Surface {
+  constructor(app, session, id) {
+    super(app, session, `document.getElementById('active-frame').contentDocument`);
+    this.id = id;
+  }
+
+  origin() {
+    return this.app.workbench.run((doc, id) => {
+      const frame = [...doc.querySelectorAll('iframe.webview')].find((f) => f.src.includes(id));
+      const { x, y } = frame.getBoundingClientRect();
+      return { x, y };
+    }, this.id);
+  }
+
+  /** The list is complete and nothing is loading. */
+  async loaded() {
+    await until('the commit list', () =>
+      this.run((doc) => {
+        const status = doc.getElementById('status').textContent;
+        return /^\d+ commits?$/.test(status) || / \(more on scroll\)$/.test(status);
+      }),
+    );
+  }
+
+  /** Text of the badges of a commit. */
+  badges(hash) {
+    return this.texts(`.commit-row[data-hash="${hash}"] .ref`);
+  }
+
+  selected() {
+    return this.run((doc) =>
+      [...doc.querySelectorAll('.commit-row.selected')].map((row) => row.dataset.hash),
+    );
+  }
+
+  clickCommit(hash, options) {
+    return this.click(`.commit-row[data-hash="${hash}"] .cell-message`, undefined, options);
+  }
+
+  /** Entries of the open context menu: `{ label, disabled }`. */
+  menu() {
+    return until('the context menu', async () => {
+      const items = await this.run((doc) =>
+        [...doc.querySelectorAll('.context-menu button')].map((button) => ({
+          label: button.textContent,
+          disabled: button.disabled,
+        })),
+      );
+      return items.length > 0 && items;
+    });
+  }
+
+  async openCommitMenu(hash) {
+    await this.clickCommit(hash, { button: 'right' });
+    return this.menu();
+  }
+
+  async chooseMenu(label) {
+    const entry = (await this.menu()).find((item) => item.label === label);
+    if (entry === undefined) throw new Error(`The menu has no entry "${label}"`);
+    if (entry.disabled) throw new Error(`The menu entry "${label}" is disabled`);
+    await this.click('.context-menu button', label);
+  }
+}
+
+class App {
+  constructor(code, port) {
+    this.code = code;
+    this.port = port;
+    this.exited = new Promise((done) => code.once('exit', done));
+  }
+
+  async targets() {
+    return (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json();
+  }
+
+  async start() {
+    const page = await until(
+      'the VS Code window',
+      async () => {
+        if (this.code.exitCode !== null) {
+          throw new Error(`VS Code ended with exit code ${this.code.exitCode}`);
+        }
+        return (await this.targets()).find((t) => t.type === 'page' && t.url.includes('workbench'));
+      },
+      90_000,
+    );
+    this.session = await connect(page.webSocketDebuggerUrl);
+    this.workbench = new Surface(this, this.session, 'document');
+    // The tests do not depend on the window being in front.
+    await this.session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await until(
+      'the workbench',
+      () => this.workbench.run((doc) => !!doc.querySelector('.monaco-workbench .statusbar')),
+      60_000,
+    );
+  }
+
+  async mouse({ x, y }, { button = 'left', count = 1, modifiers = [] } = {}) {
+    const common = { x, y, modifiers: modifiers.reduce((sum, name) => sum | MODIFIERS[name], 0) };
+    const send = (type, more) =>
+      this.session.send('Input.dispatchMouseEvent', { type, ...common, ...more });
+    await send('mouseMoved');
+    const buttons = button === 'right' ? 2 : 1;
+    for (let clickCount = 1; clickCount <= count; clickCount++) {
+      await send('mousePressed', { button, buttons, clickCount });
+      await send('mouseReleased', { button, clickCount });
+    }
+  }
+
+  /** `press('Mod+Alt+L')`; `Mod` is Cmd on macOS, else Ctrl. */
+  async press(chord) {
+    const names = chord.split('+');
+    const name = names.pop();
+    const modifiers = names.reduce((sum, modifier) => sum | MODIFIERS[modifier], 0);
+    const [code, windowsVirtualKeyCode, text] = KEYS[name] ?? [
+      /\d/.test(name) ? `Digit${name}` : `Key${name.toUpperCase()}`,
+      name.toUpperCase().charCodeAt(0),
+      name.toLowerCase(),
+    ];
+    const key = {
+      modifiers,
+      code,
+      windowsVirtualKeyCode,
+      key: KEYS[name] === undefined ? name.toLowerCase() : name === 'Space' ? ' ' : name,
+    };
+    const typed = text !== undefined && (modifiers & ~MODIFIERS.Shift) === 0;
+    await this.session.send('Input.dispatchKeyEvent', {
+      type: typed ? 'keyDown' : 'rawKeyDown',
+      ...key,
+      ...(typed && { text }),
+    });
+    await this.session.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+  }
+
+  /** Types into the focused element. */
+  type(text) {
+    return this.session.send('Input.insertText', { text });
+  }
+
+  /**
+   * Opens the log with the keybinding. The extension activates after the start, and until then
+   * the key does nothing, so it is pressed again; a second press only focuses the view.
+   */
+  async openLog() {
+    let pressed = 0;
+    const view = await until(
+      'the log view',
+      async () => {
+        const open = await this.findLog();
+        if (open === undefined && Date.now() - pressed > 5_000) {
+          pressed = Date.now();
+          await this.press('Mod+Alt+L');
+        }
+        return open;
+      },
+      60_000,
+    );
+    await view.loaded();
+    return view;
+  }
+
+  async findLog() {
+    for (const target of await this.targets()) {
+      if (target.type !== 'iframe' || !target.url.startsWith('vscode-webview:')) continue;
+      const id = new URL(target.url).searchParams.get('id');
+      const session = await connect(target.webSocketDebuggerUrl);
+      const view = new LogView(this, session, id);
+      const ready = await view.run((doc) => !!doc.getElementById('toolbar')).catch(() => false);
+      if (ready) return view;
+      session.close();
+    }
+    return undefined;
+  }
+
+  /** Waits for a quick pick or input box whose title matches. */
+  async quickInput(title) {
+    return until(`the quick input ${String(title)}`, async () => {
+      const [shown] = await this.workbench.texts('.quick-input-widget .quick-input-title');
+      return shown !== undefined && title.test(shown) && shown;
+    });
+  }
+
+  /** Labels of the open quick pick. */
+  quickPickLabels() {
+    return until('the choices', async () => {
+      const labels = await this.workbench.texts(
+        '.quick-input-list .monaco-list-row .quick-input-list-rows > .quick-input-list-row:first-child .label-name',
+      );
+      return labels.length > 0 && labels;
+    });
+  }
+
+  async choose(title, label) {
+    await this.quickInput(title);
+    await this.workbench.click('.quick-input-list .monaco-list-row .label-name', label);
+  }
+
+  /** Answers an input box; an empty text accepts the proposed value. */
+  async answerInput(title, text) {
+    await this.quickInput(title);
+    if (text !== '') {
+      await this.workbench.click('.quick-input-widget .quick-input-box input');
+      await this.press('Mod+A');
+      await this.type(text);
+    }
+    await this.press('Enter');
+  }
+
+  /** The open modal dialog: message, detail and buttons. */
+  dialog() {
+    return until('a modal dialog', () =>
+      this.workbench.run((doc) => {
+        const box = doc.querySelector('.monaco-dialog-box');
+        const text = (selector) => box?.querySelector(selector)?.textContent.trim() ?? '';
+        return (
+          box && {
+            message: text('.dialog-message-text'),
+            detail: text('.dialog-message-detail'),
+            buttons: [...box.querySelectorAll('.dialog-buttons .monaco-button')].map((button) =>
+              button.textContent.trim(),
+            ),
+          }
+        );
+      }),
+    );
+  }
+
+  async answerDialog(button) {
+    await this.workbench.click('.monaco-dialog-box .dialog-buttons .monaco-button', button);
+    await until('the dialog to close', () =>
+      this.workbench.run((doc) => !doc.querySelector('.monaco-dialog-box')),
+    );
+  }
+
+  /** Waits for a notification that matches and returns its text. */
+  notification(pattern) {
+    return until(`the notification ${String(pattern)}`, async () =>
+      (await this.workbench.texts('.notification-toast .notification-list-item-message')).find(
+        (text) => pattern.test(text),
+      ),
+    );
+  }
+
+  clickNotification(button) {
+    return this.workbench.click('.notification-toast .monaco-button', button);
+  }
+
+  /** Closes what a failed test may have left open, so that the next one starts clean. */
+  async dismiss(log) {
+    await until('menus and dialogs to close', async () => {
+      const open =
+        (await this.workbench.texts('.monaco-dialog-box, .quick-input-widget')).length > 0 ||
+        (log !== undefined && (await log.texts('.context-menu')).length > 0);
+      if (open) await this.press('Escape');
+      return !open;
+    });
+  }
+
+  async screenshot(file) {
+    const { data } = await this.session.send('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(file, Buffer.from(data, 'base64'));
+  }
+
+  /** Ends this VS Code only: over its own DevTools port, else by its process ID. */
+  async stop() {
+    if (this.code.exitCode === null && this.code.signalCode === null) {
+      try {
+        const version = await (await fetch(`http://127.0.0.1:${this.port}/json/version`)).json();
+        const browser = await connect(version.webSocketDebuggerUrl);
+        await browser.send('Browser.close').catch(() => undefined);
+      } catch {
+        // Not reachable; ended below.
+      }
+      const ended = await Promise.race([this.exited.then(() => true), sleep(10_000)]);
+      if (ended !== true) {
+        if (WINDOWS) {
+          execFileSync('taskkill', ['/pid', String(this.code.pid), '/T', '/F'], {
+            stdio: 'ignore',
+          });
+        } else {
+          this.code.kill('SIGKILL');
+        }
+        await this.exited;
+      }
+    }
+  }
+}
+
+/**
+ * Starts VS Code on `folder`. `settings` are added to the user settings; with `trusted: false`
+ * the window is in Restricted Mode.
+ */
+export async function launch(sandbox, folder, { settings = {}, trusted = true, env = {} } = {}) {
+  const executable = process.env.VSCODE_PATH || (await downloadAndUnzipVSCode('stable'));
+  const profile = mkdtempSync(join(sandbox.root, 'vscode-'));
+  const home = join(profile, 'home');
+  mkdirSync(home);
+  mkdirSync(join(profile, 'u', 'User'), { recursive: true });
+  writeFileSync(
+    join(profile, 'u', 'User', 'settings.json'),
+    JSON.stringify({
+      'workbench.startupEditor': 'none',
+      'workbench.enableExperiments': false,
+      'update.mode': 'none',
+      // Dialogs and menus in the page instead of those of the system, which cannot be driven.
+      'window.dialogStyle': 'custom',
+      'window.titleBarStyle': 'custom',
+      'window.menuStyle': 'custom',
+      'files.simpleDialog.enable': true,
+      'security.workspace.trust.startupPrompt': 'never',
+      ...settings,
+    }),
+  );
+  const childEnv = { ...gitEnv, HOME: home, ...env };
+  delete childEnv.ELECTRON_RUN_AS_NODE;
+  for (const key of Object.keys(childEnv)) if (key.startsWith('VSCODE_')) delete childEnv[key];
+
+  const port = await freePort();
+  const code = spawn(
+    executable,
+    [
+      folder,
+      `--extensionDevelopmentPath=${project}`,
+      `--user-data-dir=${join(profile, 'u')}`,
+      `--extensions-dir=${join(profile, 'x')}`,
+      `--shared-data-dir=${join(profile, 's')}`,
+      `--remote-debugging-port=${port}`,
+      '--disable-extensions',
+      ...(trusted ? ['--disable-workspace-trust'] : []),
+      '--disable-telemetry',
+      '--disable-crash-reporter',
+      '--use-inmemory-secretstorage',
+      '--skip-welcome',
+      '--skip-release-notes',
+      // The window may be covered by another one.
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+    ],
+    { env: childEnv, stdio: 'ignore' },
+  );
+  const app = new App(code, port);
+  try {
+    await app.start();
+  } catch (error) {
+    await app.stop();
+    throw error;
+  }
+  return app;
+}
+
+/** Wraps a test body: on a failure a screenshot is written to out/ui/. */
+export function withScreenshot(getApp, body) {
+  return async (context) => {
+    try {
+      await body(context);
+    } catch (error) {
+      const folder = join(project, 'out', 'ui');
+      mkdirSync(folder, { recursive: true });
+      const file = join(folder, `${context.name.replace(/[^\w]+/g, '-')}.png`);
+      await getApp()
+        ?.screenshot(file)
+        .then(() => console.error(`Screenshot: ${file}`))
+        .catch(() => undefined);
+      throw error;
+    }
+  };
+}

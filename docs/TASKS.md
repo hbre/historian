@@ -271,3 +271,35 @@ The flows of F14 to F18 in `ActionController`.
 Integration tests for the message flow (`test/integration/operations.test.ts`, with scripted dialogs in the test host), ACCEPTANCE.md for iteration 4, README and CHANGELOG.
 
 **Review R11** final acceptance. Done: the test hook stays out of reach outside `ExtensionMode.Test` (DESIGN names the exposure to co-loaded extensions in the test host), a failed "Apply without committing" says if its changes could not be removed, a failing reachability count of a tag is reported instead of read as zero, every acceptance criterion of iteration 4 is covered by a test or listed as manual in ACCEPTANCE.md.
+
+______________________________________________________________________
+
+## Wave 12: Automated acceptance
+
+The open items of ACCEPTANCE.md, sorted in [ACCEPTANCE-COVERAGE.md](ACCEPTANCE-COVERAGE.md). Order: T36 first, then T37 to T41 in any order.
+
+### [x] T36 Coverage list and UI driver
+
+Sort the open acceptance items; `test/ui/driver.mjs` with a first test, `npm run test:ui`.
+
+### [ ] T37 UI tests: keyboard, splitter, search, entry points
+
+Package 1 of the coverage list, with screenshots of the themes for a look by hand.
+
+### [ ] T38 UI tests: filters, view options, navigation, working tree
+
+Package 2.
+
+### [ ] T39 UI tests: menus and dialogs of the actions
+
+Package 3.
+
+### [ ] T40 UI tests: Restricted Mode and error cases
+
+Package 4.
+
+### [ ] T41 Large repository
+
+Package 5: extend `test/perf/`. Local only.
+
+**Review R14** after T37 to T41. Every new test must have been seen failing with a fault in the code.
