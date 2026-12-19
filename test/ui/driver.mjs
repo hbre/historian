@@ -6,7 +6,7 @@
 // Git configuration or running windows is touched. VSCODE_PATH = executable of an installed
 // VS Code; without it the stable version in .vscode-test/ is used (downloaded if missing).
 import { downloadAndUnzipVSCode } from '@vscode/test-electron';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -63,6 +63,13 @@ for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX']) 
 
 export function git(cwd, ...args) {
   return execFileSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' }).trim();
+}
+
+/** Runs a Git command that has to fail (a conflict) and returns what it printed. */
+export function gitFails(cwd, ...args) {
+  const run = spawnSync('git', args, { cwd, env: gitEnv, encoding: 'utf8' });
+  if (run.status === 0) throw new Error(`git ${args.join(' ')} did not fail`);
+  return `${run.stdout}${run.stderr}`;
 }
 
 /** A temporary directory with fixture repositories; `dispose` removes it. */
@@ -267,7 +274,9 @@ class LogView extends Surface {
 
   async chooseMenu(label) {
     const entry = (await this.menu()).find((item) => item.label === label);
-    if (entry === undefined) throw new Error(`The menu has no entry "${label}"`);
+    if (entry === undefined) {
+      throw new Error(`The menu has no entry "${label}" in ${JSON.stringify(await this.menu())}`);
+    }
     if (entry.disabled) throw new Error(`The menu entry "${label}" is disabled`);
     await this.click('.context-menu button', label);
   }
@@ -278,6 +287,7 @@ class App {
     this.code = code;
     this.port = port;
     this.exited = new Promise((done) => code.once('exit', done));
+    this.recorders = 0;
   }
 
   async targets() {
@@ -488,16 +498,161 @@ class App {
     await this.press('Enter');
   }
 
-  /** The open modal dialog: message, detail and buttons. */
+  /**
+   * Rows of the open quick pick: label, description and, in a multi-select, whether the row is
+   * checked.
+   */
+  pickRows() {
+    return until('the choices', async () => {
+      const rows = await this.workbench.run((doc) =>
+        [...doc.querySelectorAll('.quick-input-list .monaco-list-row')]
+          .filter((row) => row.getBoundingClientRect().height > 0)
+          .map((row) => ({
+            label: row.querySelector('.label-name')?.textContent.trim() ?? '',
+            description: row.querySelector('.label-description')?.textContent.trim() ?? '',
+            checked: row.getAttribute('aria-checked') === 'true',
+          })),
+      );
+      return rows.length > 0 && rows;
+    });
+  }
+
+  /** Toggles a row of a multi-select by a click on its label. */
+  async toggleRow(label) {
+    await this.workbench.click('.quick-input-list .monaco-list-row .label-name', label);
+  }
+
+  /** Presses "OK" of a multi-select. */
+  async acceptPick() {
+    await this.workbench.click('.quick-input-widget .quick-input-action .monaco-button', 'OK');
+  }
+
+  /** Text and the message below it (why it is not accepted) of the open input box. */
+  async inputState() {
+    return this.workbench.run((doc) => {
+      const input = doc.querySelector('.quick-input-widget .quick-input-box input');
+      const message = [...doc.querySelectorAll('.quick-input-widget .quick-input-message')]
+        .filter((element) => element.getBoundingClientRect().height > 0)
+        .map((element) => element.textContent.trim())
+        // The hint that shows while nothing is wrong is not a message about the input.
+        .filter((text) => !text.startsWith("Press 'Enter' to confirm"))
+        .join('');
+      return { value: input?.value, message };
+    });
+  }
+
+  /**
+   * Types into the open input box and waits until the box shows the text (the simple dialogs
+   * and the validation fill in a moment after opening), then returns its state once the message
+   * is the one `expectMessage` (a function of the message) accepts.
+   */
+  async typeInput(text, expectMessage = () => true) {
+    await this.workbench.click('.quick-input-widget .quick-input-box input');
+    await this.press('Mod+A');
+    await this.type(text);
+    return until(`the input to show "${text}"`, async () => {
+      const state = await this.inputState();
+      return state.value === text && expectMessage(state.message) && state;
+    });
+  }
+
+  /**
+   * Collects the text of every notification that appears from now on, also those that are gone
+   * before a poll would see them (a progress notification of a fast Git call).
+   */
+  async recordNotifications() {
+    const name = `__seen${++this.recorders}`;
+    await this.workbench.run((doc, key) => {
+      const seen = new Set();
+      globalThis[key] = seen;
+      const collect = () => {
+        for (const element of doc.querySelectorAll('.notification-list-item-message')) {
+          seen.add(element.textContent.trim());
+        }
+      };
+      collect();
+      new MutationObserver(collect).observe(doc.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    }, name);
+    return {
+      all: () => this.workbench.run((doc, key) => [...globalThis[key]], name),
+      /** Waits for a text that matches. */
+      async seen(pattern) {
+        return until(`the notification ${String(pattern)} to have been shown`, async () =>
+          (await this.all()).find((text) => pattern.test(text)),
+        );
+      },
+    };
+  }
+
+  /** The text on the clipboard, read by pasting into the command palette (and closing it). */
+  async clipboardText() {
+    await this.press('Mod+Shift+P');
+    const input = '.quick-input-widget .quick-input-box input';
+    await until('the command palette', async () => (await this.workbench.texts(input)).length > 0);
+    await this.press('Mod+V');
+    const value = await until('the pasted text', async () => {
+      const shown = await this.workbench.run(
+        (doc, query) => doc.querySelector(query)?.value,
+        input,
+      );
+      return typeof shown === 'string' && shown.length > 1 && shown;
+    });
+    await this.press('Escape');
+    return value.slice(1);
+  }
+
+  /** Workbench windows of this VS Code (the test instance), by title. */
+  async windows() {
+    return (await this.targets())
+      .filter((target) => target.type === 'page' && target.url.includes('workbench'))
+      .map((target) => target.title);
+  }
+
+  /**
+   * Stages a file of the Source Control view with the "+" of its row, which shows while the
+   * pointer is over the row. The view must be open.
+   */
+  async scmStage(name) {
+    const row = `.scm-view .monaco-list-row[aria-label^="${name}"]`;
+    await this.mouse(await this.workbench.point(row));
+    await this.workbench.click(`${row} .action-label[aria-label="Stage Changes"]`);
+  }
+
+  /** Names of the files listed in the Source Control view, each with its group. */
+  scmFiles() {
+    return this.workbench.run((doc) => {
+      let group = '';
+      const files = [];
+      for (const row of doc.querySelectorAll('.scm-view .monaco-list-row')) {
+        const name = row.querySelector('.resource-group .name')?.textContent;
+        if (name !== undefined) group = name;
+        else if (row.querySelector('.resource') !== null) {
+          files.push({ group, file: row.getAttribute('aria-label').split(',')[0] });
+        }
+      }
+      return files;
+    });
+  }
+
+  /** The open modal dialog: message, detail, both as `text`, and buttons. */
   dialog() {
     return until('a modal dialog', () =>
       this.workbench.run((doc) => {
         const box = doc.querySelector('.monaco-dialog-box');
-        const text = (selector) => box?.querySelector(selector)?.textContent.trim() ?? '';
+        // innerText keeps the line breaks of the message.
+        const text = (selector) => box?.querySelector(selector)?.innerText.trim() ?? '';
+        const message = text('.dialog-message-text');
+        const detail = text('.dialog-message-detail');
         return (
           box && {
-            message: text('.dialog-message-text'),
-            detail: text('.dialog-message-detail'),
+            message,
+            detail,
+            // A dialog without detail shows its message in the element of the detail.
+            text: [message, detail].filter(Boolean).join('\n'),
             buttons: [...box.querySelectorAll('.dialog-buttons .monaco-button')].map((button) =>
               button.textContent.trim(),
             ),
@@ -530,14 +685,18 @@ class App {
     return this.workbench.texts('.notification-toast .notification-list-item-message');
   }
 
-  /** Clicks a button of a toast, once the toast has stopped sliding in. */
+  /**
+   * Clicks a button of a toast, once the toast has stopped moving: it slides in, and it moves
+   * again when another toast above it (a progress notification) closes.
+   */
   async clickNotification(button) {
     let last;
+    let since = Date.now();
     const point = await until('the notification button to rest', async () => {
       const now = await this.workbench.point('.notification-toast .monaco-button', button);
-      const rests = last?.x === now.x && last?.y === now.y;
+      if (last?.x !== now.x || last?.y !== now.y) since = Date.now();
       last = now;
-      return rests && now;
+      return Date.now() - since >= 300 && now;
     });
     await this.mouse(point);
   }

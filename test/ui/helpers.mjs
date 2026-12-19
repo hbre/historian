@@ -1,6 +1,6 @@
 // Shared by the UI tests of Restricted Mode and the error cases (not a test file itself).
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { captureFailure, git, until } from './driver.mjs';
 
@@ -146,10 +146,22 @@ export async function checkActionMenus(app, log, repo, { enabled }) {
   assert.equal(await log.run((doc) => doc.getElementById('fetch').disabled), !enabled);
 }
 
-function openBadgeMenu(log, hash, name) {
-  return log
-    .click(`.commit-row[data-hash="${hash}"] .ref`, name, { button: 'right' })
-    .then(() => log.menu());
+/**
+ * Right-clicks the badge `name` of the commit and returns the entries of its menu. The menu of a
+ * badge starts with "Show log of <name>". The pointer is placed some milliseconds after the badge
+ * was located, and a reload of the list in between (the one that follows an action) rebuilds the
+ * rows, so the click can land on the row and open the menu of the commit instead; that menu is
+ * closed and the badge clicked again.
+ */
+export async function openBadgeMenu(log, hash, name) {
+  return until(`the menu of the badge ${name}`, async () => {
+    await log.click(`.commit-row[data-hash="${hash}"] .ref`, name, { button: 'right' });
+    const entries = await log.menu();
+    if (entries.some((entry) => entry.label === `Show log of ${name}`)) return entries;
+    await log.app.press('Escape');
+    await until('the menu to close', async () => (await log.texts('.context-menu')).length === 0);
+    return false;
+  });
 }
 
 /**
@@ -193,4 +205,215 @@ export async function openLogOfFile(app, file, title) {
     await captureFailure(app, 'openLogOfFile');
     throw error;
   }
+}
+
+// ---- Repositories of the preparation sections of ACCEPTANCE.md (iterations 2 and 4) ----
+
+/** A repository in a folder with a space in its name, as the Windows items ask for. */
+export function spacedRepo(sandbox, folder = 'hist actions') {
+  return sandbox.repo(`${folder}/repo`);
+}
+
+/**
+ * The bare remote of the preparations: `remote.git` next to the repository, `origin` pointing at
+ * it and fetched. Returns the path of the bare repository.
+ */
+export function addRemote(repo) {
+  const root = join(repo, '..');
+  git(root, 'clone', '-q', '--bare', 'repo', 'remote.git');
+  git(repo, 'remote', 'add', 'origin', '../remote.git');
+  git(repo, 'fetch', '-q');
+  return join(root, 'remote.git');
+}
+
+/**
+ * Preparation of iteration 2: the remote above, `main` tracking `origin/main`, `origin/HEAD`, and
+ * a branch `only-remote` that exists only on the remote (not fetched yet).
+ */
+export function addActionsRemote(repo) {
+  const remote = addRemote(repo);
+  git(repo, 'branch', '-q', '-u', 'origin/main', 'main');
+  git(repo, 'remote', 'set-head', 'origin', 'main');
+  git(remote, 'branch', 'only-remote', 'main');
+  return remote;
+}
+
+/** Commits a change of one file on the current branch and returns the new commit. */
+export function commitFile(repo, file, content, message) {
+  writeFileSync(join(repo, file), content);
+  git(repo, 'add', '--', file);
+  git(repo, 'commit', '-q', '-m', message);
+  return git(repo, 'rev-parse', 'HEAD');
+}
+
+/** Normalised for comparing paths of Git (slashes) with paths of the system (backslashes). */
+export function samePath(a, b) {
+  const norm = (p) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+  return process.platform === 'win32'
+    ? norm(a).toLowerCase() === norm(b).toLowerCase()
+    : norm(a) === norm(b);
+}
+
+/** The refs that Git lists for the remote, e.g. `heads/main` and `tags/v1.0`. */
+export function remoteRefs(repo, remote = 'origin') {
+  return git(repo, 'ls-remote', remote)
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.split('\t')[1].replace(/^refs\//, ''));
+}
+
+/** Right-clicks a badge and chooses an entry of its menu. */
+export async function chooseBadgeMenu(log, hash, name, label) {
+  await openBadgeMenu(log, hash, name);
+  await log.chooseMenu(label);
+}
+
+/** Clicks "Refresh" and waits until `ready` is truthy (a reload has no signal of its own). */
+export async function refresh(log, what, ready) {
+  await log.click('#refresh');
+  await until(what, ready);
+}
+
+/** Texts of the bar of a stopped operation and its buttons, or `undefined` while it is hidden. */
+export function operationBar(log) {
+  return log.run((doc) => {
+    const element = doc.getElementById('operation-bar');
+    if (element.hidden) return undefined;
+    return {
+      text: element.querySelector('.operation-text')?.textContent ?? '',
+      buttons: [...element.querySelectorAll('button')].map((button) => ({
+        label: button.textContent,
+        disabled: button.disabled,
+      })),
+    };
+  });
+}
+
+/** Waits for the bar to show, or (with `false`) to be hidden. */
+export function waitForBar(log, shown = true) {
+  return until(shown ? 'the operation bar' : 'the operation bar to be gone', async () => {
+    const bar = await operationBar(log);
+    return shown ? bar : bar === undefined;
+  });
+}
+
+/** Whether an operation is recorded in the Git directory of the repository. */
+export function operationInGit(repo, file) {
+  return existsSync(join(repo, '.git', file));
+}
+
+/** The refs of a repository with their objects; `restoreRepo` returns to this state. */
+export function snapshotRefs(repo) {
+  const lines = git(repo, 'for-each-ref', '--format=%(refname) %(objectname)');
+  return new Map(
+    lines
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.split(' ')),
+  );
+}
+
+/**
+ * Returns a repository to the state of `snapshot` (taken with `snapshotRefs` when it was clean on
+ * `main`), whatever a test left: linked worktrees, a stopped operation, other branches, tags,
+ * stashes, changes of the working tree. Remote refs of a bare repository are restored too.
+ */
+export function restoreRepo(repo, snapshot) {
+  const worktrees = git(repo, 'worktree', 'list', '--porcelain')
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length));
+  for (const path of worktrees.slice(1)) git(repo, 'worktree', 'remove', '--force', path);
+  git(repo, 'worktree', 'prune');
+  const gitDir = join(repo, '.git');
+  for (const [marker, command] of [
+    ['MERGE_HEAD', 'merge'],
+    ['CHERRY_PICK_HEAD', 'cherry-pick'],
+    ['REVERT_HEAD', 'revert'],
+    ['rebase-merge', 'rebase'],
+    ['rebase-apply', 'rebase'],
+  ]) {
+    if (existsSync(join(gitDir, marker))) git(repo, command, '--abort');
+  }
+  git(repo, 'checkout', '-q', '-f', 'main');
+  git(repo, 'reset', '-q', '--hard', snapshot.get('refs/heads/main'));
+  git(repo, 'clean', '-fdq');
+  git(repo, 'stash', 'clear');
+  const now = snapshotRefs(repo);
+  for (const [ref, sha] of now) {
+    if (!snapshot.has(ref)) {
+      if (ref.startsWith('refs/heads/')) git(repo, 'branch', '-q', '-D', ref.slice(11));
+      else git(repo, 'update-ref', '-d', ref);
+    } else if (snapshot.get(ref) !== sha) {
+      git(repo, 'update-ref', ref, snapshot.get(ref));
+    }
+  }
+  for (const [ref, sha] of snapshot) {
+    if (!now.has(ref)) git(repo, 'update-ref', ref, sha);
+  }
+}
+
+/** Restores the refs of a bare repository. */
+export function restoreBare(remote, snapshot) {
+  const now = snapshotRefs(remote);
+  for (const [ref] of now) if (!snapshot.has(ref)) git(remote, 'update-ref', '-d', ref);
+  for (const [ref, sha] of snapshot) if (now.get(ref) !== sha) git(remote, 'update-ref', ref, sha);
+}
+
+/** Texts of all badges of the list, sorted; changes whenever a ref appears or disappears. */
+export async function badgeSet(log) {
+  return (await log.texts('.ref')).sort().join('|');
+}
+
+/**
+ * The state every test of a file starts from: the repository (and its remote) as it was after
+ * the preparation, menus and dialogs closed, no toast, and the log reloaded.
+ */
+export async function resetState({ app, log, repo, snapshot, remote, remoteSnapshot, badges }) {
+  await app.dismiss(log);
+  restoreRepo(repo, snapshot);
+  if (remote !== undefined) restoreBare(remote, remoteSnapshot);
+  await app.clearNotifications();
+  await log.click('#refresh');
+  await until('the badges of the preparation', async () => (await badgeSet(log)) === badges);
+  await log.loaded();
+}
+
+/**
+ * Opens a menu again and again until `predicate(entries)` holds: the entries follow the state that
+ * the view receives after "Refresh", and that arrives in a message of its own. Each menu that does
+ * not match is closed first. Returns the entries that matched.
+ */
+export async function menuWhen(app, log, what, open, predicate) {
+  return until(what, async () => {
+    const entries = await open();
+    if (predicate(entries)) return entries;
+    await app.press('Escape');
+    await until('the menu to close', async () => (await log.texts('.context-menu')).length === 0);
+    return false;
+  });
+}
+
+/** Selects one or two commits (the second with the modifier) and opens the menu of the last. */
+export async function openMenuOfCommits(log, ...hashes) {
+  await log.clickCommit(hashes[0]);
+  for (const hash of hashes.slice(1)) await log.clickCommit(hash, { modifiers: ['Mod'] });
+  return log.openCommitMenu(hashes.at(-1));
+}
+
+/** The entries `[label, disabled]` of a menu. */
+export const labels = (entries) => entries.map((entry) => [entry.label, entry.disabled]);
+
+/**
+ * Clicks the tab of the log, so that the log is in front again after another editor or the
+ * Source Control view had the focus.
+ */
+export async function showLogTab(app, title = /^Log: /) {
+  await app.workbench.click('.tab', title);
+}
+
+/** Clicks "Refresh" and waits until the list is complete again (the click shows "loading…"). */
+export async function reloadLog(log) {
+  await log.click('#refresh');
+  await log.loaded();
 }
