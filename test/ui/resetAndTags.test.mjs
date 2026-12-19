@@ -358,6 +358,9 @@ test(
       assert.ok(remoteRefs(repo).includes('tags/multi-new'));
       assert.ok(!remoteRefs(repo, 'alpha').includes('tags/multi-new'));
 
+      // So many toasts in a short time would trip the spam protection of VS Code.
+      await app.clearNotifications();
+
       // The badge asks: origin first although alpha sorts before it.
       git(repo, 'tag', 'multi-badge', 'v1.0');
       await reloadLog(log);

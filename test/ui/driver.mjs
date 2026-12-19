@@ -37,6 +37,16 @@ const KEYS = {
   ArrowDown: ['ArrowDown', 40],
 };
 
+/**
+ * The buttons of a dialog in the order the extension names them, "Cancel" last, as Windows shows
+ * them. On macOS and Linux VS Code puts "Cancel" second and then reverses the row.
+ */
+function buttonsAsNamed(shown) {
+  if (WINDOWS || shown.length < 2) return shown;
+  const [primary, cancel, ...others] = [...shown].reverse();
+  return [primary, ...others, cancel];
+}
+
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Waits for a truthy result; an error of the probe counts as "not yet" and is reported. */
@@ -638,9 +648,12 @@ class App {
     });
   }
 
-  /** The open modal dialog: message, detail, both as `text`, and buttons. */
-  dialog() {
-    return until('a modal dialog', () =>
+  /**
+   * The open modal dialog: message, detail, both as `text`, and buttons (the same order on every
+   * platform, see `buttonsAsNamed`).
+   */
+  async dialog() {
+    const dialog = await until('a modal dialog', () =>
       this.workbench.run((doc) => {
         const box = doc.querySelector('.monaco-dialog-box');
         // innerText keeps the line breaks of the message.
@@ -660,6 +673,7 @@ class App {
         );
       }),
     );
+    return { ...dialog, buttons: buttonsAsNamed(dialog.buttons) };
   }
 
   async answerDialog(button) {
@@ -783,6 +797,8 @@ export async function launch(sandbox, folder, { settings = {}, trusted = true, e
       `--remote-debugging-port=${port}`,
       '--disable-extensions',
       ...(trusted ? ['--disable-workspace-trust'] : []),
+      // Else VS Code on macOS and Linux takes the PATH from the login shell, not from `env`.
+      '--force-disable-user-env',
       '--disable-telemetry',
       '--disable-crash-reporter',
       '--use-inmemory-secretstorage',
