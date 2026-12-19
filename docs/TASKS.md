@@ -246,9 +246,9 @@ Package 2.
 
 Package 3.
 
-### [ ] T40 UI tests: Restricted Mode and error cases
+### [x] T40 UI tests: Restricted Mode and error cases
 
-Package 4.
+Package 4. Two items stay open because of a finding, see the coverage list.
 
 ### [ ] T41 Large repository
 

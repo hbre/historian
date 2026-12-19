@@ -70,8 +70,8 @@ In the log of `/tmp/hist-demo`:
 A repository counts as trusted if the window is trusted **and** one of its workspace folders equals the repository, contains it, or lies inside it (real paths, `src/vscode/trust.ts`). In particular, trusting only a subfolder also trusts the parent repository including its `.git/config`. Untrusted repositories still show the log and the diff between commits; Git then fetches nothing.
 
 - [ ] **Window not trusted** ("Workspaces: Manage Workspace Trust", "Don't Trust"): the log and the internal diff work. "Diff (external)", "Compare entire commit externally" and "Compare with working tree" show "... not available in Restricted Mode" with "Manage Workspace Trust"; nothing starts.
-- [ ] **Repository outside the workspace:** in the trusted `hist-demo` window, open `/tmp/hist-other/README.md` (File, Open; choose "Open" if VS Code asks) and press `Cmd+Alt+L`. The log of `hist-other` shows, and the three actions above are blocked.
-- [ ] **Subfolder:** open only `/tmp/hist-demo/src` and trust it. The three actions work.
+- [x] **Repository outside the workspace:** in the trusted `hist-demo` window, open `/tmp/hist-other/README.md` (File, Open; choose "Open" if VS Code asks) and press `Cmd+Alt+L`. The log of `hist-other` shows, and the three actions above are blocked.
+- [x] **Subfolder:** open only `/tmp/hist-demo/src` and trust it. The three actions work.
 
 ## 6. Large repository (criterion 2)
 
@@ -95,8 +95,8 @@ Without commit-graph (`rm -f /tmp/hist-big/.git/objects/info/commit-graph; rm -r
 
 ## 7. Error cases and CI (F5, criterion 5)
 
-- [ ] `Cmd+Alt+L` in a folder without repository, and in a fresh `git init` folder: an understandable message, no empty or broken view.
-- [ ] **Git missing:** start a second instance with a `PATH` without Git: `env PATH=/nonexistent VSCODE_CLI=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --user-data-dir /tmp/hist-nogit /tmp/hist-demo`. (`VSCODE_CLI` keeps VS Code from reading `PATH` from the login shell). `Cmd+Alt+L` says that Git was not found.
+- [x] `Cmd+Alt+L` in a folder without repository, and in a fresh `git init` folder: an understandable message, no empty or broken view.
+- [x] **Git missing:** start a second instance with a `PATH` without Git: `env PATH=/nonexistent VSCODE_CLI=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --user-data-dir /tmp/hist-nogit /tmp/hist-demo`. (`VSCODE_CLI` keeps VS Code from reading `PATH` from the login shell). `Cmd+Alt+L` says that Git was not found.
 - [x] Locally: `VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:integration` passes. (2026-12-19 on Windows with the downloaded VS Code: 50 passing.)
 - [x] After the push, the CI run is green, including the integration tests on ubuntu, macos and windows. (2026-12-19, commit `bcdad4d`.)
 

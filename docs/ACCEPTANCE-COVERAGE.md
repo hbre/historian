@@ -37,9 +37,19 @@ Iteration 3, sections 1 to 6, except "Go to…" in the large repository. Logic p
 
 `test/ui/commitMenu.test.mjs` (T36) covers parts of these: the entries of the commit menu, an annotated tag, a hard reset with "Cancel" and "Reset". No item is complete with that alone.
 
-### Package 4 (T40)
+### Package 4 (T40): done, 6 of 8 items ticked
 
-Iteration 1, section 5 and the two open items of section 7; iteration 2, section 4; iteration 4, section 1, criterion 5. Existing integration tests run with Workspace Trust disabled, so a window that is not trusted has not been tested in a real VS Code.
+| Item                                             | Proof                                                                                                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Iteration 1, 5: repository outside the workspace | `restrictedMode.test.mjs` "the log of the other repository shows, and the three actions are blocked", with the control test in the workspace repository |
+| Iteration 1, 5: subfolder                        | `restrictedMode.test.mjs` "after trusting the subfolder the three actions work; before, they are refused"                                               |
+| Iteration 1, 7: no repository, fresh `git init`  | `errors.test.mjs`, first two tests                                                                                                                      |
+| Iteration 1, 7: Git missing                      | `errors.test.mjs` "Git is not on the PATH…"                                                                                                             |
+| Iteration 2, 4: both items                       | `restrictedActions.test.mjs`, menu tests and '"Refresh" enables "Fetch" and the entries…'                                                               |
+
+Open because of a finding: iteration 1, section 5, "Window not trusted", and iteration 4, section 1, criterion 5. Everything they say is proved for a log that is opened in a window that is not trusted (`restrictedMode.test.mjs`, `restrictedActions.test.mjs`).
+
+**Finding F-1 (open):** "Don't Trust" while a log is open leaves that log dead. "Fetch" and the entries of the writing actions stay enabled but do nothing, selecting a commit and "Refresh" stay on "Loading…", and `Ctrl+Alt+L` opens a second tab beside it. Nothing is written. Probable cause: VS Code restarts the extension host when trust is revoked, and the webview keeps running without its host.
 
 ### Package 5 (T41)
 

@@ -160,24 +160,31 @@ export async function openLogOfFile(app, file, title) {
   try {
     await app.press('Mod+O');
     await app.quickInput(/^Open File/);
-    // The dialog fills in the folder of the active file a moment after it has opened; text typed
-    // before that is replaced.
+    // The dialog fills in the folder of the active file when it has read it, which may replace
+    // text typed before; so the text is checked, typed again if it is gone, and only then accepted.
     const input = '.quick-input-widget .quick-input-box input';
+    const wanted = file.replace(/\\/g, '/');
+    const name = wanted.split('/').pop();
+    let accepted = 0;
     await until(
-      'the dialog to propose a folder',
-      async () =>
-        (await app.workbench.run((doc, query) => doc.querySelector(query)?.value, input)) !== '',
-    );
-    await app.press('Mod+A');
-    await app.type(file.replace(/\\/g, '/'));
-    await until('the path to be typed', async () => {
-      const value = await app.workbench.run((doc, query) => doc.querySelector(query)?.value, input);
-      return value.replace(/\\/g, '/') === file.replace(/\\/g, '/');
-    });
-    // The dialog checks the path while it is typed; an Enter before that does nothing.
-    const name = file.split(/[\\/]/).pop();
-    await app.pressUntil('Enter', 'the file to open', async () =>
-      (await app.workbench.texts('.tab.active')).includes(name),
+      'the file to open',
+      async () => {
+        if ((await app.workbench.texts('.tab.active')).includes(name)) return true;
+        const value = await app.workbench.run(
+          (doc, query) => doc.querySelector(query)?.value,
+          input,
+        );
+        if (value === undefined || value === null) return false;
+        if (value.replace(/\\/g, '/') !== wanted) {
+          await app.press('Mod+A');
+          await app.type(wanted);
+        } else if (Date.now() - accepted > 2_000) {
+          accepted = Date.now();
+          await app.press('Enter');
+        }
+        return false;
+      },
+      60_000,
     );
     await app.pressUntil('Mod+Alt+L', 'the log of the file', () => app.findLog(title));
     return await app.openLog(title);
