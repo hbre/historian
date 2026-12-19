@@ -234,9 +234,9 @@ The open items of ACCEPTANCE.md, sorted in [ACCEPTANCE-COVERAGE.md](ACCEPTANCE-C
 
 Sort the open acceptance items; `test/ui/driver.mjs` with a first test, `npm run test:ui`.
 
-### [ ] T37 UI tests: keyboard, splitter, search, entry points
+### [x] T37 UI tests: keyboard, splitter, search, entry points
 
-Package 1 of the coverage list, with screenshots of the themes for a look by hand.
+Package 1 of the coverage list, with screenshots of the themes for a look by hand. Run on macOS. The item "Theme" stays open for that look; the findings F-2 and F-3 are not fixed.
 
 ### [ ] T38 UI tests: filters, view options, navigation, working tree
 

@@ -22,9 +22,33 @@ The two items are iteration 1, section 7: the local run of the integration tests
 
 "Logic proved" means that unit or integration tests cover the result, and only the way through the real user interface is missing.
 
-### Package 1 (T37)
+### Package 1 (T37): done, 5 of 6 items ticked
 
-Iteration 1, section 4, all six items. The models are covered (`listModel.test.ts`, `launchService.test.ts`), the DOM and the keys are not. Theme: the test switches the themes and writes screenshots; a person judges them.
+Iteration 1, section 4. Run of 2026-12-19 on macOS with VS Code 1.151.1: the six files three times in a row and all 87 UI tests once (in three groups at the same time), all pass. Before that, the hard reset of `commitMenu.test.mjs` failed in every run, also without the new tests: VS Code left out its toast after several messages in a short time (the message was in the notification center). The test now clears the notifications first, as the other files do. Not run on Windows and Linux yet. Fault check: every test was seen failing with a fault in a copy of `src/`, one fault at a time, 25 in all.
+
+| Item                        | Proof                                                                                                                                                                                                 |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keyboard                    | `keyboard.test.mjs`: both lists, also where they have to scroll; `Enter`; both menus closed with `Escape`, a click in the view and a click in the Explorer                                            |
+| Splitter                    | `splitter.test.mjs`: mouse, arrow keys, both ends, hidden tab                                                                                                                                         |
+| Search and scope            | `search.test.mjs`; the lists are compared with `git log`                                                                                                                                              |
+| Entry points                | `entryPoints.test.mjs`, each way without an open log                                                                                                                                                  |
+| `historian.openInNewWindow` | `newWindow.test.mjs`: switched on and off in the settings editor                                                                                                                                      |
+| Theme (open)                | `themes.test.mjs` proves that every color follows the theme without a reload. Whether all is readable is for a person to judge, on `out/ui/theme-*.png` (four themes, each plain and with both menus) |
+
+Limits of these tests:
+
+- The pointer stays inside the view while the splitter is dragged. DevTools sends an event to what is under the pointer, so a release outside of the view cannot be tested.
+- The branch selector is operated with the keyboard (first letter of the entry), because its open list is drawn by the system.
+
+**Finding F-2 (open):** in "Dark High Contrast" some states cannot be seen. Steps: open the log, choose the theme, select a commit, open its menu. Evidence: `theme-dark-high-contrast.png` and `theme-dark-high-contrast-commit-menu.png`.
+
+- The selected commit has no background (computed `rgba(0, 0, 0, 0)`). Only its date and hash are slightly brighter.
+- The menu entry with the focus has none either, so the arrow keys move through the menu without a visible sign.
+- The badges of branches and remote branches have a black background or border on black and look like plain text. Those of tags are fine.
+
+The theme has no background colors for these; `styles.css` uses only those and no outline such as `--vscode-contrastActiveBorder`. The rules of the file list are the same as those of the commit list.
+
+**Finding F-3 (open):** "Go to…", "←" and "→" in the toolbar do not follow the theme. Steps: open the log in a dark theme. "Go to…" is a white button between dark ones (all dark screenshots, e.g. `theme-dark-modern.png`). `styles.css` has no rule for `#go-to`, `#nav-back` and `#nav-forward` (nor for `#go-to-cancel`, the "Cancel" that shows while a search runs), so they look as the browser draws them.
 
 ### Package 2 (T38)
 
