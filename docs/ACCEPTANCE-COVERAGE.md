@@ -65,19 +65,19 @@ Run of 2026-12-19 on macOS with VS Code 1.151.1: all 65 UI tests pass. Fault che
 
 Open: iteration 4, section 6, Windows. The tests cover it (folders with spaces, `Grüße.txt`, `readme.md` in the way of `README.md`), but no run on Windows is recorded.
 
-### Package 4 (T40): done, 6 of 8 items ticked
+### Package 4 (T40): done, all 8 items ticked
 
-| Item                                             | Proof                                                                                                                                                   |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Iteration 1, 5: repository outside the workspace | `restrictedMode.test.mjs` "the log of the other repository shows, and the three actions are blocked", with the control test in the workspace repository |
-| Iteration 1, 5: subfolder                        | `restrictedMode.test.mjs` "after trusting the subfolder the three actions work; before, they are refused"                                               |
-| Iteration 1, 7: no repository, fresh `git init`  | `errors.test.mjs`, first two tests                                                                                                                      |
-| Iteration 1, 7: Git missing                      | `errors.test.mjs` "Git is not on the PATH…"                                                                                                             |
-| Iteration 2, 4: both items                       | `restrictedActions.test.mjs`, menu tests and '"Refresh" enables "Fetch" and the entries…'                                                               |
+| Item                                             | Proof                                                                                                                                                                              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Iteration 1, 5: repository outside the workspace | `restrictedMode.test.mjs` "the log of the other repository shows, and the three actions are blocked", with the control test in the workspace repository                            |
+| Iteration 1, 5: subfolder                        | `restrictedMode.test.mjs` "after trusting the subfolder the three actions work; before, they are refused"                                                                          |
+| Iteration 1, 7: no repository, fresh `git init`  | `errors.test.mjs`, first two tests                                                                                                                                                 |
+| Iteration 1, 7: Git missing                      | `errors.test.mjs` "Git is not on the PATH…"                                                                                                                                        |
+| Iteration 2, 4: both items                       | `restrictedActions.test.mjs`, menu tests and '"Refresh" enables "Fetch" and the entries…'                                                                                          |
+| Iteration 1, 5: window not trusted               | `restrictedMode.test.mjs` "the window is not trusted" (log opened afterwards), `trustRevoked.test.mjs` "the log of the workspace is open when trust is revoked"                    |
+| Iteration 4, 1, criterion 5                      | `restrictedActions.test.mjs` "the window is not trusted", `trustRevoked.test.mjs` "the open log works on in Restricted Mode…" and "a cherry-pick is stopped when trust is revoked" |
 
-Open because of a finding: iteration 1, section 5, "Window not trusted", and iteration 4, section 1, criterion 5. Everything they say is proved for a log that is opened in a window that is not trusted (`restrictedMode.test.mjs`, `restrictedActions.test.mjs`).
-
-**Finding F-1 (open):** "Don't Trust" while a log is open leaves that log dead. "Fetch" and the entries of the writing actions stay enabled but do nothing, selecting a commit and "Refresh" stay on "Loading…", and `Ctrl+Alt+L` opens a second tab beside it. Nothing is written. Probable cause: VS Code restarts the extension host when trust is revoked, and the webview keeps running without its host.
+**Finding F-1 (fixed):** "Don't Trust" while a log was open left that log dead: "Fetch" and the entries of the writing actions stayed enabled but did nothing, selecting a commit and "Refresh" stayed on "Loading…", and `Ctrl+Alt+L` opened a second tab beside it. Nothing was written. Cause, proved in VS Code 1.151.1: when trust is revoked, VS Code stops the extension host and starts a new one (another process), while the webview stays open (same ID) without a host. Fix: the new host puts a new log in the place of such a tab (DESIGN "Restart of the extension host"). The selection and the filter of the old log are lost. Every test of `trustRevoked.test.mjs` was seen failing without the fix.
 
 ### Package 5 (T41)
 

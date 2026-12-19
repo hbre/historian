@@ -65,6 +65,7 @@ src/
     uriHandler.ts
     launchService.ts         globalState, openFolder, request execution
     panelManager.ts          one panel per (repo, path)
+    orphanedLogs.ts          replaces log tabs that lost their extension host
     detailController.ts      detail area and context menu messages (T11)
     logPanel.ts              webview host, message routing
     diffService.ts           internal/external
@@ -352,6 +353,13 @@ Implementation (T08):
 - `showLog` takes the repo of the active file, otherwise of the first workspace folder that is in a repo. `showFileLog` treats a symlink as the tracked link, unless only its target is in a repo.
 - On window focus, `checkPending` runs at once and again after 1 s, because the stored request may reach the other window's `globalState` after the focus event.
 - Panels use `retainContextWhenHidden`. Closing a panel aborts its running Git calls.
+
+Restart of the extension host (F-1): VS Code stops the host and starts a new one when Workspace Trust is revoked (also with "Restart Extension Host"). The webviews stay open, but their host is gone, and the API has no way to take over a webview that is already running (a `WebviewPanelSerializer` is only asked for tabs that were restored and not shown yet). `OrphanedLogs` (`src/vscode/orphanedLogs.ts`, no `vscode` import) therefore replaces them:
+
+- The open logs (repository, path) are stored in `workspaceState` (`historian.openLogs`) whenever one is opened or closed, not when the host closes them all.
+- A log tab (`TabInputWebview` of our view type) whose title no panel of this host has is orphaned. A visible one is replaced on activation; a hidden one when it is selected (`tabGroups.onDidChangeTabs`) or its log is opened, because a new panel always comes to the front of its group. The new panel opens in the same column, takes the focus only if the group had it, and is not moved by `historian.openInNewWindow`.
+- The API tells only the title of a webview tab. If it does not name exactly one stored log (two repositories of the same name), the tab is closed instead of showing a log that may be the wrong one.
+- View options are stored anyway; filter, selection and history of the old log are lost.
 
 Activity bar and Source Control (F1.5, F1.6): both call `historian.showRepositoryLog`, hidden in the command palette. It takes the URI of a tree entry or the `SourceControl` that VS Code passes to `scm/title` and `scm/sourceControl`; without an argument it behaves like `showLog`. The menu entries are limited to `scmProvider == git`. The view lists only repositories that contain a workspace folder (no nested repositories or submodules) and reloads when the folders change or the view becomes visible.
 

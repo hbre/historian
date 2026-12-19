@@ -58,6 +58,7 @@ function setup(
   config: Partial<HistorianConfig> = {},
   git = fakeRunner(gitReply),
   extra: Partial<PanelManagerDeps> = {},
+  inPlace?: boolean,
 ) {
   const { runner, calls } = git;
   const panels: {
@@ -105,6 +106,7 @@ function setup(
         moveToNewWindow: async () => fake.moved++,
         onDidDispose: (listener) => (disposed = listener),
         dispose: () => fake.close(),
+        inPlace,
       };
       return handle;
     },
@@ -152,6 +154,31 @@ describe('PanelManager', () => {
     manager.dispose();
     await manager.show({ repo: '/x/repo', path: 'a' });
     expect(panels).toHaveLength(4);
+  });
+
+  it('reports the open views, but not that all are closed with the extension host', async () => {
+    const reported: unknown[] = [];
+    const { manager, panels } = setup({}, undefined, {
+      onOpenChanged: (open) => reported.push(open),
+    });
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    panels[0]?.close();
+    const file = { repo: '/x/repo', path: 'a' };
+    expect(reported).toEqual([[{ repo: '/x/repo' }], [{ repo: '/x/repo' }, file], [file]]);
+    manager.dispose();
+    expect(reported).toHaveLength(3);
+  });
+
+  it('does not move a view that took the place of another one', async () => {
+    const { manager, panels } = setup({ openInNewWindow: true }, undefined, {}, true);
+    await manager.show({ repo: '/x/repo' });
+    panels[0]?.send({ type: 'ready' });
+    await flush();
+    expect(panels[0]?.posted.some((m) => m.type === 'commits')).toBe(true);
+    expect(panels[0]?.moved).toBe(0);
+    manager.dispose();
   });
 
   it('knows the repositories that have an open view', async () => {

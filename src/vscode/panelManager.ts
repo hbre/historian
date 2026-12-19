@@ -26,6 +26,8 @@ export interface PanelHandle {
   reveal(): void;
   /** Whether this is the active editor (the one with the focus in its group). */
   readonly active: boolean;
+  /** It took the place of a tab without a host (`OrphanedLogs`) and stays there. */
+  readonly inPlace?: boolean;
   /** Moves the panel, which must be the active editor, into its own window. */
   moveToNewWindow(): PromiseLike<unknown>;
   onDidDispose(listener: () => void): unknown;
@@ -67,6 +69,8 @@ export interface PanelManagerDeps {
   pickRefs?: (repo: string, selected: readonly string[]) => Promise<string[] | undefined>;
   /** "Go to…" of a repository (SPEC F13.3). */
   goTo?: (repo: string) => GoToHost;
+  /** A view was opened or closed; not called while all are closed by `dispose`. */
+  onOpenChanged?: (open: LaunchRequest[]) => void;
 }
 
 /** `Log: <repo-name>` or `Log: <file>` (SPEC F2.1). */
@@ -170,6 +174,8 @@ export function createCommitSource(
 
 export class PanelManager {
   private readonly panels = new Map<string, PanelHandle>();
+  private readonly requests = new Map<string, LaunchRequest>();
+  private disposing = false;
 
   constructor(private readonly deps: PanelManagerDeps) {}
 
@@ -224,20 +230,31 @@ export class PanelManager {
       goTo: this.deps.goTo && this.deps.goTo(repo),
       pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected)),
       // Not before: a webview that is moved while it still loads stays blank in the new window.
-      onReady: config.openInNewWindow
-        ? () => {
-            // The command moves the active editor; another one may have been opened meanwhile.
-            panel.reveal();
-            void panel.moveToNewWindow();
-          }
-        : undefined,
+      onReady:
+        config.openInNewWindow && panel.inPlace !== true
+          ? () => {
+              // The command moves the active editor; another one may have been opened meanwhile.
+              panel.reveal();
+              void panel.moveToNewWindow();
+            }
+          : undefined,
     });
     this.panels.set(key, panel);
+    this.requests.set(key, path === undefined ? { repo } : { repo, path });
     panel.onDidDispose(() => {
       this.panels.delete(key);
+      this.requests.delete(key);
       logPanel.dispose();
       abort.abort();
+      this.reportOpen();
     });
+    this.reportOpen();
+  }
+
+  private reportOpen(): void {
+    if (!this.disposing) {
+      this.deps.onOpenChanged?.([...this.requests.values()]);
+    }
   }
 
   /** Sends `Alt+Left`/`Alt+Right` to the active view; without one nothing happens. */
@@ -253,6 +270,7 @@ export class PanelManager {
 
   /** Closes all views. */
   dispose(): void {
+    this.disposing = true;
     for (const panel of [...this.panels.values()]) {
       panel.dispose();
     }

@@ -69,7 +69,7 @@ In the log of `/tmp/hist-demo`:
 
 A repository counts as trusted if the window is trusted **and** one of its workspace folders equals the repository, contains it, or lies inside it (real paths, `src/vscode/trust.ts`). In particular, trusting only a subfolder also trusts the parent repository including its `.git/config`. Untrusted repositories still show the log and the diff between commits; Git then fetches nothing.
 
-- [ ] **Window not trusted** ("Workspaces: Manage Workspace Trust", "Don't Trust"): the log and the internal diff work. "Diff (external)", "Compare entire commit externally" and "Compare with working tree" show "... not available in Restricted Mode" with "Manage Workspace Trust"; nothing starts.
+- [x] **Window not trusted** ("Workspaces: Manage Workspace Trust", "Don't Trust"): the log and the internal diff work. "Diff (external)", "Compare entire commit externally" and "Compare with working tree" show "... not available in Restricted Mode" with "Manage Workspace Trust"; nothing starts.
 - [x] **Repository outside the workspace:** in the trusted `hist-demo` window, open `/tmp/hist-other/README.md` (File, Open; choose "Open" if VS Code asks) and press `Cmd+Alt+L`. The log of `hist-other` shows, and the three actions above are blocked.
 - [x] **Subfolder:** open only `/tmp/hist-demo/src` and trust it. The three actions work.
 
@@ -260,7 +260,7 @@ A conflict to resolve: `git -C /tmp/hist-iter4/repo switch -c work v0.1`. Cherry
 5. **In Restricted Mode none of these actions can be triggered.**
    - Auto: 'in a repository outside the workspace none of these actions can start' (nine messages: all three message types, no dialog, repository unchanged; "Open Source Control" needs no trust) and 'messages with unknown commits, unknown badges or the same commit twice are ignored'.
    - Unit: `actionController.test.ts` (untrusted session), `operationBar.test.ts` (disabled buttons).
-   - [ ] Manual: "Workspaces: Manage Workspace Trust", "Don't Trust": the commit and tag menu entries and the buttons "Continue", "Skip", "Abort" are disabled and the bar says so; "Open Source Control" works.
+   - [x] Manual: "Workspaces: Manage Workspace Trust", "Don't Trust": the commit and tag menu entries and the buttons "Continue", "Skip", "Abort" are disabled and the bar says so; "Open Source Control" works.
 
 ## 2. Menus and the bar (F14.1, F15.1, F16.1, F17.1, F18.1)
 

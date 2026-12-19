@@ -100,7 +100,7 @@ describe('after trusting the window', () => {
   after(() => app?.stop());
 
   test(
-    '"Refresh" enables "Fetch" and the entries; after "Don\'t Trust" a new log has them disabled',
+    '"Refresh" enables "Fetch" and the entries',
     ui(async () => {
       await checkActionMenus(app, log, repo, { enabled: false });
 
@@ -110,17 +110,6 @@ describe('after trusting the window', () => {
         log.run((doc) => !doc.getElementById('fetch').disabled),
       );
       await checkActionMenus(app, log, repo, { enabled: true });
-
-      // VS Code restarts the extension host when trust is revoked, which leaves the open log without
-      // its host; a log that is opened afterwards is in Restricted Mode again.
-      await app.manageTrust("Don't Trust");
-      await app.press('Mod+W');
-      await until(
-        'the log tab to close',
-        async () => (await app.workbench.texts('.tab')).length === 0,
-      );
-      log = await app.openLog();
-      await checkActionMenus(app, log, repo, { enabled: false });
     }),
   );
 });

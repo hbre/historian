@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: a log that was open when the window lost its trust ("Don't Trust") stopped working, and the shortcut opened a second one. It is replaced by a working log in Restricted Mode.
 - Cherry-pick and revert from the commit menu (one or two commits; as a commit, with the origin recorded, or without committing). Confirmations for merge commits and for a revert of a commit that is not on the branch.
 - Operation bar above the list while a cherry-pick or revert is in progress (also one started elsewhere): "Open Source Control", "Continue", "Skip", "Abort". "Abort" and "Undo" ask first and list what they discard.
 - "Reset <branch> to this…" (mixed, soft, hard): names the commits that become unreachable and the files that lose their contents, offers "Stash, then Reset", and shows the old and new commit with "Copy old hash".
