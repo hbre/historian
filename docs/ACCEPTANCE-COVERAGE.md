@@ -30,12 +30,24 @@ Iteration 1, section 4, all six items. The models are covered (`listModel.test.t
 
 Iteration 3, sections 1 to 6, except "Go to…" in the large repository. Logic proved for most of it (`filters.test.ts`, `logView.test.ts`, `gitServiceRanges.test.ts`, `lookups.test.ts`, `detail.test.ts`). Not covered by anything yet: that `Alt+Left` does not also trigger the navigation of the editor, pasting a hash, and that view options survive a reload of the window. Section 6 is done by running the package on Windows.
 
-### Package 3 (T39)
+### Package 3 (T39): done, 26 of 27 items ticked
 
-- Iteration 2, sections 1 to 3 (12 items). Logic proved (`actionController.test.ts`, `gitActions*.test.ts`).
-- Iteration 4, section 1 except Restricted Mode, section 2, and the rest of sections 3 to 5: two commits, menu of "Reset", a name rejected while typing, several remotes. Section 6, Windows.
+Run of 2026-12-19 on macOS with VS Code 1.151.1: all 65 UI tests pass.
 
-`test/ui/commitMenu.test.mjs` (T36) covers parts of these: the entries of the commit menu, an annotated tag, a hard reset with "Cancel" and "Reset". No item is complete with that alone.
+| Item                                           | Proof                                                                                                                |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Iteration 2, 1: all five items                 | `switchAndFetch.test.mjs`                                                                                            |
+| Iteration 2, 2: all three items                | `worktree.test.mjs`                                                                                                  |
+| Iteration 2, 3: all four items                 | `deleteBranch.test.mjs`                                                                                              |
+| Iteration 4, 1: criteria 1 and 3               | `cherryPick.test.mjs`, the tests of the conflict, of "Abort" and of "Apply without committing"                       |
+| Iteration 4, 1: criteria 2 and 4               | `resetAndTags.test.mjs` "a hard reset names…", the tests of "New tag here…", "Push tag to origin…" and "Delete tag…" |
+| Iteration 4, 2: menus (three items)            | `actionMenus.test.mjs`                                                                                               |
+| Iteration 4, 2: bar (two items)                | `cherryPick.test.mjs` "a cherry-pick started in a terminal…", "during a merge…", "during a rebase…"                  |
+| Iteration 4, 3: two commits                    | `cherryPick.test.mjs` "two commits are cherry-picked…", "two commits are reverted…"                                  |
+| Iteration 4, 4: pick of "Reset"                | `resetAndTags.test.mjs` "the pick lists…", "only the current branch can be reset…"                                   |
+| Iteration 4, 5: name rejected, several remotes | `resetAndTags.test.mjs` "…rejects an existing or invalid name…", both tests "with several remotes…"                  |
+
+Open: iteration 4, section 6, Windows. The tests cover it (folders with spaces, `Grüße.txt`, `readme.md` in the way of `README.md`), but no run on Windows is recorded.
 
 ### Package 4 (T40): done, 6 of 8 items ticked
 

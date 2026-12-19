@@ -124,24 +124,24 @@ cd /tmp/hist-actions && git clone -q --bare repo remote.git && git -C repo remot
 
 ## 1. Fetch and switch
 
-- [ ] "Fetch" shows a progress notification; the badge `origin/only-remote` appears.
-- [ ] Right-click the badge `origin/only-remote`: "Switch to only-remote (tracking origin/only-remote)". Afterwards the local branch is current and `git status -sb` names the upstream (criterion 1).
-- [ ] The current branch has "Switch to" and "Delete branch…" disabled.
-- [ ] Switch to `main`. Edit `src/main.txt` without committing and switch to `feature`: "Stash, Switch and Restore" is offered. Cancel changes nothing; accepting keeps the edit, or keeps the stash and says so (criterion 2).
-- [ ] Right-click a tag badge or a commit, "Check out (detached)", then "New branch here…" with and without switching. An existing or invalid name is rejected while typing.
+- [x] "Fetch" shows a progress notification; the badge `origin/only-remote` appears.
+- [x] Right-click the badge `origin/only-remote`: "Switch to only-remote (tracking origin/only-remote)". Afterwards the local branch is current and `git status -sb` names the upstream (criterion 1).
+- [x] The current branch has "Switch to" and "Delete branch…" disabled.
+- [x] Switch to `main`. Edit `src/main.txt` without committing and switch to `feature`: "Stash, Switch and Restore" is offered. Cancel changes nothing; accepting keeps the edit, or keeps the stash and says so (criterion 2).
+- [x] Right-click a tag badge or a commit, "Check out (detached)", then "New branch here…" with and without switching. An existing or invalid name is rejected while typing.
 
 ## 2. New worktree (criterion 3)
 
-- [ ] "New worktree here…" on a commit: pick a branch or "New branch…"; the proposed path is `<repo>/.worktrees/<branch>` and can be edited. The notification offers "Open in New Window" and "Copy Path". `git status` stays clean.
-- [ ] With `historian.worktreeLocation` = `sibling`, also from a log of the linked worktree: the folder is `../repo--<branch>`.
-- [ ] A branch that is checked out in a worktree: "Switch to" reports it and "Open Worktree" opens it.
+- [x] "New worktree here…" on a commit: pick a branch or "New branch…"; the proposed path is `<repo>/.worktrees/<branch>` and can be edited. The notification offers "Open in New Window" and "Copy Path". `git status` stays clean.
+- [x] With `historian.worktreeLocation` = `sibling`, also from a log of the linked worktree: the folder is `../repo--<branch>`.
+- [x] A branch that is checked out in a worktree: "Switch to" reports it and "Open Worktree" opens it.
 
 ## 3. Delete (criterion 4)
 
-- [ ] Delete a pushed, merged branch with both sides selected: no further question.
-- [ ] Delete an unmerged branch: one warning with the number of lost commits; Cancel keeps both sides.
-- [ ] `origin/main` is not preselected and needs its own confirmation.
-- [ ] Delete a branch that is checked out in a clean worktree: the worktree is removed after a confirmation; with an uncommitted file it is refused.
+- [x] Delete a pushed, merged branch with both sides selected: no further question.
+- [x] Delete an unmerged branch: one warning with the number of lost commits; Cancel keeps both sides.
+- [x] `origin/main` is not preselected and needs its own confirmation.
+- [x] Delete a branch that is checked out in a clean worktree: the worktree is removed after a confirmation; with an uncommitted file it is refused.
 
 ## 4. Restricted Mode (criterion 5)
 
