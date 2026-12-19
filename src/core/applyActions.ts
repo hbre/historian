@@ -34,6 +34,7 @@ import {
   isAncestor,
   revParseCommit,
   sortedByDate,
+  stagedChanges,
   trackedChanges,
   unmergedFiles,
 } from './gitArgs';
@@ -179,18 +180,28 @@ export class ApplyActions {
   /**
    * "Undo" after conflicts of an action without committing (F16.3): `reset --merge` back to HEAD.
    * Safe only right after such a conflict, because the tree had no changes to tracked files
-   * before the action; offer it from that message only, after a confirmation. Changes the user
-   * made later to files the action did not touch survive.
+   * before the action; offer it from that message only, after a confirmation. `actionChanged` is
+   * `ApplyConflict.changed` of that conflict: `reset --merge` also drops staged changes, so undo
+   * refuses if a file outside it has staged changes now (the user staged it after the conflict).
+   * Unstaged changes the user made later to files the action did not touch survive.
    *
    * @throws OperationInProgress (use "Abort" there), HeadMoved, ActionError if there is nothing
-   *   to undo
+   *   to undo or other staged changes would be lost
    */
-  async undo(expectedHead?: string): Promise<void> {
+  async undo(actionChanged: readonly string[], expectedHead?: string): Promise<void> {
     assertNoOperation(await this.operationState());
     await this.assertHead(expectedHead);
     const [changed, unmerged] = await Promise.all([this.changedFiles(), this.unresolvedFiles()]);
     if (changed.length === 0 && unmerged.length === 0) {
       throw new ActionError('There is nothing to undo.');
+    }
+    const own = new Set(actionChanged);
+    const foreign = (await this.stagedFiles()).filter((file) => !own.has(file));
+    if (foreign.length > 0) {
+      throw new ActionError(
+        `Undo would also discard staged changes that the action did not make: ` +
+          `${foreign.join(', ')}. Unstage or commit them first.`,
+      );
     }
     await this.write(writes.resetMerge());
   }
@@ -322,7 +333,8 @@ export class ApplyActions {
     switch (classifyApplyFailure(stderr)) {
       case 'conflict': {
         const files = await this.unresolvedFiles();
-        return new ApplyConflict(operation, !noCommit, files, stderr);
+        const changed = noCommit ? [...new Set([...(await this.stagedFiles()), ...files])] : files;
+        return new ApplyConflict(operation, !noCommit, files, stderr, changed);
       }
       case 'empty':
         return new EmptyResult(operation, stderr);
@@ -425,6 +437,11 @@ export class ApplyActions {
 
   private changedFiles(): Promise<string[]> {
     return this.read(trackedChanges()).then(splitNul);
+  }
+
+  /** Files whose index differs from HEAD (also unresolved files). */
+  private stagedFiles(): Promise<string[]> {
+    return this.read(stagedChanges()).then(splitNul);
   }
 
   private unresolvedFiles(): Promise<string[]> {

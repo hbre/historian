@@ -329,6 +329,28 @@ describe('delete', () => {
     expect(git(repo, 'tag', '--list')).toBe('v1');
   });
 
+  it('does not delete a local tag that moved while the remotes were deleted (lease)', async () => {
+    const { oid } = await tags.createTag(head(), 'v1');
+    await tags.pushTag('v1', 'origin');
+    const second = commit(repo, 'two.txt', 'two\n');
+    let pushes = 0;
+    const racing = {
+      run: async (args, options) => {
+        const out = await runner.run(args, options);
+        if (args.includes('push') && pushes++ === 0) git(repo, 'tag', '-f', 'v1', second);
+        return out;
+      },
+    } as Runner;
+    const error = await rejection<ActionError>(
+      new TagActions(repo, racing).deleteTag('v1', {
+        local: oid,
+        remotes: [{ remote: 'origin', oid }],
+      }),
+    );
+    expect(error.message).toContain('It was deleted on origin.');
+    expect(git(repo, 'rev-parse', 'refs/tags/v1')).toBe(second);
+  });
+
   it('treats a tag that vanished from the remote as changed', async () => {
     const { oid } = await tags.createTag(head(), 'v1');
     await tags.pushTag('v1', 'origin');

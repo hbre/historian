@@ -265,7 +265,10 @@ describe('tags', () => {
 
     await run(write.pushDeleteTag('origin', 'v1', second));
     expect((await run(write.lsRemoteTag('origin', 'v1'))).trim()).toBe('');
-    await run(write.deleteTag('v1'));
+    // The local tag is leased as well: not deleted at another object.
+    expect(await failure(write.deleteTag('v1', second))).toMatch(/v1/);
+    expect(git(repo, 'tag', '--list')).toBe('v1');
+    await run(write.deleteTag('v1', first));
     expect(git(repo, 'tag', '--list')).toBe('');
   });
 });

@@ -259,7 +259,7 @@ The sections above stay valid, including the general rules G1 to G5. This iterat
 
 - F17.1 Commit context menu: "Reset <branch> to this…" ("Reset HEAD" if detached), with the choice "Soft", "Mixed" (default) or "Hard". Only the current branch can be reset.
 - F17.2 A confirmation appears if commits become unreachable from every branch and tag (it names their number), or if "Hard" would lose file contents (it names the number of files): changes to tracked files, and untracked or ignored files that the target commit tracks. Git overwrites the latter without warning.
-- F17.3 If "Hard" would lose files, the confirmation also offers "Stash, then reset". The stash includes untracked files and is kept; ignored files are not stashed and stay listed in the confirmation.
+- F17.3 If "Hard" would lose files that a stash can take (changes to tracked files, untracked files), the confirmation also offers "Stash, then reset". The stash includes untracked files and is kept; ignored files and nested repositories are not stashed and stay listed in the confirmation. If only such files would be lost, the stash is not offered, because it would save nothing.
 - F17.4 After the reset, a notification names the old and the new commit and offers "Copy old hash".
 
 ### F18 Tags

@@ -248,7 +248,7 @@ SPEC F17: lost commits, lost files, stash first. Tests for every mode and kind o
 
 SPEC F18 in `tagActions.ts`. Tests against a bare remote.
 
-**Review R9** after T29 to T32. Data loss is the main risk.
+**Review R9** after T29 to T32. Data loss is the main risk. Done: "Undo" refuses to drop changes staged after the conflict, local tag deletion is leased, NFD names on macOS, SPEC F17.3 aligned with the code.
 
 ## Wave 10: UI (iteration 4)
 

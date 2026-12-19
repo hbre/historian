@@ -94,6 +94,11 @@ export class ApplyConflict extends ActionError {
     readonly stopped: boolean,
     readonly files: readonly string[],
     gitMessage: string,
+    /**
+     * Without committing: every file that differs from HEAD in the index right after the action
+     * (what it staged and the unresolved files). Pass it to `ApplyActions.undo`.
+     */
+    readonly changed: readonly string[] = files,
   ) {
     super(
       stopped

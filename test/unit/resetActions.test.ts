@@ -551,6 +551,12 @@ describe('DiskPaths', () => {
     expect(exact.inTheWay('README.md')).toBeUndefined();
     expect(new DiskPaths(repo, true).inTheWay('README.md')).toBe('readme.md');
   });
+
+  it('matches a name stored decomposed (NFD) when the case is ignored, as on macOS', () => {
+    const nfd = 'cafe\u0301.txt';
+    write(repo, nfd, 'x');
+    expect(new DiskPaths(repo, true).inTheWay('Caf\u00e9.txt')).toBe(nfd);
+  });
 });
 
 describe('resetLoss', () => {

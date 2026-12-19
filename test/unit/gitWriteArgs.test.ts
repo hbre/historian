@@ -109,7 +109,7 @@ describe('calls of iteration 4', () => {
       write.pushTag('origin', 'v1'),
       ['push', '--no-follow-tags', 'origin', 'refs/tags/v1:refs/tags/v1'],
     ],
-    [write.deleteTag('v1'), ['tag', '-d', 'v1']],
+    [write.deleteTag('v1', SHA), ['update-ref', '--no-deref', '-d', 'refs/tags/v1', SHA]],
     [
       write.pushDeleteTag('origin', 'a/b', SHA),
       [
@@ -160,7 +160,8 @@ describe('calls of iteration 4', () => {
     expect(() => write.lsRemoteTag('origin', name)).toThrow();
     expect(() => write.pushTag(name, 'v1')).toThrow();
     expect(() => write.pushTag('origin', name)).toThrow();
-    expect(() => write.deleteTag(name)).toThrow();
+    expect(() => write.deleteTag(name, SHA)).toThrow();
+    expect(() => write.deleteTag('v1', name)).toThrow();
     expect(() => write.pushDeleteTag(name, 'v1', SHA)).toThrow();
     expect(() => write.pushDeleteTag('origin', name, SHA)).toThrow();
     expect(() => write.pushDeleteTag('origin', 'v1', name)).toThrow();

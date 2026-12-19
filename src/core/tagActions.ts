@@ -262,7 +262,18 @@ export class TagActions {
       }
       deleted.push(remote);
     }
-    if (selection.local !== undefined) await this.write(writes.deleteTag(name));
+    if (selection.local !== undefined) {
+      try {
+        await this.write(writes.deleteTag(name, selection.local));
+      } catch (error) {
+        // Leased: the local tag changed while the remotes were deleted.
+        const done = deleted.length > 0 ? ` It was deleted on ${deleted.join(', ')}.` : '';
+        throw new ActionError(
+          `The local tag "${name}" was not deleted; it has changed in the meantime.${done}`,
+          error instanceof GitFailed ? error.stderr : '',
+        );
+      }
+    }
     return { local: selection.local !== undefined, remotes: deleted };
   }
 

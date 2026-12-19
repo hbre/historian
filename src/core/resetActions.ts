@@ -423,9 +423,17 @@ export class DiskPaths {
     }
     if (names.includes(name)) return name;
     if (!this.ignoreCase) return undefined;
-    const lower = name.toLowerCase();
-    return names.find((entry) => entry.toLowerCase() === lower);
+    const folded = foldName(name);
+    return names.find((entry) => foldName(entry) === folded);
   }
+}
+
+/**
+ * A name as the case-insensitive file systems of macOS and Windows compare it: case and Unicode
+ * normalization do not matter (Git reports NFC names on macOS; HFS+ stores NFD).
+ */
+function foldName(name: string): string {
+  return name.normalize('NFC').toLowerCase();
 }
 
 function assertExpected(plan: ResetPlan, options: ResetOptions): void {
