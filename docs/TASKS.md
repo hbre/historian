@@ -290,9 +290,9 @@ Package 1 of the coverage list, with screenshots of the themes for a look by han
 
 Package 2.
 
-### [ ] T39 UI tests: menus and dialogs of the actions
+### [x] T39 UI tests: menus and dialogs of the actions
 
-Package 3.
+Package 3. One item stays open, the run on Windows, see the coverage list. For R14: that every test fails with a fault in the code is not recorded yet.
 
 ### [x] T40 UI tests: Restricted Mode and error cases
 

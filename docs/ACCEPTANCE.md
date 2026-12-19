@@ -124,24 +124,24 @@ cd /tmp/hist-actions && git clone -q --bare repo remote.git && git -C repo remot
 
 ## 1. Fetch and switch
 
-- [ ] "Fetch" shows a progress notification; the badge `origin/only-remote` appears.
-- [ ] Right-click the badge `origin/only-remote`: "Switch to only-remote (tracking origin/only-remote)". Afterwards the local branch is current and `git status -sb` names the upstream (criterion 1).
-- [ ] The current branch has "Switch to" and "Delete branch…" disabled.
-- [ ] Switch to `main`. Edit `src/main.txt` without committing and switch to `feature`: "Stash, Switch and Restore" is offered. Cancel changes nothing; accepting keeps the edit, or keeps the stash and says so (criterion 2).
-- [ ] Right-click a tag badge or a commit, "Check out (detached)", then "New branch here…" with and without switching. An existing or invalid name is rejected while typing.
+- [x] "Fetch" shows a progress notification; the badge `origin/only-remote` appears.
+- [x] Right-click the badge `origin/only-remote`: "Switch to only-remote (tracking origin/only-remote)". Afterwards the local branch is current and `git status -sb` names the upstream (criterion 1).
+- [x] The current branch has "Switch to" and "Delete branch…" disabled.
+- [x] Switch to `main`. Edit `src/main.txt` without committing and switch to `feature`: "Stash, Switch and Restore" is offered. Cancel changes nothing; accepting keeps the edit, or keeps the stash and says so (criterion 2).
+- [x] Right-click a tag badge or a commit, "Check out (detached)", then "New branch here…" with and without switching. An existing or invalid name is rejected while typing.
 
 ## 2. New worktree (criterion 3)
 
-- [ ] "New worktree here…" on a commit: pick a branch or "New branch…"; the proposed path is `<repo>/.worktrees/<branch>` and can be edited. The notification offers "Open in New Window" and "Copy Path". `git status` stays clean.
-- [ ] With `historian.worktreeLocation` = `sibling`, also from a log of the linked worktree: the folder is `../repo--<branch>`.
-- [ ] A branch that is checked out in a worktree: "Switch to" reports it and "Open Worktree" opens it.
+- [x] "New worktree here…" on a commit: pick a branch or "New branch…"; the proposed path is `<repo>/.worktrees/<branch>` and can be edited. The notification offers "Open in New Window" and "Copy Path". `git status` stays clean.
+- [x] With `historian.worktreeLocation` = `sibling`, also from a log of the linked worktree: the folder is `../repo--<branch>`.
+- [x] A branch that is checked out in a worktree: "Switch to" reports it and "Open Worktree" opens it.
 
 ## 3. Delete (criterion 4)
 
-- [ ] Delete a pushed, merged branch with both sides selected: no further question.
-- [ ] Delete an unmerged branch: one warning with the number of lost commits; Cancel keeps both sides.
-- [ ] `origin/main` is not preselected and needs its own confirmation.
-- [ ] Delete a branch that is checked out in a clean worktree: the worktree is removed after a confirmation; with an uncommitted file it is refused.
+- [x] Delete a pushed, merged branch with both sides selected: no further question.
+- [x] Delete an unmerged branch: one warning with the number of lost commits; Cancel keeps both sides.
+- [x] `origin/main` is not preselected and needs its own confirmation.
+- [x] Delete a branch that is checked out in a clean worktree: the worktree is removed after a confirmation; with an uncommitted file it is refused.
 
 ## 4. Restricted Mode (criterion 5)
 
@@ -243,20 +243,20 @@ A conflict to resolve: `git -C /tmp/hist-iter4/repo switch -c work v0.1`. Cherry
 
 1. **A conflicting cherry-pick can be resolved in Source Control and continued from the log; "Abort" restores the previous HEAD and working tree.**
    - Auto: "a conflicting cherry-pick is resolved and continued from the log" (resolution by writing and staging the file, "Continue" keeps the message, the bar disappears) and '"Abort" asks first and returns to HEAD and working tree before'.
-   - [ ] Manual: on `work`, cherry-pick "Feature: extended". The bar "A cherry-pick is in progress. 1 unresolved file" appears above the list. "Open Source Control" opens the view; resolve `feature.txt` there and stage it. "Continue" creates the commit with Git's message, and the bar is gone.
-   - [ ] Manual: repeat, press "Abort": a confirmation names the files and the commits made so far; after it, `git status` is clean and `git rev-parse HEAD` is the old HEAD.
+   - [x] Manual: on `work`, cherry-pick "Feature: extended". The bar "A cherry-pick is in progress. 1 file has unresolved conflicts." appears above the list. "Open Source Control" opens the view; resolve `feature.txt` there and stage it. "Continue" creates the commit with Git's message, and the bar is gone.
+   - [x] Manual: repeat, press "Abort": a confirmation names the files and the commits made so far; after it, `git status` is clean and `git rev-parse HEAD` is the old HEAD.
 2. **A hard reset never removes or overwrites file contents without a confirmation that counts them.**
    - Auto: "the reset pick lists Mixed first; a refused confirmation changes nothing" (commit and file counts, files named, Cancel keeps the edit) and '"Stash, then Reset" keeps the changes in a stash'.
    - Unit: `resetActions.test.ts` for every kind of file (tracked changes, untracked and ignored files that the target tracks, folders and nested repositories in the way, case-insensitive names) and `actionController.test.ts` for the confirmation texts.
-   - [ ] Manual: edit a tracked file, create an untracked file that the target commit tracks (e.g. reset `work` to a commit that contains `Grüße.txt` after creating it untracked), and choose "Hard": the confirmation lists both files. "Cancel" changes nothing.
+   - [x] Manual: edit a tracked file, create an untracked file that the target commit tracks (e.g. reset `work` to a commit that contains `Grüße.txt` after creating it untracked), and choose "Hard": the confirmation lists both files. "Cancel" changes nothing.
 3. **After "Apply without committing" no operation is left in progress.**
    - Auto: '"Apply without committing" leaves no operation, also after a conflict' (no `CHERRY_PICK_HEAD`, no `sequencer/`, the bar is empty, "Undo" restores the state).
    - Unit: `applyActions.test.ts`, also for two commits and revert.
-   - [ ] Manual: "Apply without committing" for a conflicting commit: the message offers "Open Source Control" and "Undo", the bar does not appear.
+   - [x] Manual: "Apply without committing" for a conflicting commit: the message offers "Open Source Control" and "Undo", the bar does not appear.
 4. **Creating, pushing and deleting a tag work with a bare repository as remote; a tag moved on the remote is neither overwritten nor deleted.**
    - Auto: "a new tag is pushed to the only remote from the notification", '"Push tag" never overwrites a tag that is at another object on the remote', '"Delete tag…" offers local and remote sides, the local one preselected', 'a tag that moved on the remote after the dialog is neither deleted there nor locally'.
    - Unit: `tagActions.test.ts` (bare remote, moved tag, leases).
-   - [ ] Manual: "New tag here…" with and without message, push from the notification, "Push tag to origin…" from the badge, "Delete tag…" with local and remote: the badge disappears after the refresh and `git ls-remote --tags origin` agrees.
+   - [x] Manual: "New tag here…" with and without message, push from the notification, "Push tag to origin…" from the badge, "Delete tag…" with local and remote: the badge disappears after the refresh and `git ls-remote --tags origin` agrees.
 5. **In Restricted Mode none of these actions can be triggered.**
    - Auto: 'in a repository outside the workspace none of these actions can start' (nine messages: all three message types, no dialog, repository unchanged; "Open Source Control" needs no trust) and 'messages with unknown commits, unknown badges or the same commit twice are ignored'.
    - Unit: `actionController.test.ts` (untrusted session), `operationBar.test.ts` (disabled buttons).
@@ -264,11 +264,11 @@ A conflict to resolve: `git -C /tmp/hist-iter4/repo switch -c work v0.1`. Cherry
 
 ## 2. Menus and the bar (F14.1, F15.1, F16.1, F17.1, F18.1)
 
-- [ ] The commit menu has "Cherry-pick onto <branch>…", "Revert…", "Reset <branch> to this…" and "New tag here…"; with a detached HEAD "onto HEAD…" and "Reset HEAD to this…". The branch, remote and tag badge menus do not have them.
-- [ ] With two selected commits the first two entries say "2 commits", the last two are disabled. Auto only for the message flow ("cherry-pick offers the three modes…" sends one commit; two commits: unit `applyActions.test.ts`).
-- [ ] The tag badge menu has "Push tag to <remote>…" (the remote is `origin`, else the only one; disabled without a remote) and "Delete tag…".
-- [ ] Start a cherry-pick in a terminal that stops with a conflict, then press "Refresh": the bar appears. Auto: 'an operation started outside shows in the bar; new actions are refused'.
-- [ ] During a merge or rebase (`git merge` with conflict) the bar says so, with only "Open Source Control"; cherry-pick, revert and reset are refused with a message (F16.4). Auto: the refusal for a cherry-pick in progress, same test.
+- [x] The commit menu has "Cherry-pick onto <branch>…", "Revert…", "Reset <branch> to this…" and "New tag here…"; with a detached HEAD "onto HEAD…" and "Reset HEAD to this…". The branch, remote and tag badge menus do not have them.
+- [x] With two selected commits the first two entries say "2 commits", the last two are disabled. Auto only for the message flow ("cherry-pick offers the three modes…" sends one commit; two commits: unit `applyActions.test.ts`).
+- [x] The tag badge menu has "Push tag to <remote>…" (the remote is `origin`, else the only one; disabled without a remote) and "Delete tag…".
+- [x] Start a cherry-pick in a terminal that stops with a conflict, then press "Refresh": the bar appears. Auto: 'an operation started outside shows in the bar; new actions are refused'.
+- [x] During a merge or rebase (`git merge` with conflict) the bar says so, with only "Open Source Control"; cherry-pick, revert and reset are refused with a message (F16.4). Auto: the refusal for a cherry-pick in progress, same test.
 
 ## 3. Cherry-pick and revert (F14, F15)
 
@@ -277,21 +277,21 @@ A conflict to resolve: `git -C /tmp/hist-iter4/repo switch -c work v0.1`. Cherry
 - [x] A merge commit: the confirmation names the first parent; for a revert also that merging the branch again will not bring the changes back. Auto: 'revert commits with Git's message, and asks for a merge commit'.
 - [x] A revert of a commit that is not on the branch needs a confirmation. Auto: 'a revert of a commit that is not on the branch needs a confirmation'.
 - [x] "Apply without committing" with changes to tracked files is refused and lists the files (unit `applyActions.test.ts`). Manual: edit a tracked file, try it: the message names the file; an untracked file does not matter.
-- [ ] Two commits: both are applied, the older one first for a cherry-pick and the newer one first for a revert. Unit only; manual: `Cmd`-click two commits, "Cherry-pick 2 commits onto…", check `git log` order.
+- [x] Two commits: both are applied, the older one first for a cherry-pick and the newer one first for a revert. Unit only; manual: `Cmd`-click two commits, "Cherry-pick 2 commits onto…", check `git log` order.
 - [x] "Skip" also for a commit that became empty (unit); "Skip" after a conflict: auto '"Skip" leaves out the stopped commit'.
 - [x] "Continue" refuses while files are unresolved and names them. Auto: in the "conflicting cherry-pick" test.
 
 ## 4. Reset (F17)
 
-- [ ] The pick lists "Mixed" first, then "Soft" and "Hard"; only the current branch can be reset. Auto: the labels, in the reset test.
+- [x] The pick lists "Mixed" first, then "Soft" and "Hard"; only the current branch can be reset. Auto: the labels, in the reset test.
 - [x] The confirmation counts the commits that become unreachable and the files that lose their contents; "Stash, then Reset" appears if a stash can save something and keeps the stash. Auto: both reset tests; unit for ignored files and nested repositories (named, not stashed).
 - [x] After the reset the notification names the old and the new commit; "Copy old hash" puts the old hash on the clipboard. Auto: the reset test (clipboard).
 - [x] A reset while the branch or HEAD changed after the confirmation (second window or terminal) is refused. Unit only.
 
 ## 5. Tags (F18)
 
-- [ ] "New tag here…": name, then message. An existing name is rejected while typing and no tag is moved. Auto: 'creates annotated and lightweight tags, never moves one'.
-- [ ] After creating with a remote, the notification offers "Push to <remote>". Auto: 'a new tag is pushed to the only remote from the notification'. With several remotes a pick asks, `origin` first (manual, or unit).
+- [x] "New tag here…": name, then message. An existing name is rejected while typing and no tag is moved. Auto: 'creates annotated and lightweight tags, never moves one'.
+- [x] After creating with a remote, the notification offers "Push to <remote>". Auto: 'a new tag is pushed to the only remote from the notification'. With several remotes a pick asks, `origin` first (manual, or unit).
 - [x] Delete: one multi-select with "local <tag>" preselected and "<tag> on <remote>" not preselected, then one confirmation naming the sides. Auto: '"Delete tag…" offers local and remote sides, the local one preselected'.
 - [x] A remote that cannot be asked is named in the title, the local side is still offered. Auto: 'a remote that cannot be asked is named, the local side is still offered'.
 - [x] The delete fails if the tag changed on the remote since the dialog asked. Auto: 'a tag that moved on the remote after the dialog is neither deleted there nor locally'.
