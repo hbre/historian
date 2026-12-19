@@ -19,7 +19,13 @@ import {
   type WorktreeSource,
 } from '../core/gitActions';
 import { describeError } from '../core/repository';
-import type { RefAction, ToHost } from '../shared/protocol';
+import type {
+  CommitAction,
+  OperationAction,
+  RefAction,
+  TagAction,
+  ToHost,
+} from '../shared/protocol';
 import type { Ref } from '../shared/types';
 import type { HistorianConfig } from './config';
 import type { LogSession } from './panelManager';
@@ -62,10 +68,20 @@ export interface ActionHost {
   showError(message: string, ...buttons: string[]): PromiseLike<string | undefined>;
   showInfo(message: string, ...buttons: string[]): PromiseLike<string | undefined>;
   showRestricted(message: string): void;
+  /** Opens the Source Control view (button of the operation bar, SPEC F16.1). */
+  openSourceControl(): PromiseLike<unknown>;
   openFolderInNewWindow(path: string): PromiseLike<unknown>;
 }
 
 const RESTRICTED = `Actions that change the repository are not available ${RESTRICTED_REASON}`;
+/** The messages that `handle` takes. */
+const WRITING: ReadonlySet<ToHost['type']> = new Set([
+  'fetch',
+  'refAction',
+  'commitAction',
+  'tagAction',
+  'operationAction',
+]);
 const BUSY = 'Another Git action is still running in this repository.';
 const OPEN_WORKTREE = 'Open Worktree';
 const OPEN_IN_NEW_WINDOW = 'Open in New Window';
@@ -103,34 +119,67 @@ export class ActionController {
     private readonly createActions: (repo: string) => GitActions,
   ) {}
 
-  /** Handles `fetch` and `refAction`; other messages and unknown commits or refs are ignored. */
+  /**
+   * Handles `fetch`, `refAction` and the actions of iteration 4 (`commitAction`, `tagAction`,
+   * `operationAction`); other messages and unknown commits or refs are ignored.
+   */
   async handle(message: ToHost, session: LogSession): Promise<void> {
-    if (message.type !== 'fetch' && message.type !== 'refAction') {
+    if (message.type === 'operationAction' && message.action === 'openScm') {
+      // Changes nothing, so it needs no trust.
+      await this.host.openSourceControl();
+      return;
+    }
+    if (!WRITING.has(message.type)) {
       return;
     }
     if (!this.host.isTrusted(session.repo)) {
       this.host.showRestricted(RESTRICTED);
       return;
     }
-    let run: (job: Job) => Promise<void>;
-    if (message.type === 'fetch') {
-      run = (job) => this.fetch(job);
-    } else {
-      const commit = session.commit(message.hash);
-      if (commit === undefined) {
-        return;
-      }
-      let ref: Ref | undefined;
-      if (message.ref !== undefined) {
-        const { kind, name } = message.ref;
-        ref = commit.refs.find((badge) => badge.kind === kind && badge.name === name);
-        if (ref === undefined) {
-          return;
-        }
-      }
-      run = (job) => this.refAction(job, message.action, message.hash, ref);
+    const run = this.prepare(message, session);
+    if (run !== undefined) {
+      await this.exclusive(session, run);
     }
-    await this.exclusive(session, run);
+  }
+
+  /** The action of a message after its hashes and badges are checked, or `undefined`. */
+  private prepare(message: ToHost, session: LogSession): ((job: Job) => Promise<void>) | undefined {
+    switch (message.type) {
+      case 'fetch':
+        return (job) => this.fetch(job);
+      case 'refAction': {
+        const commit = session.commit(message.hash);
+        if (commit === undefined) {
+          return undefined;
+        }
+        let ref: Ref | undefined;
+        if (message.ref !== undefined) {
+          const { kind, name } = message.ref;
+          ref = commit.refs.find((badge) => badge.kind === kind && badge.name === name);
+          if (ref === undefined) {
+            return undefined;
+          }
+        }
+        return (job) => this.refAction(job, message.action, message.hash, ref);
+      }
+      case 'commitAction': {
+        // Every commit must be one of the list; the order of the two is the webview's, core sorts.
+        if (message.hashes.some((hash) => session.commit(hash) === undefined)) {
+          return undefined;
+        }
+        return (job) => this.commitAction(job, message.action);
+      }
+      case 'tagAction': {
+        const tag = session
+          .commit(message.hash)
+          ?.refs.find((badge) => badge.kind === 'tag' && badge.name === message.ref.name);
+        return tag === undefined ? undefined : (job) => this.tagAction(job, message.action);
+      }
+      case 'operationAction':
+        return (job) => this.operationAction(job, message.action);
+      default:
+        return undefined;
+    }
   }
 
   /** Runs one action per repository at a time, reports its errors and reloads the view. */
@@ -227,6 +276,29 @@ export class ActionController {
         }
         return;
     }
+  }
+
+  // T33 delivers menus, bar and protocol. T34 fills these stubs: they get the checked hashes
+  // (`message.hashes`) and the tag badge in `prepare`, then ask and call core.
+
+  /** SPEC F14, F15, F17, F18.1. */
+  private async commitAction(job: Job, action: CommitAction): Promise<void> {
+    await this.notYet(job, action);
+  }
+
+  /** SPEC F18.2, F18.3. */
+  private async tagAction(job: Job, action: TagAction): Promise<void> {
+    await this.notYet(job, `${action} tag`);
+  }
+
+  /** SPEC F16.2: continue, skip, abort. */
+  private async operationAction(job: Job, action: OperationAction): Promise<void> {
+    await this.notYet(job, action);
+  }
+
+  private notYet(_job: Job, what: string): Promise<void> {
+    void this.host.showInfo(`Historian: "${what}" is not implemented yet.`);
+    return Promise.resolve();
   }
 
   /** The view may have been closed while a dialog was open; then nothing more happens. */

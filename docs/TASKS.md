@@ -254,7 +254,7 @@ SPEC F18 in `tagActions.ts`. Tests against a bare remote.
 
 Needs waves 5, 7 and 9 merged.
 
-### [ ] T33 Menus, operation bar, protocol
+### [x] T33 Menus, operation bar, protocol
 
 Commit and tag badge menus, `operationBar.ts`, messages, reload after actions.
 

@@ -752,6 +752,14 @@ Extension → webview:
 
 The bar offers its buttons only for cherry-pick and revert. Trust and hash checks as for `refAction`.
 
+Implementation (T33):
+
+- Types in `shared/protocol.ts`: `CommitAction`, `TagAction`, `OperationAction`, `OperationInfo`. **Deviation:** `repoState` also carries `currentBranch?` (the branch HEAD points to, missing if detached), which the labels "onto <branch>" / "Reset HEAD" need; `LogPanel` posts `operation` right after `repoState` for every new list (new `RepoState.currentBranch` and `RepoState.operation`, read in `extension.ts` with `GitActions.currentBranch()` and `readOperationState`, a failure of the latter only leaves the bar out). A reload after an action is a refresh, so the bar is up to date after every action, a failed one included.
+- Validation (`parseToHost`): `commitAction` takes one or two full hashes, `reset` and `newTag` exactly one; `tagAction` needs a ref of kind `tag`; unknown actions are dropped. `ActionController.handle` checks trust first (Restricted Mode refuses all of them), then that every hash is a delivered commit and the tag a badge of the commit. `operationAction` with `openScm` needs no trust (new `ActionHost.openSourceControl`, command `workbench.view.scm`).
+- Menus (`webview/actionMenu.ts`, pure): `operationEntries(context, count)` for the commit menu ("Cherry-pick onto <branch>…" or "… onto HEAD…", "Revert…", "Reset <branch> to this…" or "Reset HEAD to this…", "New tag here…"); with two selected commits the first two say "2 commits" and the last two are disabled. The tag badge menu adds "Push tag to <remote>…" (`origin`, else the only remote, else "Push tag to…" and the host asks; disabled without remotes) and "Delete tag…". `MenuAction` adds `commit:<action>` and `tag:<action>` to `RefAction`; `entryMessage` maps an entry to its message. The entries stay enabled during an operation: F16.4 is refused by core with a message.
+- Operation bar (`webview/operationBar.ts`): `operationBarModel(operation, canWrite)` is pure. Cherry-pick and revert: "Open Source Control", "Continue", "Skip", "Abort" (the last three disabled in Restricted Mode); "Continue" stays enabled with unresolved files because the bar is only as fresh as the last refresh, and core refuses with a message. Merge and rebase: text and "Open Source Control" only.
+- `ActionController` handlers for `commitAction`, `tagAction` and the three operation buttons are stubs that say "not implemented yet" (T34).
+
 ### Tests
 
 Vitest against real Git: conflicts, empty commits, merge commits, each reset mode with every kind of file of F17.2, tags against a bare remote including a moved tag.

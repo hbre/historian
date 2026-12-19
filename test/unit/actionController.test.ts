@@ -16,6 +16,7 @@ interface Fake {
   restricted: string[];
   progress: string[];
   opened: string[];
+  scm: number;
   reloads: number;
   /** Button that the next message with buttons returns. */
   choice?: string;
@@ -48,6 +49,7 @@ function setup(refs: Ref[] = []): Fake {
     restricted: [],
     progress: [],
     opened: [],
+    scm: 0,
     copied: [],
     dialogs: [],
     answers: [],
@@ -104,6 +106,7 @@ function setup(refs: Ref[] = []): Fake {
       return fake.choice;
     },
     showRestricted: (message) => fake.restricted.push(message),
+    openSourceControl: async () => fake.scm++,
     openFolderInNewWindow: async (path) => fake.opened.push(path),
   };
   const head = git(repos.repo, 'rev-parse', 'HEAD');
@@ -160,6 +163,44 @@ describe('ActionController', () => {
     await fake.send({ type: 'fetch' });
     expect(current()).toBe('main');
     expect(fake.restricted).toHaveLength(2);
+  });
+
+  describe('actions of iteration 4 (menus and protocol; the flows are T34)', () => {
+    const messages = (): ToHost[] => [
+      { type: 'commitAction', action: 'cherryPick', hashes: [head()] },
+      { type: 'commitAction', action: 'reset', hashes: [head()] },
+      { type: 'tagAction', action: 'delete', hash: head(), ref: { kind: 'tag', name: 'v1' } },
+      { type: 'operationAction', action: 'abort' },
+    ];
+
+    it('does nothing in Restricted Mode, but still opens Source Control', async () => {
+      const fake = setup([{ kind: 'tag', name: 'v1' }]);
+      fake.trusted = false;
+      for (const message of messages()) await fake.send(message);
+      expect(fake.restricted).toHaveLength(4);
+      expect(fake.infos).toEqual([]);
+      expect(fake.progress).toEqual([]);
+      await fake.send({ type: 'operationAction', action: 'openScm' });
+      expect(fake.scm).toBe(1);
+      expect(fake.restricted).toHaveLength(4);
+    });
+
+    it('ignores commits that the view does not show and tags that are not badges', async () => {
+      const fake = setup([]);
+      const other = '1'.repeat(40);
+      await fake.send({ type: 'commitAction', action: 'revert', hashes: [head(), other] });
+      await fake.send({ type: 'commitAction', action: 'revert', hashes: [other] });
+      await fake.send(messages()[2]!);
+      expect(fake.infos).toEqual([]);
+      expect(fake.errors).toEqual([]);
+    });
+
+    it('routes valid messages of the delivered commit', async () => {
+      const fake = setup([{ kind: 'tag', name: 'v1' }]);
+      for (const message of messages()) await fake.send(message);
+      expect(fake.infos).toHaveLength(4);
+      expect(fake.errors).toEqual([]);
+    });
   });
 
   it('fetches all remotes', async () => {
