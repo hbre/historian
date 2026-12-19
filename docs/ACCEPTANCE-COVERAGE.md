@@ -22,18 +22,18 @@ The two items are iteration 1, section 7: the local run of the integration tests
 
 "Logic proved" means that unit or integration tests cover the result, and only the way through the real user interface is missing.
 
-### Package 1 (T37): done, 5 of 6 items ticked
+### Package 1 (T37): done, all 6 items ticked
 
 Iteration 1, section 4. Run of 2026-12-19 on macOS with VS Code 1.151.1: the six files three times in a row and all 87 UI tests once (in three groups at the same time), all pass. Before that, the hard reset of `commitMenu.test.mjs` failed in every run, also without the new tests: VS Code left out its toast after several messages in a short time (the message was in the notification center). The test now clears the notifications first, as the other files do. Not run on Windows and Linux yet. Fault check: every test was seen failing with a fault in a copy of `src/`, one fault at a time, 25 in all.
 
-| Item                        | Proof                                                                                                                                                                                                 |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keyboard                    | `keyboard.test.mjs`: both lists, also where they have to scroll; `Enter`; both menus closed with `Escape`, a click in the view and a click in the Explorer                                            |
-| Splitter                    | `splitter.test.mjs`: mouse, arrow keys, both ends, hidden tab                                                                                                                                         |
-| Search and scope            | `search.test.mjs`; the lists are compared with `git log`                                                                                                                                              |
-| Entry points                | `entryPoints.test.mjs`, each way without an open log                                                                                                                                                  |
-| `historian.openInNewWindow` | `newWindow.test.mjs`: switched on and off in the settings editor                                                                                                                                      |
-| Theme (open)                | `themes.test.mjs` proves that every color follows the theme without a reload. Whether all is readable is for a person to judge, on `out/ui/theme-*.png` (four themes, each plain and with both menus) |
+| Item                        | Proof                                                                                                                                                                                                            |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keyboard                    | `keyboard.test.mjs`: both lists, also where they have to scroll; `Enter`; both menus closed with `Escape`, a click in the view and a click in the Explorer                                                       |
+| Splitter                    | `splitter.test.mjs`: mouse, arrow keys, both ends, hidden tab                                                                                                                                                    |
+| Search and scope            | `search.test.mjs`; the lists are compared with `git log`                                                                                                                                                         |
+| Entry points                | `entryPoints.test.mjs`, each way without an open log                                                                                                                                                             |
+| `historian.openInNewWindow` | `newWindow.test.mjs`: switched on and off in the settings editor                                                                                                                                                 |
+| Theme                       | `themes.test.mjs` proves that every color follows the theme without a reload. The user judged the screenshots `out/ui/theme-*.png` of macOS readable on 2026-12-19 (four themes, each plain and with both menus) |
 
 Limits of these tests:
 
