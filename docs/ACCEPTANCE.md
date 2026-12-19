@@ -215,3 +215,92 @@ For the large repository (criterion 2) use the 100,000 commit repository from `t
 ## Cleanup
 
 `rm -rf /tmp/hist-iter3`, and reset `historian.pageSize`.
+
+# Iteration 4: Cherry-pick, revert, reset, tags (T35)
+
+What is automated, and what only a person in a real VS Code can check (SPEC F14 to F18 and the acceptance criteria of iteration 4).
+
+- **Unit tests** (Vitest, real Git, stand-ins for the dialogs): the core classes `ApplyActions`, `ResetActions`, `TagActions`, `operationState` (`test/unit/applyActions.test.ts`, `resetActions.test.ts`, `tagActions.test.ts`, `operationState.test.ts`, `writeCalls.test.ts`) and every dialog flow in `test/unit/actionController.test.ts`; menus and bar in `actionMenu.test.ts` and `operationBar.test.ts`.
+- **Integration tests** (`test/integration/operations.test.ts`, real VS Code, fixture repo): the message flow `commitAction`, `tagAction`, `operationAction`, the `operation` message, the reload after an action and the trust gating. A test cannot answer a QuickPick or a modal warning, so the test host asks `TestApi.dialogs` (scripted answers, recorded notifications; `src/vscode/testApi.ts`) instead. What this does **not** show: that the real menus offer the entries, that the real dialogs look right, and conflict resolution in Source Control.
+
+"Auto" below names the integration test (quoted from its title); "unit" names the unit test file. Run `npm run test:integration` first; the items marked manual need the preparation below.
+
+## Preparation
+
+Same as iteration 2: a repository with a bare remote that can be thrown away. Open `/tmp/hist-iter4/repo` in VS Code and trust it.
+
+```bash
+mkdir -p /tmp/hist-iter4 && sh test/fixtures/make-repo.sh /tmp/hist-iter4/repo
+```
+
+```bash
+cd /tmp/hist-iter4 && git clone -q --bare repo remote.git && git -C repo remote add origin ../remote.git && git -C repo fetch -q
+```
+
+A conflict to resolve: `git -C /tmp/hist-iter4/repo switch -c work v0.1`. Cherry-picking "Feature: extended" onto it conflicts in `feature.txt`.
+
+## 1. Acceptance criteria of the iteration
+
+1. **A conflicting cherry-pick can be resolved in Source Control and continued from the log; "Abort" restores the previous HEAD and working tree.**
+   - Auto: "a conflicting cherry-pick is resolved and continued from the log" (resolution by writing and staging the file, "Continue" keeps the message, the bar disappears) and '"Abort" asks first and returns to HEAD and working tree before'.
+   - [ ] Manual: on `work`, cherry-pick "Feature: extended". The bar "A cherry-pick is in progress. 1 unresolved file" appears above the list. "Open Source Control" opens the view; resolve `feature.txt` there and stage it. "Continue" creates the commit with Git's message, and the bar is gone.
+   - [ ] Manual: repeat, press "Abort": a confirmation names the files and the commits made so far; after it, `git status` is clean and `git rev-parse HEAD` is the old HEAD.
+2. **A hard reset never removes or overwrites file contents without a confirmation that counts them.**
+   - Auto: "the reset pick lists Mixed first; a refused confirmation changes nothing" (commit and file counts, files named, Cancel keeps the edit) and '"Stash, then Reset" keeps the changes in a stash'.
+   - Unit: `resetActions.test.ts` for every kind of file (tracked changes, untracked and ignored files that the target tracks, folders and nested repositories in the way, case-insensitive names) and `actionController.test.ts` for the confirmation texts.
+   - [ ] Manual: edit a tracked file, create an untracked file that the target commit tracks (e.g. reset `work` to a commit that contains `Grüße.txt` after creating it untracked), and choose "Hard": the confirmation lists both files. "Cancel" changes nothing.
+3. **After "Apply without committing" no operation is left in progress.**
+   - Auto: '"Apply without committing" leaves no operation, also after a conflict' (no `CHERRY_PICK_HEAD`, no `sequencer/`, the bar is empty, "Undo" restores the state).
+   - Unit: `applyActions.test.ts`, also for two commits and revert.
+   - [ ] Manual: "Apply without committing" for a conflicting commit: the message offers "Open Source Control" and "Undo", the bar does not appear.
+4. **Creating, pushing and deleting a tag work with a bare repository as remote; a tag moved on the remote is neither overwritten nor deleted.**
+   - Auto: "a new tag is pushed to the only remote from the notification", '"Push tag" never overwrites a tag that is at another object on the remote', '"Delete tag…" offers local and remote sides, the local one preselected', 'a tag that moved on the remote after the dialog is neither deleted there nor locally'.
+   - Unit: `tagActions.test.ts` (bare remote, moved tag, leases).
+   - [ ] Manual: "New tag here…" with and without message, push from the notification, "Push tag to origin…" from the badge, "Delete tag…" with local and remote: the badge disappears after the refresh and `git ls-remote --tags origin` agrees.
+5. **In Restricted Mode none of these actions can be triggered.**
+   - Auto: 'in a repository outside the workspace none of these actions can start' (nine messages: all three message types, no dialog, repository unchanged; "Open Source Control" needs no trust) and 'messages with unknown commits, unknown badges or the same commit twice are ignored'.
+   - Unit: `actionController.test.ts` (untrusted session), `operationBar.test.ts` (disabled buttons).
+   - [ ] Manual: "Workspaces: Manage Workspace Trust", "Don't Trust": the commit and tag menu entries and the buttons "Continue", "Skip", "Abort" are disabled and the bar says so; "Open Source Control" works.
+
+## 2. Menus and the bar (F14.1, F15.1, F16.1, F17.1, F18.1)
+
+- [ ] The commit menu has "Cherry-pick onto <branch>…", "Revert…", "Reset <branch> to this…" and "New tag here…"; with a detached HEAD "onto HEAD…" and "Reset HEAD to this…". The branch, remote and tag badge menus do not have them.
+- [ ] With two selected commits the first two entries say "2 commits", the last two are disabled. Auto only for the message flow ("cherry-pick offers the three modes…" sends one commit; two commits: unit `applyActions.test.ts`).
+- [ ] The tag badge menu has "Push tag to <remote>…" (the remote is `origin`, else the only one; disabled without a remote) and "Delete tag…".
+- [ ] Start a cherry-pick in a terminal that stops with a conflict, then press "Refresh": the bar appears. Auto: 'an operation started outside shows in the bar; new actions are refused'.
+- [ ] During a merge or rebase (`git merge` with conflict) the bar says so, with only "Open Source Control"; cherry-pick, revert and reset are refused with a message (F16.4). Auto: the refusal for a cherry-pick in progress, same test.
+
+## 3. Cherry-pick and revert (F14, F15)
+
+- [ ] Modes of the pick: "Commit" first (default), "Commit and record the origin", "Apply without committing". Auto: 'cherry-pick offers the three modes, records the origin and reloads'. For revert only "Commit" and "Apply without committing": auto 'revert commits with Git's message…'.
+- [ ] A commit that is already part of the branch is not applied and a message says so. Auto: 'a commit that is already part of the branch is not applied'.
+- [ ] A merge commit: the confirmation names the first parent; for a revert also that merging the branch again will not bring the changes back. Auto: 'revert commits with Git's message, and asks for a merge commit'.
+- [ ] A revert of a commit that is not on the branch needs a confirmation. Auto: 'a revert of a commit that is not on the branch needs a confirmation'.
+- [ ] "Apply without committing" with changes to tracked files is refused and lists the files (unit `applyActions.test.ts`). Manual: edit a tracked file, try it: the message names the file; an untracked file does not matter.
+- [ ] Two commits: both are applied, the older one first for a cherry-pick and the newer one first for a revert. Unit only; manual: `Cmd`-click two commits, "Cherry-pick 2 commits onto…", check `git log` order.
+- [ ] "Skip" also for a commit that became empty (unit); "Skip" after a conflict: auto '"Skip" leaves out the stopped commit'.
+- [ ] "Continue" refuses while files are unresolved and names them. Auto: in the "conflicting cherry-pick" test.
+
+## 4. Reset (F17)
+
+- [ ] The pick lists "Mixed" first, then "Soft" and "Hard"; only the current branch can be reset. Auto: the labels, in the reset test.
+- [ ] The confirmation counts the commits that become unreachable and the files that lose their contents; "Stash, then Reset" appears if a stash can save something and keeps the stash. Auto: both reset tests; unit for ignored files and nested repositories (named, not stashed).
+- [ ] After the reset the notification names the old and the new commit; "Copy old hash" puts the old hash on the clipboard. Auto: the reset test (clipboard).
+- [ ] A reset while the branch or HEAD changed after the confirmation (second window or terminal) is refused. Unit only.
+
+## 5. Tags (F18)
+
+- [ ] "New tag here…": name, then message. An existing name is rejected while typing and no tag is moved. Auto: 'creates annotated and lightweight tags, never moves one'.
+- [ ] After creating with a remote, the notification offers "Push to <remote>". Auto: 'a new tag is pushed to the only remote from the notification'. With several remotes a pick asks, `origin` first (manual, or unit).
+- [ ] Delete: one multi-select with "local <tag>" preselected and "<tag> on <remote>" not preselected, then one confirmation naming the sides. Auto: '"Delete tag…" offers local and remote sides, the local one preselected'.
+- [ ] A remote that cannot be asked is named in the title, the local side is still offered. Auto: 'a remote that cannot be asked is named, the local side is still offered'.
+- [ ] The delete fails if the tag changed on the remote since the dialog asked. Auto: 'a tag that moved on the remote after the dialog is neither deleted there nor locally'.
+
+## 6. Windows and large repositories
+
+- [ ] On Windows: the actions above with paths that have spaces, `Grüße.txt` and a case-insensitive file system (reset in a repository where an untracked `readme.md` is in the way of `README.md`). Not tested by hand yet.
+- [ ] In the repository of 100,000 commits (`docs/PERFORMANCE.md`): the bar and the state calls do not delay the first view (the `rev-parse --git-path` call is one process per list).
+
+## Cleanup
+
+`rm -rf /tmp/hist-iter4`.

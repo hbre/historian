@@ -266,8 +266,8 @@ The flows of F14 to F18 in `ActionController`.
 
 ## Wave 11: Acceptance (iteration 4)
 
-### [ ] T35 Integration tests, acceptance, README
+### [x] T35 Integration tests, acceptance, README
 
-Integration tests for the message flow, ACCEPTANCE.md for iteration 4, README.
+Integration tests for the message flow (`test/integration/operations.test.ts`, with scripted dialogs in the test host), ACCEPTANCE.md for iteration 4, README and CHANGELOG.
 
 **Review R11** final acceptance.
