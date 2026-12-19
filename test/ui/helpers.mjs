@@ -198,7 +198,23 @@ export async function openLogOfFile(app, file, title) {
       },
       60_000,
     );
-    await app.pressUntil('Mod+Alt+L', 'the log of the file', () => app.findLog(title));
+    // A press that came too early shows the log of the window's folder instead, and the file is no
+    // longer the active editor, so the next press would do the same. When the log of the file has
+    // not shown after a while, the file is made the active editor again.
+    let away;
+    await app.pressUntil('Mod+Alt+L', 'the log of the file', async () => {
+      const found = await app.findLog(title);
+      const active = (await app.workbench.texts('.tab.active')).includes(name);
+      if (found || active) {
+        away = undefined;
+      } else if (away === undefined) {
+        away = Date.now();
+      } else if (Date.now() - away > 3_000) {
+        away = undefined;
+        await app.workbench.click('.tab', new RegExp(escape(name)));
+      }
+      return found;
+    });
     return await app.openLog(title);
   } catch (error) {
     // Used in hooks, which have no screenshot of their own.

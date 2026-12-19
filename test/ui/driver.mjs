@@ -439,6 +439,31 @@ class App {
     });
   }
 
+  /**
+   * "Developer: Reload Window" and wait until the new window is up. The DevTools connection of
+   * the window stays, but everything in the page, the webviews included, is new: a log view found
+   * before is gone, and the extension activates again (`openLog` copes with that).
+   */
+  async reload() {
+    const marker = '__historianBeforeReload';
+    await this.workbench.run((doc, name) => {
+      doc.defaultView[name] = true;
+    }, marker);
+    await this.command('Developer: Reload Window');
+    await until(
+      'the window to reload',
+      () =>
+        this.workbench.run(
+          (doc, name) =>
+            doc.defaultView[name] === undefined &&
+            !!doc.querySelector('.monaco-workbench .statusbar'),
+          marker,
+        ),
+      90_000,
+    );
+    await this.session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  }
+
   /** The window is in Restricted Mode (badge in the status bar). */
   async restricted() {
     return (await this.workbench.texts('.statusbar-item')).includes('Restricted Mode');
