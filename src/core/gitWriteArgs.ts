@@ -281,8 +281,19 @@ export function pushTag(remote: string, name: string): string[] {
   return git('push', '--no-follow-tags', assertName(remote, 'Remote'), `${ref}:${ref}`);
 }
 
-export function deleteTag(name: string): string[] {
-  return git('tag', '-d', assertName(name, 'Tag'));
+/**
+ * Deletes the local tag `name` only if it still points to `oid` (the tag object, if annotated):
+ * `update-ref -d` with the old value is atomic, unlike `tag -d`. `--no-deref`: a symbolic ref is
+ * deleted itself, never the ref it points to.
+ */
+export function deleteTag(name: string, oid: string): string[] {
+  return git(
+    'update-ref',
+    '--no-deref',
+    '-d',
+    `refs/tags/${assertName(name, 'Tag')}`,
+    assertName(oid, 'Object'),
+  );
 }
 
 /** Deletes `name` on the remote only if it is still at `oid` (the tag object, if annotated). */

@@ -397,7 +397,7 @@ describe('conflicts and stopped operations', () => {
       () => actions.planCherryPick([s]),
       () => actions.cherryPick([s]),
       () => actions.revert([s]),
-      () => actions.undo(),
+      () => actions.undo([]),
     ]) {
       const error = await rejection<OperationInProgress>(call());
       expect(error).toBeInstanceOf(OperationInProgress);
@@ -488,10 +488,30 @@ describe('apply without committing', () => {
     expect(await actions.operationState()).toBeUndefined();
     expect(status()).toBe('UU file.txt');
 
-    await actions.undo(before);
+    expect(error.changed).toEqual(['file.txt']);
+
+    await actions.undo(error.changed, before);
     expect(status()).toBe('');
     expect(read(repo, 'file.txt')).toBe('main\n');
     expect(head()).toBe(before);
+  });
+
+  it('undo refuses to drop changes the user staged after the conflict', async () => {
+    commit(repo, 'other.txt', 'one\n', 'other');
+    const s = conflicting();
+    const error = await rejection<ApplyConflict>(actions.cherryPick([s], { mode: 'noCommit' }));
+    write(repo, 'other.txt', 'mine\n');
+    git(repo, 'add', '--', 'other.txt');
+    const refusal = await rejection<ActionError>(actions.undo(error.changed));
+    expect(refusal.message).toContain('other.txt');
+    expect(read(repo, 'other.txt')).toBe('mine\n');
+    expect(status().split('\n')).toEqual(['UU file.txt', 'M  other.txt']);
+
+    // Unstaged, the change survives the undo.
+    git(repo, 'restore', '--staged', '--', 'other.txt');
+    await actions.undo(error.changed);
+    expect(read(repo, 'other.txt')).toBe('mine\n');
+    expect(status()).toBe(' M other.txt');
   });
 
   it('leaves no sequencer state when the second of two commits conflicts', async () => {
@@ -502,10 +522,11 @@ describe('apply without committing', () => {
     commit(repo, 'file.txt', 'main\n', 'M');
     const error = await rejection<ApplyConflict>(actions.cherryPick([a, s], { mode: 'noCommit' }));
     expect(error.stopped).toBe(false);
+    expect([...error.changed].sort()).toEqual(['a.txt', 'file.txt']);
     expect(inProgress()).toEqual([]);
     expect(await actions.operationState()).toBeUndefined();
     // A later cherry-pick is not blocked by what was left.
-    await actions.undo();
+    await actions.undo(error.changed);
     expect(status()).toBe('');
     await actions.cherryPick([a]);
     expect(subjects(1)).toEqual(['A']);
@@ -525,7 +546,7 @@ describe('apply without committing', () => {
     expect(error).toMatchObject({ operation: 'revert', stopped: false, files: ['a.txt'] });
     expect(inProgress()).toEqual([]);
     expect(await actions.operationState()).toBeUndefined();
-    await actions.undo();
+    await actions.undo(error.changed);
     expect(status()).toBe('');
   });
 
@@ -551,12 +572,12 @@ describe('apply without committing', () => {
   });
 
   it('undo refuses without anything to undo and when HEAD moved', async () => {
-    expect(await rejection<ActionError>(actions.undo())).toMatchObject({
+    expect(await rejection<ActionError>(actions.undo([]))).toMatchObject({
       message: 'There is nothing to undo.',
     });
     const s = conflicting();
     await rejection(actions.cherryPick([s], { mode: 'noCommit' }));
-    expect(await rejection(actions.undo('0'.repeat(40)))).toBeInstanceOf(HeadMoved);
+    expect(await rejection(actions.undo(['file.txt'], '0'.repeat(40)))).toBeInstanceOf(HeadMoved);
     expect(status()).toBe('UU file.txt');
   });
 
