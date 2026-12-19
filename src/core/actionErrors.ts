@@ -210,6 +210,17 @@ export class RemoteTagMoved extends ActionError {
   }
 }
 
+/** The repository has no remote of that name, or none at all (SPEC F18.2). */
+export class NoRemote extends ActionError {
+  constructor(readonly remote?: string) {
+    super(
+      remote === undefined
+        ? 'This repository has no remote.'
+        : `This repository has no remote named "${remote}".`,
+    );
+  }
+}
+
 export type ApplyFailure = 'conflict' | 'empty' | 'overwrite' | 'unresolved' | 'other';
 
 /**

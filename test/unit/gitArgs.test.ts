@@ -20,6 +20,8 @@ import {
   logBlock,
   mergeBases,
   checkTagName,
+  tagObject,
+  tagOnlyCommits,
   commitParents,
   sortedByDate,
   lostCommits,
@@ -861,5 +863,23 @@ describe('calls of iteration 4', () => {
     expect(() => checkTagName('')).toThrow();
     expect(() => checkTagName('-x')).toThrow();
     expect(() => commitParents('-x')).toThrow();
+  });
+
+  it('reads the object of a tag and the commits only it keeps', () => {
+    expect(tagObject('v1')).toEqual([...P, 'rev-parse', '--verify', '--quiet', 'refs/tags/v1']);
+    expect(tagOnlyCommits('v1')).toEqual([
+      ...P,
+      'rev-list',
+      '--count',
+      'refs/tags/v1^{commit}',
+      '--not',
+      'HEAD',
+      '--branches',
+      '--exclude=v1',
+      '--tags',
+      '--remotes',
+    ]);
+    expect(() => tagObject('-x')).toThrow();
+    expect(() => tagOnlyCommits('')).toThrow();
   });
 });
