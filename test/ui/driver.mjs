@@ -352,35 +352,106 @@ class App {
    * Opens the log with the keybinding. The extension activates after the start, and until then
    * the key does nothing, so it is pressed again; a second press only focuses the view.
    */
-  async openLog() {
-    let pressed = 0;
-    const view = await until(
-      'the log view',
-      async () => {
-        const open = await this.findLog();
-        if (open === undefined && Date.now() - pressed > 5_000) {
-          pressed = Date.now();
-          await this.press('Mod+Alt+L');
-        }
-        return open;
-      },
-      60_000,
-    );
+  async openLog(title) {
+    const view = await this.pressUntil('Mod+Alt+L', 'the log view', () => this.findLog(title));
     await view.loaded();
     return view;
   }
 
-  async findLog() {
+  /**
+   * Presses the chord until the probe has a result; for keys that do nothing before the extension
+   * has activated. A key that has an effect each time (a second message) is pressed once every
+   * 5 s, so a slow probe may see two effects.
+   */
+  async pressUntil(chord, what, probe, timeout = 60_000) {
+    let pressed = 0;
+    return until(
+      what,
+      async () => {
+        const result = await probe();
+        if (!result && Date.now() - pressed > 5_000) {
+          pressed = Date.now();
+          await this.press(chord);
+        }
+        return result;
+      },
+      timeout,
+    );
+  }
+
+  /** An open log view; with `title` (regular expression) the one whose title matches. */
+  async findLog(title) {
     for (const target of await this.targets()) {
       if (target.type !== 'iframe' || !target.url.startsWith('vscode-webview:')) continue;
       const id = new URL(target.url).searchParams.get('id');
       const session = await connect(target.webSocketDebuggerUrl);
       const view = new LogView(this, session, id);
-      const ready = await view.run((doc) => !!doc.getElementById('toolbar')).catch(() => false);
+      const ready = await view
+        .run((doc, source) => {
+          const shown = doc.getElementById('title');
+          return (
+            !!doc.getElementById('toolbar') &&
+            (source === undefined || new RegExp(source).test(shown?.textContent ?? ''))
+          );
+        }, title?.source)
+        .catch(() => false);
       if (ready) return view;
       session.close();
     }
     return undefined;
+  }
+
+  /** Runs a command of the command palette by its title. */
+  async command(label) {
+    await this.press('Mod+Shift+P');
+    await until('the command palette', () =>
+      this.workbench.run((doc) => {
+        const input = doc.querySelector('.quick-input-widget .quick-input-box input');
+        return input !== null && input.getBoundingClientRect().height > 0;
+      }),
+    );
+    await this.type(label);
+    await this.workbench.click('.quick-input-list .monaco-list-row .label-name', label);
+    await until('the palette to close', async () => {
+      return (
+        (await this.workbench.texts('.quick-input-widget .quick-input-box input')).length === 0
+      );
+    });
+  }
+
+  /** The window is in Restricted Mode (badge in the status bar). */
+  async restricted() {
+    return (await this.workbench.texts('.statusbar-item')).includes('Restricted Mode');
+  }
+
+  /**
+   * Presses a button of the Workspace Trust editor ("Trust", "Don't Trust") and closes the
+   * editor, so that the log tab is in front again.
+   */
+  async manageTrust(button) {
+    await this.command('Workspaces: Manage Workspace Trust');
+    await this.workbench.click('.workspace-trust-editor .monaco-button', button);
+    await until(
+      'the window to follow',
+      async () => (await this.restricted()) === (button !== 'Trust'),
+    );
+    await this.press('Escape');
+  }
+
+  /**
+   * Closes all notifications that are shown. VS Code drops a toast if more than three came within
+   * 800 ms (its spam protection), so this waits until a second has passed since the last
+   * notification that `notification()` returned; the next one then is shown for sure.
+   */
+  async clearNotifications() {
+    await until('the spam protection of the toasts to pass', () => {
+      return this.lastNotification === undefined || Date.now() - this.lastNotification > 1_000;
+    });
+    await until('the notifications to close', async () => {
+      if ((await this.workbench.texts('.notification-toast')).length === 0) return true;
+      await this.command('Notifications: Clear All Notifications');
+      return (await this.workbench.texts('.notification-toast')).length === 0;
+    });
   }
 
   /** Waits for a quick pick or input box whose title matches. */
@@ -444,16 +515,31 @@ class App {
   }
 
   /** Waits for a notification that matches and returns its text. */
-  notification(pattern) {
-    return until(`the notification ${String(pattern)}`, async () =>
+  async notification(pattern) {
+    const text = await until(`the notification ${String(pattern)}`, async () =>
       (await this.workbench.texts('.notification-toast .notification-list-item-message')).find(
-        (text) => pattern.test(text),
+        (shown) => pattern.test(shown),
       ),
     );
+    this.lastNotification = Date.now();
+    return text;
   }
 
-  clickNotification(button) {
-    return this.workbench.click('.notification-toast .monaco-button', button);
+  /** Texts of the notifications that are shown as toasts. */
+  notifications() {
+    return this.workbench.texts('.notification-toast .notification-list-item-message');
+  }
+
+  /** Clicks a button of a toast, once the toast has stopped sliding in. */
+  async clickNotification(button) {
+    let last;
+    const point = await until('the notification button to rest', async () => {
+      const now = await this.workbench.point('.notification-toast .monaco-button', button);
+      const rests = last?.x === now.x && last?.y === now.y;
+      last = now;
+      return rests && now;
+    });
+    await this.mouse(point);
   }
 
   /** Closes what a failed test may have left open, so that the next one starts clean. */
@@ -560,19 +646,24 @@ export async function launch(sandbox, folder, { settings = {}, trusted = true, e
   return app;
 }
 
+/** Writes a screenshot of the window to out/ui/<name>.png and returns the file. */
+export async function captureFailure(app, name) {
+  const folder = join(project, 'out', 'ui');
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, `${name.replace(/[^\w]+/g, '-')}.png`);
+  await app
+    ?.screenshot(file)
+    .then(() => console.error(`Screenshot: ${file}`))
+    .catch(() => undefined);
+}
+
 /** Wraps a test body: on a failure a screenshot is written to out/ui/. */
 export function withScreenshot(getApp, body) {
   return async (context) => {
     try {
       await body(context);
     } catch (error) {
-      const folder = join(project, 'out', 'ui');
-      mkdirSync(folder, { recursive: true });
-      const file = join(folder, `${context.name.replace(/[^\w]+/g, '-')}.png`);
-      await getApp()
-        ?.screenshot(file)
-        .then(() => console.error(`Screenshot: ${file}`))
-        .catch(() => undefined);
+      await captureFailure(getApp(), context.name);
       throw error;
     }
   };
