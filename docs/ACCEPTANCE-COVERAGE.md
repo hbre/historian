@@ -32,7 +32,7 @@ Iteration 3, sections 1 to 6, except "Go to…" in the large repository. Logic p
 
 ### Package 3 (T39): done, 26 of 27 items ticked
 
-Run of 2026-12-19 on macOS with VS Code 1.151.1: all 65 UI tests pass.
+Every test of this package was seen failing with a fault of its own in `src/`.
 
 | Item                                           | Proof                                                                                                                |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
