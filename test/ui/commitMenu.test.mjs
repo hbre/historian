@@ -18,7 +18,11 @@ before(async () => {
   log = await app.openLog();
 });
 
-beforeEach(() => app.dismiss(log));
+beforeEach(async () => {
+  await app.dismiss(log);
+  // Else VS Code shows no toast for the fourth message in a short time.
+  await app.clearNotifications();
+});
 
 after(async () => {
   await app?.stop();
