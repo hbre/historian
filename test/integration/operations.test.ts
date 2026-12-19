@@ -121,6 +121,8 @@ suite('Cherry-pick, revert, reset, tags', () => {
 
   function addRemote(): void {
     git(repo, 'clone', '-q', '--bare', repo, remotePath);
+    // A push would start a detached "gc --auto" that keeps pack files locked on Windows.
+    git(remotePath, 'config', 'receive.autogc', 'false');
     git(repo, 'remote', 'add', REMOTE, remotePath);
   }
 
