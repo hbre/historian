@@ -1,8 +1,11 @@
 // Registration and the VS Code side of the adapters; the logic is in src/vscode/ and src/core/.
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { CONTENT_SCHEME, contentUriParts } from './core/contentUri';
 import { spawnDetached } from './core/externalGit';
 import { GitActions } from './core/gitActions';
+import type { Runner } from './core/exec';
 import { GitService } from './core/gitService';
 import { ActionController, type ActionHost, type Choice } from './vscode/actionController';
 import { readConfig } from './vscode/config';
@@ -11,6 +14,8 @@ import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService'
 import { GitContentProvider } from './vscode/gitContentProvider';
 import { LaunchService } from './vscode/launchService';
 import { PanelManager, type PanelHandle } from './vscode/panelManager';
+import { goToItems, pickRefs, type GoToItem, type RefPickItem } from './vscode/refPicker';
+import type { ViewOptions } from './shared/types';
 import { registerRepositoryView } from './vscode/repositoryView';
 import { recordWebview, type RecordedPanel, type TestApi } from './vscode/testApi';
 import { createTrustRunner, isInWorkspace, isRepoTrusted } from './vscode/trust';
@@ -38,6 +43,9 @@ function createPanel(extensionUri: vscode.Uri, title: string): PanelHandle {
     webview: panel.webview,
     assets: { scriptUri: asset('main.js'), styleUri: asset('main.css') },
     reveal: () => panel.reveal(),
+    get active() {
+      return panel.active;
+    },
     moveToNewWindow: () => vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow'),
     onDidDispose: (listener) => panel.onDidDispose(listener),
     dispose: () => panel.dispose(),
@@ -180,8 +188,65 @@ function createActionHost(config: ActionHost['config']): ActionHost {
   };
 }
 
+/** Key of the stored view options of a repository (SPEC F10, per real repository root). */
+function viewKey(repo: string): string {
+  return `historian.view:${repo}`;
+}
+
+/** A QuickPick with several choices and group separators (branch filter "Select…"). */
+async function pickManyRefs(
+  title: string,
+  items: RefPickItem[],
+): Promise<readonly RefPickItem[] | undefined> {
+  const quickItems = items.map((item) =>
+    item.separator === true
+      ? { label: item.label, kind: vscode.QuickPickItemKind.Separator, item }
+      : { label: item.label, description: item.description, picked: item.picked, item },
+  );
+  const chosen = await vscode.window.showQuickPick(quickItems, {
+    title,
+    canPickMany: true,
+    matchOnDescription: true,
+  });
+  return chosen?.map((entry) => entry.item);
+}
+
+/** The QuickPick of "Go to…": refs to choose from, or any text typed as a revision. */
+async function askGoTo(repo: string, runner: Runner): Promise<string | undefined> {
+  const refs = await new GitActions(repo, runner).refs();
+  const toQuick = (item: GoToItem) =>
+    item.separator === true
+      ? { label: item.label, kind: vscode.QuickPickItemKind.Separator, item }
+      : {
+          label: item.label,
+          description: item.description,
+          alwaysShow: item.alwaysShow,
+          item,
+        };
+  const quick = vscode.window.createQuickPick<ReturnType<typeof toQuick>>();
+  quick.title = 'Go to a commit';
+  quick.placeholder = 'Hash, branch, tag or HEAD';
+  quick.matchOnDescription = true;
+  quick.items = goToItems(refs, '').map(toQuick);
+  return new Promise<string | undefined>((resolve) => {
+    quick.onDidChangeValue((value) => {
+      quick.items = goToItems(refs, value).map(toQuick);
+    });
+    quick.onDidAccept(() => {
+      resolve(quick.selectedItems[0]?.item.value);
+      quick.hide();
+    });
+    quick.onDidHide(() => {
+      resolve(undefined);
+      quick.dispose();
+    });
+    quick.show();
+  });
+}
+
 /** Returns a hook for the integration tests in the test host, otherwise nothing. */
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
+  const saveDialog: TestApi['saveDialog'] = { asked: [] };
   const recorded: RecordedPanel[] | undefined =
     context.extensionMode === vscode.ExtensionMode.Test ? [] : undefined;
   const runner = createTrustRunner(isTrusted);
@@ -193,6 +258,25 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     copy: (text) => vscode.env.clipboard.writeText(text),
     showError,
     showRestricted,
+    showLog: (repo, path) => panels.show({ repo, path }),
+    pickSaveFile: async (defaultName) => {
+      if (recorded !== undefined) {
+        // Test host: no real dialog.
+        saveDialog.asked.push(defaultName);
+        const { target } = saveDialog;
+        saveDialog.target = undefined;
+        return target;
+      }
+      return (
+        await vscode.window.showSaveDialog({
+          defaultUri: vscode.Uri.file(join(homedir(), defaultName)),
+          saveLabel: 'Save',
+        })
+      )?.fsPath;
+    },
+    writeFile: (fsPath, data) => vscode.workspace.fs.writeFile(vscode.Uri.file(fsPath), data),
+    openFile: (fsPath) => vscode.commands.executeCommand('vscode.open', vscode.Uri.file(fsPath)),
+    reveal: (fsPath) => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(fsPath)),
   });
   // Writing actions run only for trusted repositories, so they use the unrestricted runner.
   const actions = new ActionController(
@@ -208,6 +292,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     },
     createService,
     config: diffHost.config,
+    isTrusted,
     canWrite: isTrusted,
     repoState: async (repo) => {
       const state = new GitActions(repo, runner);
@@ -217,6 +302,26 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
         remotes,
       };
     },
+    loadView: (repo) => context.workspaceState.get<Partial<ViewOptions>>(viewKey(repo)),
+    storeView: (repo, view) => void context.workspaceState.update(viewKey(repo), view),
+    pickRefs: (repo, selected) =>
+      pickRefs(
+        { refs: () => new GitActions(repo, runner).refs(), pickMany: pickManyRefs },
+        selected,
+      ),
+    goTo: (repo) => ({
+      ask: () => askGoTo(repo, runner),
+      progress: async (title, run) =>
+        vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+          (_progress, token) => {
+            const abort = new AbortController();
+            token.onCancellationRequested(() => abort.abort());
+            return run(abort.signal);
+          },
+        ),
+      info: (message) => void vscode.window.showInformationMessage(message),
+    }),
     onUnhandled: (message, session) => {
       if (message.type === 'fetch' || message.type === 'refAction') {
         void actions.handle(message, session);
@@ -258,6 +363,12 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('historian.showFileLog', (uri?: vscode.Uri) =>
       launch.showFileLog(localPath(uri ?? vscode.window.activeTextEditor?.document.uri)),
     ),
+    // Bound to `Alt+Left`/`Alt+Right` while a log is active; the webview host also forwards the
+    // keys to the workbench, which would navigate the editor history.
+    vscode.commands.registerCommand('historian.historyBack', () => panels.navigateHistory('back')),
+    vscode.commands.registerCommand('historian.historyForward', () =>
+      panels.navigateHistory('forward'),
+    ),
     // `source` is a repository of the view in the activity bar (URI) or of Source Control.
     vscode.commands.registerCommand(
       'historian.showRepositoryLog',
@@ -280,7 +391,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   );
 
   void launch.checkPending();
-  return recorded && { panels: recorded, uriHandler };
+  return recorded && { panels: recorded, uriHandler, saveDialog };
 }
 
 export function deactivate(): void {

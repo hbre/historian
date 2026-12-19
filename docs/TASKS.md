@@ -21,6 +21,8 @@ Reference: [SPEC.md](SPEC.md), [DESIGN.md](DESIGN.md).
 
 Iteration 2 (branch and worktree actions): waves 4 and 5, see below.
 
+Iteration 3 (filter, navigate, look up): waves 6 to 8, see below.
+
 Review gates: R0 after T01, R1 after wave 1, R2 after wave 2, R3 final acceptance (each Opus).
 
 ______________________________________________________________________
@@ -175,3 +177,49 @@ QuickPick/InputBox/confirmation flows of F6 to F8, the two settings in `package.
 Integration tests for the message flow, ACCEPTANCE.md for iteration 2, README.
 
 **Review R5** after T19 to T21.
+
+______________________________________________________________________
+
+## Wave 6: Filter and lookups in the core (iteration 3)
+
+Only `core/` and `shared/`, so it can run beside wave 5. Order: T22 first, then T23 and T24 in parallel.
+
+### [x] T22 Filter model and log arguments
+
+`LogFilter`, `ViewOptions`, `logFilter.ts`, extended `searchQuery.ts`, new options in `gitArgs.ts` (SPEC F9, F10). Unit tests.
+
+### [x] T23 Ranges and view options in GitService
+
+Start commits for scope and ranges, follow paging without `--skip`, first parent in the graph layout. Tests against real Git.
+
+### [x] T24 Working tree and lookups
+
+Working tree list with untracked files, "contained in", resolving "Go to…" (SPEC F11, F13). Tests.
+
+**Review R6** after T22 to T24.
+
+## Wave 7: UI (iteration 3)
+
+Needs waves 5 and 6 merged (same files: protocol, `logPanel.ts`, context menus). Order: T25 first, then T26 and T27.
+
+### [x] T25 Filter bar and view menu
+
+SPEC F9 and F10 in the webview and `LogPanel`, ref picker, stored view options.
+
+### [x] T26 Working tree row and file actions
+
+SPEC F11 and F12, including Restricted Mode.
+
+### [x] T27 Navigation and commit information
+
+SPEC F13: parent links, history, "Go to…", paste, "contained in", copy.
+
+**Review R7** after T25 to T27.
+
+## Wave 8: Acceptance (iteration 3)
+
+### [x] T28 Integration tests, performance, README
+
+Integration tests for the message flow, measurement with the large repository (filtered lists, "Go to…", working tree row), ACCEPTANCE.md for iteration 3, README.
+
+**Review R8** final acceptance.

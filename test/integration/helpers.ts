@@ -88,3 +88,17 @@ export async function loadedHashes(panel: RecordedPanel): Promise<string[]> {
   });
   return postedCommits(panel).map((commit) => commit.hash);
 }
+
+/** Selects a commit and returns the file list that was posted for it. */
+export async function select(panel: RecordedPanel, hash: string) {
+  panel.send({ type: 'selectCommits', hashes: [hash] });
+  return waitFor('the file list', () => {
+    for (const { message } of panel.posted) {
+      assert.notEqual(message.type, 'detailError');
+      if (message.type === 'files' && message.right === hash) {
+        return message;
+      }
+    }
+    return undefined;
+  });
+}

@@ -16,7 +16,12 @@ import {
   filesVsWorktree,
   GLOBAL_PREFIX,
   LOG_FORMAT,
+  type LogSearchArgs,
   logBlock,
+  mergeBases,
+  supportsSinceAsFilter,
+  gitVersion,
+  parseGitVersion,
   parentOf,
   revParseCommit,
   revParseToplevel,
@@ -631,5 +636,140 @@ describe('logBlock for the streamed log and the preview', () => {
     const args = logBlock({ allBranches: true, topoOrder: false });
     expect(args).not.toContain('--topo-order');
     expect(args).toContain('--max-count=500');
+  });
+});
+
+describe('logBlock with filter options (iteration 3)', () => {
+  const base = { allBranches: false, stdin: true } as const;
+  const tail = ['--'];
+
+  it('maps view options', () => {
+    const args = logBlock({
+      ...base,
+      firstParent: true,
+      noMerges: true,
+      simplifyByDecoration: true,
+    });
+    expect(args).toEqual(
+      expect.arrayContaining(['--first-parent', '--no-merges', '--simplify-by-decoration']),
+    );
+    expect(args.slice(-1)).toEqual(tail);
+  });
+
+  it('maps the date range, with --since-as-filter by default', () => {
+    const args = logBlock({ ...base, since: 100, until: 200 });
+    expect(args).toContain('--since-as-filter=@100');
+    expect(args).toContain('--until=@200');
+    expect(logBlock({ ...base, since: 100, sinceAsFilter: false })).toContain('--since=@100');
+    expect(() => logBlock({ ...base, since: -1 })).toThrow();
+    expect(() => logBlock({ ...base, until: 1.5 })).toThrow();
+  });
+
+  it('knows from which Git version --since-as-filter exists', () => {
+    expect(supportsSinceAsFilter([2, 36])).toBe(false);
+    expect(supportsSinceAsFilter([2, 37])).toBe(true);
+    expect(supportsSinceAsFilter([3, 0])).toBe(true);
+    expect(supportsSinceAsFilter([1, 99])).toBe(false);
+  });
+
+  it('reads the Git version', () => {
+    expect(gitVersion()).toEqual([...GLOBAL_PREFIX, 'version']);
+    expect(parseGitVersion('git version 2.39.5 (Apple Git-154)\n')).toEqual([2, 39]);
+    expect(parseGitVersion('git version 2.45.1.windows.1\n')).toEqual([2, 45]);
+    expect(parseGitVersion('something else')).toBeUndefined();
+  });
+
+  it('searches the message with one --grep per term and --all-match', () => {
+    const args = logBlock({
+      ...base,
+      search: { field: 'message', terms: ['fix', 'two words'], regex: false, matchCase: false },
+    });
+    expect(args).toEqual(
+      expect.arrayContaining([
+        '--regexp-ignore-case',
+        '--fixed-strings',
+        '--grep=fix',
+        '--grep=two words',
+        '--all-match',
+      ]),
+    );
+  });
+
+  it('does not add --all-match for one term', () => {
+    const args = logBlock({
+      ...base,
+      search: { field: 'message', terms: ['fix'], regex: false, matchCase: false },
+    });
+    expect(args).not.toContain('--all-match');
+  });
+
+  it('uses --extended-regexp for regex and drops the case flag for "Match case"', () => {
+    const args = logBlock({
+      ...base,
+      search: { field: 'message', terms: ['a|b'], regex: true, matchCase: true },
+    });
+    expect(args).toContain('--extended-regexp');
+    expect(args).toContain('--grep=a|b');
+    expect(args).not.toContain('--fixed-strings');
+    expect(args).not.toContain('--regexp-ignore-case');
+  });
+
+  it('searches author and committer with the whole text', () => {
+    for (const field of ['author', 'committer'] as const) {
+      const args = logBlock({
+        ...base,
+        search: { field, terms: ['Ada Lovelace'], regex: false, matchCase: false },
+      });
+      expect(args).toContain(`--${field}=Ada Lovelace`);
+      expect(args).not.toContain('--all-match');
+    }
+    expect(() =>
+      logBlock({
+        ...base,
+        search: { field: 'author', terms: ['a', 'b'], regex: false, matchCase: false },
+      }),
+    ).toThrow();
+  });
+
+  it('passes a term that looks like an option as one --grep= argument', () => {
+    const args = logBlock({
+      ...base,
+      search: { field: 'message', terms: ['--all'], regex: false, matchCase: false },
+    });
+    expect(args).toContain('--grep=--all');
+  });
+
+  it('rejects empty terms and combining with grep or author', () => {
+    const search: LogSearchArgs = {
+      field: 'message',
+      terms: [''],
+      regex: false,
+      matchCase: false,
+    };
+    expect(() => logBlock({ ...base, search })).toThrow();
+    expect(() => logBlock({ ...base, search: { ...search, terms: [] } })).toThrow();
+    expect(() => logBlock({ ...base, search: { ...search, terms: ['x'] }, grep: 'y' })).toThrow();
+  });
+
+  it('follows with --follow, without --parents and --skip, and needs a path', () => {
+    const args = logBlock({ ...base, follow: true, path: 'a.txt' });
+    expect(args).toContain('--follow');
+    expect(args).not.toContain('--parents');
+    expect(args.some((a) => a.startsWith('--skip'))).toBe(false);
+    expect(args.slice(-2)).toEqual(['--', 'a.txt']);
+    expect(() => logBlock({ ...base, follow: true })).toThrow(/path/);
+    expect(() => logBlock({ ...base, follow: true, path: 'a.txt', skip: 3 })).toThrow(/skip/);
+  });
+
+  it('keeps the output unchanged without the new options', () => {
+    const args = logBlock({ allBranches: false });
+    expect(args).toContain('--parents');
+    expect(args).toContain('--skip=0');
+    expect(args.some((a) => /since|until|follow|first-parent|merges|simplify/.test(a))).toBe(false);
+  });
+
+  it('lists merge bases', () => {
+    expect(mergeBases('a', 'b')).toEqual([...P, 'merge-base', '--all', 'a', 'b']);
+    expect(() => mergeBases('--x', 'b')).toThrow();
   });
 });

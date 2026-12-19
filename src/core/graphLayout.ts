@@ -68,10 +68,14 @@ export function createLayout(): LayoutState {
 
 /**
  * Computes the rows for a block of commits in topological order (children before
- * parents, as `git log --topo-order`) and continues the state in the process. Pure function:
+ * parents, as `git log --topo-order`; with `firstParent` only the first parent counts) and continues the state in the process. Pure function:
  * `state` is not modified; the state is copied once per block (runtime O(n · lanes)).
  */
-export function layoutBlock(state: LayoutState, commits: readonly LayoutCommit[]): LayoutResult {
+export function layoutBlock(
+  state: LayoutState,
+  commits: readonly LayoutCommit[],
+  options: { firstParent?: boolean } = {},
+): LayoutResult {
   const lanes = state.lanes.slice();
   const colors = state.colors.slice();
   let nextColor = state.nextColor;
@@ -121,7 +125,8 @@ export function layoutBlock(state: LayoutState, commits: readonly LayoutCommit[]
 
     // 3./4. Parents: the first takes over the lane, further ones get an existing lane that already
     // expects the parent, otherwise a new one. Without parents (root) the lane becomes free.
-    const parents = commit.parents;
+    // "First parent": `%P` still lists all parents, the lanes follow only the first one.
+    const parents = options.firstParent === true ? commit.parents.slice(0, 1) : commit.parents;
     let allocated: number[] | undefined;
     let targets: number[] | undefined;
     if (parents.length === 0) {

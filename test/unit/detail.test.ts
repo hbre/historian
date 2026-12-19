@@ -2,11 +2,11 @@
 // (real Git, no VS Code). The diff tool is a script configured in the repository, which records
 // what it is given.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { contentUriParts, EMPTY_REF } from '../../src/core/contentUri';
 import { createExecRunner } from '../../src/core/exec';
 import { spawnDetached } from '../../src/core/externalGit';
@@ -68,6 +68,12 @@ interface Setup {
   errors: string[];
   restricted: string[];
   missingTool: number;
+  logs: string[];
+  saveTo: string | undefined;
+  written: { path: string; data: string }[];
+  openedFiles: string[];
+  revealed: string[];
+  hasWorkingTree: boolean;
   session: LogSession;
   pinned: Set<string>;
   send(message: ToHost): Promise<void>;
@@ -87,6 +93,12 @@ function setup(): Setup {
     errors: [],
     restricted: [],
     missingTool: 0,
+    logs: [],
+    saveTo: undefined,
+    written: [],
+    openedFiles: [],
+    revealed: [],
+    hasWorkingTree: true,
     pinned: new Set<string>(),
   } as unknown as Setup;
   const diffService = new DiffService({
@@ -105,6 +117,11 @@ function setup(): Setup {
     copy: async (text) => s.copied.push(text),
     showError: (message) => s.errors.push(message),
     showRestricted: (message) => s.restricted.push(message),
+    showLog: async (_repo, path) => s.logs.push(path),
+    pickSaveFile: async () => s.saveTo,
+    writeFile: async (path, data) => s.written.push({ path, data: Buffer.from(data).toString() }),
+    openFile: async (path) => s.openedFiles.push(path),
+    reveal: async (path) => s.revealed.push(path),
   });
   s.session = {
     repo,
@@ -121,6 +138,7 @@ function setup(): Setup {
       return index < 0 ? undefined : { index, pinned: s.pinned.has(hash), refs: [] };
     },
     reload: async () => undefined,
+    workingTree: () => s.hasWorkingTree,
   };
   s.send = (message) => controller.handle(message, s.session);
   s.files = () => {
@@ -207,6 +225,168 @@ describe('detail area against the fixture repo', () => {
       await Promise.all([first, second]);
       expect(s.posted).toHaveLength(1);
       expect(s.files().right).toBe(find('Add binary file').hash);
+    });
+  });
+
+  describe('working tree row and file actions (SPEC F11, F12)', () => {
+    const cleanUp = (): void => {
+      execFileSync('git', ['-C', repo, 'checkout', '-q', 'README.md']);
+      rmSync(join(repo, 'new.txt'), { force: true });
+    };
+    afterEach(cleanUp);
+
+    it('lists changes against HEAD with untracked files marked', async () => {
+      writeFileSync(join(repo, 'README.md'), 'changed\n');
+      writeFileSync(join(repo, 'new.txt'), 'new\n');
+      await s.send({ type: 'selectWorkingTree' });
+      const head = (await service.headState()).hash;
+      expect(s.files()).toMatchObject({
+        left: head,
+        right: WORKTREE,
+        files: [
+          { status: 'M', path: 'README.md' },
+          { status: 'A', path: 'new.txt', untracked: true },
+        ],
+      });
+      expect(s.files().details).toBeUndefined();
+    });
+
+    it('only works while the row is shown, and not in Restricted Mode', async () => {
+      s.hasWorkingTree = false;
+      await s.send({ type: 'selectWorkingTree' });
+      expect(s.posted).toEqual([]);
+      s.hasWorkingTree = true;
+      s.trusted = false;
+      await s.send({ type: 'selectWorkingTree' });
+      expect(s.posted.at(-1)).toMatchObject({ type: 'detailError' });
+      expect(s.restricted).toHaveLength(1);
+    });
+
+    it('diffs HEAD against the working file; the external tool is refused for untracked files', async () => {
+      writeFileSync(join(repo, 'new.txt'), 'new\n');
+      await s.send({ type: 'selectWorkingTree' });
+      const { left, right, files } = s.files();
+      const file = files.find((f) => f.untracked)!;
+      s.config = { ...s.config, defaultDiff: 'external' };
+      await s.send({ type: 'openDiff', mode: 'default', left, right, file });
+      expect(s.diffs).toHaveLength(1);
+      expect(s.diffs[0]).toMatchObject({
+        left: { kind: 'git', ref: EMPTY_REF },
+        right: { kind: 'file', fsPath: join(repo, 'new.txt') },
+      });
+      await s.send({ type: 'openDiff', mode: 'external', left, right, file });
+      expect(s.launched).toEqual([]);
+      expect(s.errors.at(-1)).toMatch(/untracked/);
+    });
+
+    it('compares HEAD with the working tree externally (SPEC F11.3)', async () => {
+      writeFileSync(join(repo, 'README.md'), 'changed\n');
+      s.config = { ...s.config, externalDiffTool: 'bc' };
+      await s.send({ type: 'selectWorkingTree' });
+      const { left, right } = s.files();
+      await s.send({ type: 'openDirDiff', left, right });
+      expect(s.launched[0]?.slice(-5)).toEqual([
+        '--dir-diff',
+        '--no-prompt',
+        '--tool=bc',
+        left,
+        '--',
+      ]);
+    });
+
+    it('shows the log of a file, opens and reveals the working file', async () => {
+      await s.send(select(find('Rename').hash));
+      const { right } = s.files();
+      await s.send({ type: 'fileAction', action: 'log', hash: right, path: 'src/main.txt' });
+      expect(s.logs).toEqual(['src/main.txt']);
+      mkdirSync(join(repo, 'src'), { recursive: true });
+      await s.send({
+        type: 'fileAction',
+        action: 'openWorking',
+        hash: right,
+        path: 'src/main.txt',
+      });
+      await s.send({ type: 'fileAction', action: 'reveal', hash: right, path: 'src/main.txt' });
+      const fsPath = join(repo, 'src/main.txt');
+      expect(existsSync(fsPath)).toBe(true);
+      expect([s.openedFiles, s.revealed]).toEqual([[fsPath], [fsPath]]);
+    });
+
+    it('does not open or reveal a file that is gone', async () => {
+      await s.send(select(find('Delete').hash));
+      const { right, files } = s.files();
+      const gone = files.find((f) => f.status === 'D')!;
+      await s.send({ type: 'fileAction', action: 'openWorking', hash: right, path: gone.path });
+      await s.send({ type: 'fileAction', action: 'reveal', hash: right, path: gone.path });
+      expect([s.openedFiles, s.revealed]).toEqual([[], []]);
+      expect(s.errors).toHaveLength(2);
+    });
+
+    it('saves the version of the commit to the chosen file only', async () => {
+      const commit = find('Rename');
+      await s.send(select(commit.hash));
+      const { right, files } = s.files();
+      const file = files.find((f) => f.status !== 'D')!;
+      const before = execFileSync('git', ['-C', repo, 'status', '--porcelain'], {
+        encoding: 'utf8',
+      });
+      await s.send({ type: 'fileAction', action: 'saveAs', hash: right, path: file.path });
+      expect(s.written).toEqual([]);
+      s.saveTo = join(tmp, 'saved.txt');
+      await s.send({ type: 'fileAction', action: 'saveAs', hash: right, path: file.path });
+      const expected = execFileSync('git', ['-C', repo, 'show', `${commit.hash}:${file.path}`], {
+        encoding: 'utf8',
+      });
+      expect(s.written).toEqual([{ path: join(tmp, 'saved.txt'), data: expected }]);
+      expect(execFileSync('git', ['-C', repo, 'status', '--porcelain'], { encoding: 'utf8' })).toBe(
+        before,
+      );
+    });
+
+    it('refuses to save or compare a deleted file and compares the others', async () => {
+      await s.send(select(find('Delete').hash));
+      const { right, files } = s.files();
+      const deleted = files.find((f) => f.status === 'D')!;
+      s.saveTo = join(tmp, 'never.txt');
+      await s.send({ type: 'fileAction', action: 'saveAs', hash: right, path: deleted.path });
+      await s.send({
+        type: 'fileAction',
+        action: 'compareWorking',
+        hash: right,
+        path: deleted.path,
+      });
+      expect([s.written, s.diffs]).toEqual([[], []]);
+      expect(s.errors).toHaveLength(2);
+
+      await s.send(select(find('Rename').hash));
+      const renamed = s.files();
+      const file = renamed.files.find((f) => f.status !== 'D')!;
+      await s.send({
+        type: 'fileAction',
+        action: 'compareWorking',
+        hash: renamed.right,
+        path: file.path,
+      });
+      expect(s.diffs).toHaveLength(1);
+      expect(s.diffs[0]).toMatchObject({
+        left: { kind: 'git', ref: renamed.right, path: file.path },
+        right: { kind: 'file', fsPath: join(repo, file.path) },
+      });
+    });
+
+    it('ignores file actions that do not match the delivered list', async () => {
+      await s.send(select(find('Rename').hash));
+      const { right, files } = s.files();
+      s.saveTo = join(tmp, 'never.txt');
+      await s.send({
+        type: 'fileAction',
+        action: 'saveAs',
+        hash: find('Initial').hash,
+        path: files[0]!.path,
+      });
+      await s.send({ type: 'fileAction', action: 'saveAs', hash: right, path: '../outside' });
+      await s.send({ type: 'fileAction', action: 'log', hash: WORKTREE, path: files[0]!.path });
+      expect([s.written, s.logs, s.errors]).toEqual([[], [], []]);
     });
   });
 
@@ -450,5 +630,73 @@ describe('GitContentProvider and other repositories', () => {
     const parts = contentUriParts({ repo: '/elsewhere', ref: 'a'.repeat(40), path: 'a' });
     await expect(provider.provideTextDocumentContent(parts)).rejects.toThrow('open the log of');
     expect(created).toBe(0);
+  });
+});
+
+describe('commit information (SPEC F13.4, F13.5)', () => {
+  let s: Setup;
+  beforeEach(() => {
+    s = setup();
+  });
+
+  const containedAnswer = (): Extract<ToWebview, { type: 'containedIn' }> => {
+    const last = s.posted.at(-1);
+    if (last?.type !== 'containedIn') {
+      throw new Error(`No containedIn: ${JSON.stringify(last)}`);
+    }
+    return last;
+  };
+
+  it('lists the branches and tags that contain a commit', async () => {
+    const initial = find('Initial commit');
+    await s.send({ type: 'containedIn', hash: initial.hash });
+    const answer = containedAnswer();
+    expect(answer.hash).toBe(initial.hash);
+    expect(answer.branches).toContain('feature');
+    expect(answer.tags).toContain('v0.1');
+    expect(answer.error).toBeUndefined();
+  });
+
+  it('is narrower for a commit that only one branch has', async () => {
+    const feature = find('Octopus branch A');
+    await s.send({ type: 'containedIn', hash: feature.hash });
+    const answer = containedAnswer();
+    expect(answer.branches).toContain('octo-a');
+    expect(answer.branches).not.toContain('feature');
+  });
+
+  it('drops a commit that is not in the delivered list', async () => {
+    await s.send({ type: 'containedIn', hash: 'f'.repeat(40) });
+    expect(s.posted).toEqual([]);
+  });
+
+  it('copies the message', async () => {
+    const commit = find('Add binary file');
+    await s.send({ type: 'copyCommitInfo', hashes: [commit.hash], what: 'message' });
+    expect(s.copied).toEqual([commit.subject]);
+  });
+
+  it('copies hash, author, date, message and changed files', async () => {
+    const commit = find('Add binary file');
+    await s.send({ type: 'copyCommitInfo', hashes: [commit.hash], what: 'all' });
+    const [text] = s.copied;
+    expect(text).toContain(`commit ${commit.hash}`);
+    expect(text).toContain(`Author: ${commit.author} <${commit.authorEmail}>`);
+    expect(text).toMatch(/Date: {3}\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+0000/);
+    expect(text).toContain(`    ${commit.subject}`);
+    expect(text).toContain('1 changed file:\nA\tlogo.bin');
+  });
+
+  it('copies both selected commits in the order given', async () => {
+    const first = find('Add binary file');
+    const second = find('Files with spaces');
+    await s.send({ type: 'copyCommitInfo', hashes: [first.hash, second.hash], what: 'message' });
+    expect(s.copied).toEqual([`${first.subject}\n\n${second.subject}`]);
+  });
+
+  it('copies nothing for a commit that is not in the delivered list', async () => {
+    const commit = find('Add binary file');
+    await s.send({ type: 'copyCommitInfo', hashes: [commit.hash, 'f'.repeat(40)], what: 'all' });
+    expect(s.copied).toEqual([]);
   });
 });

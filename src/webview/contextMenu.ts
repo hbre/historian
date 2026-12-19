@@ -4,6 +4,10 @@
 export interface MenuItem {
   label: string;
   disabled?: boolean;
+  /** A check box entry (View menu); shown with a check mark when `true`. */
+  checked?: boolean;
+  /** Starts a new group: a line above the entry. */
+  separated?: boolean;
   run(): void;
 }
 
@@ -23,7 +27,14 @@ export function showContextMenu(doc: Document, x: number, y: number, items: Menu
   const buttons = items.map((item) => {
     const button = doc.createElement('button');
     button.type = 'button';
-    button.setAttribute('role', 'menuitem');
+    button.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemcheckbox');
+    if (item.checked !== undefined) {
+      button.setAttribute('aria-checked', String(item.checked));
+      button.classList.add('checkable');
+    }
+    if (item.separated === true) {
+      button.classList.add('separated');
+    }
     button.textContent = item.label;
     button.disabled = item.disabled === true;
     button.addEventListener('click', () => {

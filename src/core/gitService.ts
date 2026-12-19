@@ -16,25 +16,36 @@
 //   walks from it (`--stdin`), so that new commits do not shift the blocks of an open view.
 // - `configuredDiffTool` returns the tool `git difftool` would start, `undefined` if none.
 
-import type { Commit, CommitDetails, FileChange } from '../shared/types';
+import type { Commit, CommitDetails, FileChange, LogFilter } from '../shared/types';
 import { parseBinaryPaths, parseNameStatus } from './diffTreeParser';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import {
   commitDetails as commitDetailsArgs,
+  containedIn as containedInArgs,
   configuredDiffTool as configuredDiffToolArgs,
+  DEFAULT_MAX_COUNT,
   filesBetween as filesBetweenArgs,
   filesOfCommit as filesOfCommitArgs,
   filesVsWorktree as filesVsWorktreeArgs,
+  gitVersion,
+  headRef,
   logBlock,
+  mergeBases as mergeBasesArgs,
   numstatBetween,
   numstatOfCommit,
   numstatVsWorktree,
+  parseGitVersion,
   revParseCommit,
   revParseToplevel,
   showFile as showFileArgs,
   startPoints as startPointsArgs,
+  supportsSinceAsFilter as versionSupportsSinceAsFilter,
+  workingTreeStatus as workingTreeStatusArgs,
 } from './gitArgs';
+import { startRevisions, type logOptions } from './logFilter';
 import { parseCommitDetails, parseLog } from './logParser';
+import { parseContainedIn, type ContainedIn } from './lookups';
+import { parseWorkingTreeStatus, type HeadState } from './workingTree';
 import { parseSearchQuery } from './searchQuery';
 
 export { parseSearchQuery };
@@ -64,6 +75,12 @@ export interface BlockQuery {
   starts?: readonly string[];
   /** `false`: date order, which starts at once but may put a parent above its child. */
   topoOrder?: boolean;
+  /**
+   * Filter and view options as `logOptions` maps them (date range, search, first parent, no
+   * merges, labeled only, follow). With `follow`, `skip` is never passed to Git: the records
+   * before it are read and discarded (DESIGN "Filter, navigation and lookups", Decisions).
+   */
+  view?: ReturnType<typeof logOptions>;
 }
 
 /** A log that is walked once and read block by block (`openLog`). */
@@ -78,12 +95,15 @@ export interface LogStream {
 const EMPTY_REPO_RE =
   /(?:bad|unknown) revision 'HEAD'|ambiguous argument 'HEAD'|does not have any commits yet/i;
 
-const FULL_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const FULL_HASH = /^\^?(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-/** Stdin of `log --stdin`; only hashes, a line starting with `-` would be read as an option. */
+/**
+ * Stdin of `log --stdin`; only hashes, optionally with `^` (excluded), a line starting with `-`
+ * would be read as an option.
+ */
 function revisionLines(starts: readonly string[]): string {
   if (!starts.every((start) => FULL_HASH.test(start))) {
-    throw new Error('Start revisions must be full commit hashes');
+    throw new Error('Start revisions must be full commit hashes (optionally prefixed with ^)');
   }
   return starts.map((start) => `${start}\n`).join('');
 }
@@ -103,6 +123,7 @@ function decode(buffer: Buffer): string {
 
 export class GitService {
   private readonly runner: Runner;
+  private sinceAsFilter: Promise<boolean> | undefined;
 
   /**
    * @param root repository root (work tree); cwd of all Git calls
@@ -151,18 +172,78 @@ export class GitService {
   }
 
   /**
+   * Whether this Git knows `--since-as-filter` (2.37); read once. An unreadable version counts
+   * as new enough, a failed call is not cached.
+   */
+  supportsSinceAsFilter(options: CallOptions = {}): Promise<boolean> {
+    this.sinceAsFilter ??= this.text(gitVersion(), options).then(
+      (out) => {
+        const version = parseGitVersion(out);
+        return version === undefined || versionSupportsSinceAsFilter(version);
+      },
+      (error: unknown) => {
+        this.sinceAsFilter = undefined;
+        throw error;
+      },
+    );
+    return this.sinceAsFilter;
+  }
+
+  /**
+   * Start revisions for `loadBlock`/`openLog` (`starts`) of any filter scope: `all` and `current`
+   * as `startPoints`; selected refs resolved to commits (`A..B` as `<B>`, `^<A>`; `A...B` with
+   * the merge bases). Empty repository → `[]`.
+   *
+   * @throws Error if a selected ref is not a commit
+   */
+  async scopeStarts(filter: LogFilter, options: CallOptions = {}): Promise<string[]> {
+    const scope = filter.scope;
+    if (scope.kind !== 'refs') {
+      return this.startPoints(scope.kind === 'all', options);
+    }
+    const hashes = await Promise.all(scope.refs.map((ref) => this.resolveCommit(ref, options)));
+    const missing = scope.refs.filter((_, i) => hashes[i] === undefined);
+    if (missing.length > 0) {
+      throw new Error(`Not a commit: ${missing.join(', ')}`);
+    }
+    const refs = hashes as string[];
+    let bases: string[] = [];
+    if (scope.range === 'symmetric' && refs.length === 2) {
+      bases = await this.mergeBases(refs[0] as string, refs[1] as string, options);
+    }
+    const starts = startRevisions({ ...filter, scope: { ...scope, refs } }, bases);
+    return [...new Set(starts)];
+  }
+
+  /** Merge bases of two commits (none for unrelated histories). */
+  private async mergeBases(a: string, b: string, options: CallOptions): Promise<string[]> {
+    try {
+      return (await this.text(mergeBasesArgs(a, b), options)).split('\n').filter((l) => l !== '');
+    } catch (error) {
+      if (error instanceof GitFailed && error.exitCode === 1) {
+        return [];
+      }
+      throw error;
+    }
+  }
+
+  /**
    * The log from `query.skip` on as one running `git log`: the history is walked once, further
    * blocks come out of the pipe, instead of one walk per `--skip` (DESIGN "Git calls"). The
    * caller must `close` it (or abort `options.signal`). Empty repository → no commits.
    */
   openLog(query: Omit<BlockQuery, 'maxCount'>, options: CallOptions = {}): LogStream {
-    const { starts, ...block } = query;
+    const { starts, view, ...block } = query;
     if (starts !== undefined && starts.length === 0) {
       return { read: async () => [], close: () => undefined };
     }
     const input = starts === undefined ? undefined : revisionLines(starts);
+    // `--follow` cannot be skipped: the records before `skip` are read and dropped.
+    let toDiscard = view?.follow === true ? block.skip : 0;
     const args = logBlock({
+      ...view,
       ...block,
+      skip: view?.follow === true ? 0 : block.skip,
       maxCount: null,
       path: nonEmpty(query.path),
       stdin: input !== undefined,
@@ -172,7 +253,9 @@ export class GitService {
     return {
       read: async (count) => {
         try {
-          return parseLog(decode(await stream.read(count)));
+          const dropped = toDiscard;
+          toDiscard = 0;
+          return parseLog(decode(await stream.read(count + dropped))).slice(dropped);
         } catch (error) {
           if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
             return [];
@@ -186,15 +269,25 @@ export class GitService {
 
   /** One block of the log (`logBlock`). Empty repository → `[]`. */
   async loadBlock(query: BlockQuery, options: CallOptions = {}): Promise<Commit[]> {
-    const { starts, ...block } = query;
+    const { starts, view, ...block } = query;
     // Without any revision on stdin, `log` would fall back to HEAD.
     if (starts !== undefined && starts.length === 0) {
       return [];
     }
     const input = starts === undefined ? undefined : revisionLines(starts);
-    const args = logBlock({ ...block, path: nonEmpty(query.path), stdin: input !== undefined });
+    // `--follow` cannot be skipped: read from the start and drop the first `skip` records.
+    const dropped = view?.follow === true ? block.skip : 0;
+    const args = logBlock({
+      ...view,
+      ...block,
+      ...(dropped > 0
+        ? { skip: 0, maxCount: dropped + (block.maxCount ?? DEFAULT_MAX_COUNT) }
+        : {}),
+      path: nonEmpty(query.path),
+      stdin: input !== undefined,
+    });
     try {
-      return parseLog(await this.text(args, options, input));
+      return parseLog(await this.text(args, options, input)).slice(dropped);
     } catch (error) {
       if (error instanceof GitFailed && EMPTY_REPO_RE.test(error.stderr)) {
         return [];
@@ -320,6 +413,53 @@ export class GitService {
     const gui = isGuiDefault(config.get('difftool.guidefault'));
     const keys = [...(gui ? ['diff.guitool', 'merge.guitool'] : []), 'diff.tool', 'merge.tool'];
     return keys.map((key) => config.get(key)).find((tool) => tool !== undefined && tool !== '');
+  }
+
+  /**
+   * The file list of the "Working tree changes" row (SPEC F11): staged and unstaged changes
+   * against HEAD, untracked files (`untracked: true`), conflicted files as `U`. Read-only: one
+   * `git status`, which does not write the index (unlike a porcelain `git diff`).
+   * Runs filters like `filesVsWorktree`, so call it in trusted repositories only.
+   *
+   * @param path only changes under this path (relative to the root)
+   */
+  async workingTreeFiles(path?: string, options: CallOptions = {}): Promise<FileChange[]> {
+    return parseWorkingTreeStatus(await this.text(workingTreeStatusArgs(nonEmpty(path)), options));
+  }
+
+  /** HEAD as a commit and, unless detached, the branch it points to (SPEC F11.4). */
+  async headState(options: CallOptions = {}): Promise<HeadState> {
+    const [hash, branch] = await Promise.all([
+      this.resolveCommit('HEAD', options),
+      this.text(headRef(), options).then(
+        (out) => out.trim() || undefined,
+        (error: unknown) => {
+          // Exit code 1: detached HEAD.
+          if (error instanceof GitFailed && error.exitCode === 1) {
+            return undefined;
+          }
+          throw error;
+        },
+      ),
+    ]);
+    return { hash, branch };
+  }
+
+  /** Branches, remote branches and tags that contain a commit (SPEC F13.4). */
+  async containedIn(sha: string, options: CallOptions = {}): Promise<ContainedIn> {
+    return parseContainedIn(await this.text(containedInArgs(sha), options));
+  }
+
+  /**
+   * Resolves the input of "Go to…" (hash or prefix, branch, tag, `HEAD`) to a full commit hash;
+   * `undefined` if unknown, ambiguous, not a commit or the input is empty or starts with `-`.
+   */
+  async resolveGoTo(input: string, options: CallOptions = {}): Promise<string | undefined> {
+    const text = input.trim();
+    if (text === '' || text.startsWith('-') || text.includes('\0')) {
+      return undefined;
+    }
+    return this.resolveCommit(text, options);
   }
 
   /** Full hash of a revision (prefix or ref) if it is a commit; otherwise `undefined`. */

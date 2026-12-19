@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { ToWebview } from '../../src/shared/protocol';
-import type { Commit, CommitDetails, GraphRow } from '../../src/shared/types';
+import type { Commit, CommitDetails, GraphRow, LogFilter } from '../../src/shared/types';
 import {
   applyMessage,
   compareWorktree,
+  currentCommit,
   detailRequest,
   initialState,
   requestAfter,
+  requestContainedIn,
+  requestMore,
   select,
+  selectWorkingTree,
   setLoading,
-  setScope,
+  setFilter,
+  setView,
   type ListState,
 } from '../../src/webview/state';
 
@@ -48,12 +53,18 @@ describe('applyMessage', () => {
       type: 'init',
       repoName: 'historian',
       path: 'src/core',
-      allBranches: false,
       canWrite: true,
     });
     expect(state.repoName).toBe('historian');
     expect(state.path).toBe('src/core');
-    expect(state.allBranches).toBe(false);
+    expect(state.canWrite).toBe(true);
+  });
+
+  it('stores filter, view options and graph visibility from filter', () => {
+    const filter: LogFilter = { scope: { kind: 'current' }, since: 5 };
+    const view = { ...initialState().view, noMerges: true };
+    const state = applyMessage(initialState(), { type: 'filter', filter, view, graph: false });
+    expect(state).toMatchObject({ filter, view, graph: false });
   });
 
   it('replaces the list on skip 0 and clears loading and error', () => {
@@ -145,6 +156,9 @@ describe('applyMessage', () => {
       status: 'error',
       message: 'no',
     });
+    // The working tree row (e.g. Restricted Mode): `selected` is empty, the error still shows.
+    const row = selectWorkingTree(applyMessage(start, { type: 'workingTree', present: true }));
+    expect(applyMessage(row, message).detail).toEqual({ status: 'error', message: 'no' });
   });
 });
 
@@ -175,13 +189,15 @@ describe('select, detailRequest and setLoading', () => {
   });
 });
 
-describe('setScope', () => {
-  it('keeps the chosen scope across blocks, so "All branches" can be switched on again', () => {
-    let state = setScope(initialState(), false);
-    state = applyMessage(setLoading(state, true), commitsMessage(0, 2));
-    expect(state.allBranches).toBe(false);
-    state = setScope(state, true);
-    expect(applyMessage(state, commitsMessage(0, 2)).allBranches).toBe(true);
+describe('setFilter and setView', () => {
+  it('keep the chosen filter across blocks until the host sends another one', () => {
+    const filter: LogFilter = { scope: { kind: 'current' } };
+    let state = setFilter(initialState(), filter);
+    expect(state.loading).toBe(true);
+    state = applyMessage(state, commitsMessage(0, 2));
+    expect(state.filter).toBe(filter);
+    const view = { ...state.view, hiddenLabels: ['tag' as const] };
+    expect(setView(state, view).view).toBe(view);
   });
 });
 
@@ -237,5 +253,99 @@ describe('repoState', () => {
       remotes: ['origin'],
     });
     expect(state).toMatchObject({ canWrite: true, localBranches: ['main'], remotes: ['origin'] });
+  });
+});
+
+describe('navigation state (SPEC F13)', () => {
+  const loaded = (): ListState => applyMessage(initialState(), commitsMessage(0, 5));
+
+  it('reveal selects a loaded commit and asks for its details', () => {
+    const state = applyMessage(loaded(), { type: 'reveal', hash: hash(3) });
+    expect(state.selected).toEqual([hash(3)]);
+    expect(state.detail).toEqual({ status: 'loading' });
+    expect(requestAfter(state, { type: 'reveal', hash: hash(3) })).toEqual({
+      type: 'selectCommits',
+      hashes: [hash(3)],
+    });
+  });
+
+  it('ignores a reveal of a commit that is not loaded', () => {
+    const state = loaded();
+    expect(applyMessage(state, { type: 'reveal', hash: hash(9) })).toBe(state);
+  });
+
+  it('reveal replaces the working tree row selection', () => {
+    let state = applyMessage(loaded(), { type: 'workingTree', present: true });
+    state = selectWorkingTree(state);
+    state = applyMessage(state, { type: 'reveal', hash: hash(1) });
+    expect(state.workingSelected).toBe(false);
+    expect(state.selected).toEqual([hash(1)]);
+  });
+
+  it('tracks a running "Go to…" and ends a stuck loading flag', () => {
+    let state = requestMore(loaded());
+    state = applyMessage(state, { type: 'goToProgress', active: true });
+    expect(state).toMatchObject({ goTo: true, loading: true });
+    state = applyMessage(state, { type: 'goToProgress', active: false });
+    expect(state).toMatchObject({ goTo: false, loading: false, loadMorePending: false });
+  });
+
+  it('keeps loading when a new list is on its way as "Go to…" ends', () => {
+    const progress = applyMessage(requestMore(loaded()), { type: 'goToProgress', active: true });
+    const end: ToWebview = { type: 'goToProgress', active: false };
+    for (const state of [
+      setFilter(progress, { scope: { kind: 'current' } }),
+      setLoading(progress, true),
+    ]) {
+      expect(applyMessage(state, end)).toMatchObject({ goTo: false, loading: true });
+    }
+    // A block that answered the `loadMore` leaves nothing to clear.
+    const answered = applyMessage(requestMore(loaded()), commitsMessage(5, 1));
+    expect(answered.loadMorePending).toBe(false);
+  });
+
+  it('shows "contained in" only for the commit it was asked for, and drops it with the selection', () => {
+    let state = select(loaded(), [hash(1)]);
+    state = requestContainedIn(state, hash(1));
+    const answer: ToWebview = {
+      type: 'containedIn',
+      hash: hash(1),
+      branches: ['main'],
+      remotes: [],
+      tags: ['v1'],
+    };
+    expect(applyMessage(state, { ...answer, hash: hash(2) })).toBe(state);
+    state = applyMessage(state, answer);
+    expect(state.containedIn).toEqual({
+      hash: hash(1),
+      status: 'ready',
+      branches: ['main'],
+      remotes: [],
+      tags: ['v1'],
+    });
+    expect(applyMessage(state, answer)).toBe(state);
+    expect(select(state, [hash(2)]).containedIn).toBeUndefined();
+  });
+
+  it('keeps an error of the lookup', () => {
+    let state = requestContainedIn(select(loaded(), [hash(1)]), hash(1));
+    state = applyMessage(state, {
+      type: 'containedIn',
+      hash: hash(1),
+      branches: [],
+      remotes: [],
+      tags: [],
+      error: 'boom',
+    });
+    expect(state.containedIn).toEqual({ hash: hash(1), status: 'error', message: 'boom' });
+  });
+
+  it('currentCommit is only a single commit, not the working tree row or two commits', () => {
+    expect(currentCommit(select(loaded(), [hash(1)]))).toBe(hash(1));
+    expect(currentCommit(select(loaded(), [hash(1), hash(2)]))).toBeUndefined();
+    const withRow = selectWorkingTree(
+      applyMessage(loaded(), { type: 'workingTree', present: true }),
+    );
+    expect(currentCommit(withRow)).toBeUndefined();
   });
 });

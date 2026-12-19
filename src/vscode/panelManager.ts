@@ -1,10 +1,11 @@
 // One log view per (repo, path) (SPEC F2.1, F2.2). No runtime `vscode` import: the panel is
 // created by a factory (extension.ts), so the bookkeeping is testable with Vitest.
 import { basename } from 'node:path';
-import type { ToHost } from '../shared/protocol';
-import type { Commit } from '../shared/types';
+import type { ToHost, ToWebview } from '../shared/protocol';
+import type { Commit, ViewOptions } from '../shared/types';
 import type { GitService, LogStream } from '../core/gitService';
 import type { LaunchRequest } from '../core/launchRequest';
+import { normalizeView } from '../core/logFilter';
 import { describeError } from '../core/repository';
 import type { HistorianConfig } from './config';
 import {
@@ -12,6 +13,7 @@ import {
   type CommitQuery,
   type CommitSource,
   type DeliveredCommit,
+  type GoToHost,
   type PanelWebview,
   type RepoState,
   type WebviewAssets,
@@ -22,6 +24,8 @@ export interface PanelHandle {
   webview: PanelWebview;
   assets: WebviewAssets;
   reveal(): void;
+  /** Whether this is the active editor (the one with the focus in its group). */
+  readonly active: boolean;
   /** Moves the panel, which must be the active editor, into its own window. */
   moveToNewWindow(): PromiseLike<unknown>;
   onDidDispose(listener: () => void): unknown;
@@ -40,6 +44,8 @@ export interface LogSession {
   commit(hash: string): DeliveredCommit | undefined;
   /** Reads the list again. */
   reload(): Promise<void>;
+  /** Whether the list has the row "Working tree changes" (SPEC F11). */
+  workingTree(): boolean;
 }
 
 export interface PanelManagerDeps {
@@ -47,11 +53,20 @@ export interface PanelManagerDeps {
   createService(repo: string): GitService;
   /** Read for every new panel. */
   config(): HistorianConfig;
+  /** Whether the repository is trusted; without it the log has no row "Working tree changes". */
+  isTrusted?: (repo: string) => boolean;
   /** Whether writing actions are allowed in this repository. */
   canWrite?: (repo: string) => boolean;
   repoState?: (repo: string) => Promise<RepoState>;
   /** Messages that LogPanel does not handle (selection, diffs, copy, writing actions). */
   onUnhandled?: (message: ToHost, session: LogSession) => void;
+  /** View options stored for a repository (SPEC F10), possibly partial or outdated. */
+  loadView?: (repo: string) => Partial<ViewOptions> | undefined;
+  storeView?: (repo: string, view: ViewOptions) => void;
+  /** "Select…" of the branch filter (see `LogPanelOptions.pickRefs`). */
+  pickRefs?: (repo: string, selected: readonly string[]) => Promise<string[] | undefined>;
+  /** "Go to…" of a repository (SPEC F13.3). */
+  goTo?: (repo: string) => GoToHost;
 }
 
 /** `Log: <repo-name>` or `Log: <file>` (SPEC F2.1). */
@@ -100,7 +115,17 @@ export function createCommitSource(
   };
   signal?.addEventListener('abort', stop, { once: true });
 
-  const read = async (query: CommitQuery): Promise<Commit[]> => {
+  // `--since-as-filter` needs Git 2.37; older versions get `--since` (DESIGN "Git calls").
+  const withSince = async (query: CommitQuery): Promise<CommitQuery> =>
+    query.view?.since === undefined
+      ? query
+      : {
+          ...query,
+          view: { ...query.view, sinceAsFilter: await service.supportsSinceAsFilter({ signal }) },
+        };
+
+  const read = async (original: CommitQuery): Promise<Commit[]> => {
+    const query = await withSince(original);
     const { skip, maxCount, ...rest } = query;
     const key = JSON.stringify(rest);
     // `skip === 0` is a new list, also with the same query: the refs may have changed.
@@ -132,9 +157,14 @@ export function createCommitSource(
 
   return {
     loadCommits: (query) => run(() => read(query)),
-    preview: (query) => run(() => service.loadBlock({ ...query, topoOrder: false }, { signal })),
-    snapshot: (allBranches) => run(() => service.startPoints(allBranches, { signal })),
+    preview: (query) =>
+      run(async () =>
+        service.loadBlock({ ...(await withSince(query)), topoOrder: false }, { signal }),
+      ),
+    snapshot: (filter) => run(() => service.scopeStarts(filter, { signal })),
     findCommit: (revision, path) => run(() => service.findCommit(revision, path, { signal })),
+    resolve: (input) => run(() => service.resolveGoTo(input, { signal })),
+    cancel: stop,
   };
 }
 
@@ -161,7 +191,7 @@ export class PanelManager {
     const service = this.deps.createService(repo);
     const panel = this.deps.createPanel(panelTitle(request));
     const abort = new AbortController();
-    const { onUnhandled } = this.deps;
+    const { onUnhandled, isTrusted } = this.deps;
     // One object per view: handlers may keep state for it.
     const session: LogSession = {
       repo,
@@ -171,6 +201,7 @@ export class PanelManager {
       signal: abort.signal,
       commit: (hash) => logPanel.commit(hash),
       reload: () => logPanel.reload(),
+      workingTree: () => logPanel.hasWorkingTree(),
     };
     const logPanel: LogPanel = new LogPanel({
       webview: panel.webview,
@@ -182,6 +213,16 @@ export class PanelManager {
       canWrite: this.deps.canWrite && (() => this.deps.canWrite?.(repo) === true),
       repoState: this.deps.repoState && (async () => this.deps.repoState!(repo)),
       onUnhandled: onUnhandled && ((message) => onUnhandled(message, session)),
+      view: normalizeView(this.deps.loadView?.(repo)),
+      workingTree: isTrusted && {
+        trusted: () => isTrusted(repo),
+        head: () => service.headState({ signal: abort.signal }),
+        hasChanges: async (changed) =>
+          (await service.workingTreeFiles(changed, { signal: abort.signal })).length > 0,
+      },
+      onViewChanged: (view) => this.deps.storeView?.(repo, view),
+      goTo: this.deps.goTo && this.deps.goTo(repo),
+      pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected)),
       // Not before: a webview that is moved while it still loads stays blank in the new window.
       onReady: config.openInNewWindow
         ? () => {
@@ -197,6 +238,12 @@ export class PanelManager {
       logPanel.dispose();
       abort.abort();
     });
+  }
+
+  /** Sends `Alt+Left`/`Alt+Right` to the active view; without one nothing happens. */
+  navigateHistory(direction: 'back' | 'forward'): void {
+    const panel = [...this.panels.values()].find((p) => p.active);
+    void panel?.webview.postMessage({ type: 'navigateHistory', direction } satisfies ToWebview);
   }
 
   /** Whether a view of this repository is open. */

@@ -57,3 +57,40 @@ Scrolling was measured by moving the list by 3 rows and by one page per frame (2
 - **Search** for a rare term reads the whole history until a block is full or the history ends.
 - **Memory:** the paused `git log` keeps its walk: with 1.2 million commits about 430 MB with a commit-graph and 1.3 GB without (resident, includes mapped pack files), 55 to 110 MB with 100,000. It is stopped when the view is closed, the list changes, or nothing was read for 2 minutes (`LOG_IDLE_MS`); the next block then pays for one walk again. This adds up per open view, hidden tabs included.
 - Not measured: the Linux kernel itself, cold file cache, Linux and Windows, and the start of VS Code by `tgit log`.
+
+# Iteration 3 (T28)
+
+Targets: SPEC acceptance criterion 2 of iteration 3 (first view under 1 s in a repository with 100,000+ commits, "Go to…" can be cancelled).
+
+## Method
+
+- Machine: MacBook Pro M1 Pro (10 cores, 16 GB), macOS 27.3, Git 2.56.1, Node 26.15, warm file cache. (The numbers of the section above were taken with Git 2.54.0 and are not comparable one to one.)
+- Repository: the synthetic 100,000 commit repository (`test/perf/make-big-repo.mjs <target> 100000`), about 600 tags. The 1.2 million repository was not generated for this iteration.
+- `node test/perf/iteration3.mjs <repo> [--write-commit-graph]` (median of 3, `RUNS` changes that): the real `LogPanel` and `GitService` on a fake webview, driven by the messages of the webview (`setFilter`, `setView`, `goTo`). The time runs from the message to the first `commits` block of the new list (a preview counts as the first rows). No VS Code, so the time to paint is not included. The script creates and removes one untracked file in the repository and, with `--write-commit-graph`, writes a commit-graph into it. That `git commit-graph write` uses `--changed-paths` (Bloom filters), which speeds up path-limited timings; they are not comparable to a graph without them.
+- Block size 500 (`historian.pageSize` default).
+
+## Results
+
+| first view after the message            | no commit-graph | commit-graph |
+| --------------------------------------- | --------------: | -----------: |
+| (no filter, for comparison; first rows) |          353 ms |        75 ms |
+| date range, last 10 % of the time       |          504 ms |        87 ms |
+| date range, middle 1 %                  |          494 ms |        83 ms |
+| message search, frequent word           |          499 ms |       103 ms |
+| message search, two words               |          553 ms |       114 ms |
+| author search (290 matches)             |          634 ms |       580 ms |
+| search without a match (whole history)  |          618 ms |       530 ms |
+| `A..B` (99 commits)                     |           31 ms |        35 ms |
+| `A...B` (104 commits)                   |           38 ms |        43 ms |
+| first parent                            |          338 ms |        85 ms |
+| no merges                               |          541 ms |        73 ms |
+
+- Working tree row: `git status` takes 24 ms on the clean repository and 23 ms with one untracked file (22 and 23 ms with the commit-graph). The row is posted 36 ms (31 ms) after the first block, so it does not delay the list (F11.5).
+- "Go to…" of the commit at position 95,000 of 100,000 (list order `--all --topo-order`, blocks of 1,000): the commit is revealed after 460 ms without and 696 ms with the commit-graph.
+- Cancel: the progress ends in the same tick as the abort (0 ms measured, 100 ms and 250 ms after the start, so while blocks were loading); 200 ms later no `git log --stdin --topo-order` process is running. The commit is not revealed. This measures the host only; the notification of VS Code adds its own delay.
+
+All first views are under 1 s, so the target of criterion 2 is met for 100,000 commits. Notes:
+
+- Author search and a search without a match read the whole history; they stay at about 0.5 to 0.6 s with and without commit-graph. With 1.2 million commits this scales roughly by 12 (not measured, see "What remains" above).
+- "Go to…" is slower with the commit-graph (696 ms against 460 ms). Not investigated; it stays well under 1 s here.
+- Not measured: 1.2 million commits with filters, Linux and Windows, cold file cache, the time to paint in VS Code, a repository with many changed files (`git status` time).

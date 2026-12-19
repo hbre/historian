@@ -3,9 +3,12 @@
 // Security (DESIGN "Security"): nothing from the webview goes to Git as it is. Hashes must be
 // commits of the delivered list; revisions and paths must be those of the file list delivered
 // last, and Git gets the values stored here.
+import { statSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { emptyTreeFor, parentOf, WORKTREE } from '../core/gitArgs';
+import { formatCommitInfo, formatCommitMessage, joinCommitTexts } from '../core/commitInfo';
 import { describeError } from '../core/repository';
-import type { ToHost, ToWebview } from '../shared/protocol';
+import type { FileAction, ToHost, ToWebview } from '../shared/protocol';
 import type { CommitDetails, FileChange } from '../shared/types';
 import type { DiffService } from './diffService';
 import type { HistorianConfig } from './config';
@@ -18,14 +21,39 @@ export interface DetailHost {
   copy(text: string): PromiseLike<unknown>;
   showError(message: string): void;
   showRestricted(message: string): void;
+  /** Opens the log view of a path (SPEC F12.1). */
+  showLog(repo: string, path: string): PromiseLike<unknown>;
+  /** Save dialog; the chosen file (absolute), `undefined` if cancelled. */
+  pickSaveFile(defaultName: string): PromiseLike<string | undefined>;
+  /** Writes the file the user chose; nothing else is ever written. */
+  writeFile(fsPath: string, data: Uint8Array): PromiseLike<unknown>;
+  /** Opens a file of the working tree in an editor. */
+  openFile(fsPath: string): PromiseLike<unknown>;
+  /** Shows a file in the file manager of the system. */
+  reveal(fsPath: string): PromiseLike<unknown>;
 }
 
 /** The comparison that was delivered last to a view. */
 interface Delivered {
   left: string;
   right: string;
-  /** By new path. */
+  /** By `fileKey`. */
   files: ReadonlyMap<string, FileChange>;
+}
+
+/**
+ * Key of a file in a list: the working tree list can hold a tracked and an untracked entry of one
+ * path (`git rm --cached f` with `f` still on disk).
+ */
+function fileKey(file: { path: string; untracked?: boolean }): string {
+  return file.untracked === true ? `\0untracked:${file.path}` : file.path;
+}
+
+/** A file by path; the untracked entry is the one that exists in the working tree. */
+function findByPath(current: Delivered | undefined, path: string): FileChange | undefined {
+  return (
+    current?.files.get(fileKey({ path, untracked: true })) ?? current?.files.get(fileKey({ path }))
+  );
 }
 
 interface ViewState {
@@ -40,6 +68,9 @@ interface FileList {
   details?: CommitDetails;
   files: FileChange[];
 }
+
+const UNTRACKED_EXTERNAL =
+  'The external diff is not available for untracked files: Git has no committed version to compare.';
 
 const WORKTREE_RESTRICTED = `The comparison with the working tree is not available ${RESTRICTED_REASON}`;
 
@@ -109,13 +140,50 @@ export class DetailController {
         });
         return;
       }
+      case 'selectWorkingTree': {
+        if (!session.workingTree()) {
+          return;
+        }
+        // Reading the working tree may run filters configured in the repository.
+        if (!this.host.isTrusted(session.repo)) {
+          this.host.showRestricted(WORKTREE_RESTRICTED);
+          this.view(session).pending?.abort();
+          this.post(session, { type: 'detailError', message: WORKTREE_RESTRICTED });
+          return;
+        }
+        await this.deliver(session, async (signal) => {
+          const head = await session.service.headState({ signal });
+          if (head.hash === undefined) {
+            return { left: '', right: WORKTREE, files: [] };
+          }
+          const files = await session.service.workingTreeFiles(session.path, { signal });
+          return { left: head.hash, right: WORKTREE, files };
+        });
+        return;
+      }
+      case 'fileAction': {
+        const file = findByPath(current, message.path);
+        if (current === undefined || file === undefined || current.right !== message.hash) {
+          return;
+        }
+        await this.fileAction(session, message.action, current.right, file);
+        return;
+      }
       case 'openDiff': {
-        const file = current?.files.get(message.file.path);
+        const file = current?.files.get(fileKey(message.file));
         if (file === undefined || !matches(message.left, message.right)) {
           return;
         }
         const comparison = { left: message.left, right: message.right, file };
-        const mode = message.mode === 'default' ? this.host.config().defaultDiff : message.mode;
+        let mode = message.mode === 'default' ? this.host.config().defaultDiff : message.mode;
+        if (mode === 'external' && file.untracked === true) {
+          // A double-click still shows the diff; only an explicit request for the tool is refused.
+          if (message.mode !== 'default') {
+            this.host.showError(UNTRACKED_EXTERNAL);
+            return;
+          }
+          mode = 'internal';
+        }
         if (mode === 'external') {
           await this.diffs.external(session.service, comparison, session.signal);
         } else {
@@ -147,10 +215,50 @@ export class DetailController {
         return;
       }
       case 'openFileAtRevision': {
-        const file = current?.files.get(message.path);
+        const file = findByPath(current, message.path);
         if (file !== undefined && current?.right === message.hash) {
           await this.diffs.openFile(session.repo, current.right, file);
         }
+        return;
+      }
+      case 'containedIn': {
+        if (session.commit(message.hash) === undefined) {
+          return;
+        }
+        const { hash } = message;
+        try {
+          const found = await session.service.containedIn(hash, { signal: session.signal });
+          this.post(session, { type: 'containedIn', hash, ...found });
+        } catch (error) {
+          this.post(session, {
+            type: 'containedIn',
+            hash,
+            branches: [],
+            remotes: [],
+            tags: [],
+            error: describeError(error, session.repo),
+          });
+        }
+        return;
+      }
+      case 'copyCommitInfo': {
+        if (!message.hashes.every((hash) => session.commit(hash) !== undefined)) {
+          return;
+        }
+        // Read-only: details and file lists of commits of the list.
+        const texts = await Promise.all(
+          message.hashes.map(async (hash) => {
+            const details = await session.service.commitDetails(hash, { signal: session.signal });
+            if (message.what === 'message') {
+              return formatCommitMessage(details);
+            }
+            const files = await session.service.filesOfCommit(hash, details.parents.length > 1, {
+              signal: session.signal,
+            });
+            return formatCommitInfo(details, files);
+          }),
+        );
+        await this.host.copy(joinCommitTexts(texts, message.what));
         return;
       }
       case 'copy': {
@@ -164,6 +272,61 @@ export class DetailController {
         }
         return;
       }
+    }
+  }
+
+  /**
+   * The file list actions (SPEC F12) for a file of the delivered list. `right` is the revision of
+   * its right side: a commit, or `WORKTREE` in the working tree list. Nothing here changes the
+   * repository or the working tree; "Save this version as…" writes only the file the user chose.
+   */
+  private async fileAction(
+    session: LogSession,
+    action: FileAction,
+    right: string,
+    file: FileChange,
+  ): Promise<void> {
+    const { host } = this;
+    const fsPath = join(session.repo, file.path);
+    const inCommit = right !== WORKTREE && file.status !== 'D';
+    switch (action) {
+      case 'log':
+        await host.showLog(session.repo, file.path);
+        return;
+      case 'saveAs': {
+        if (!inCommit) {
+          host.showError(`"${file.path}" does not exist in this version.`);
+          return;
+        }
+        const target = await host.pickSaveFile(basename(file.path));
+        if (target === undefined) {
+          return;
+        }
+        const content = await session.service.showFile(right, file.path, {
+          signal: session.signal,
+        });
+        await host.writeFile(target, content);
+        return;
+      }
+      case 'compareWorking':
+        if (!inCommit) {
+          host.showError(`"${file.path}" does not exist in this version.`);
+          return;
+        }
+        await this.diffs.internal(session.repo, {
+          left: right,
+          right: WORKTREE,
+          file: { status: 'M', path: file.path },
+        });
+        return;
+      case 'openWorking':
+      case 'reveal':
+        if (statSync(fsPath, { throwIfNoEntry: false })?.isFile() !== true) {
+          host.showError(`"${file.path}" does not exist in the working tree.`);
+          return;
+        }
+        await (action === 'openWorking' ? host.openFile(fsPath) : host.reveal(fsPath));
+        return;
     }
   }
 
@@ -185,7 +348,7 @@ export class DetailController {
       view.current = {
         left: list.left,
         right: list.right,
-        files: new Map(list.files.map((file) => [file.path, file])),
+        files: new Map(list.files.map((file) => [fileKey(file), file])),
       };
       this.post(session, { type: 'files', ...list });
     } catch (error) {

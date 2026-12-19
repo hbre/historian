@@ -24,6 +24,7 @@ export interface FileChange {
   oldPath?: string; // for R/C
   similarity?: number; // for R/C
   binary?: boolean; // Git sees no text lines (SPEC F3.6)
+  untracked?: boolean; // only in the working tree list (SPEC F11.2); status is `A`
 }
 
 export interface GraphRow {
@@ -49,4 +50,38 @@ export interface CommitDetails {
   committerEmail: string;
   committerDate: number; // Unix-Sekunden
   body: string; // full message (%B)
+}
+
+// Filter and view options of the log (iteration 3, SPEC F9 and F10, DESIGN "Filter, navigation and lookups").
+
+/** Which commits the log starts from; `refs` are full names (`refs/heads/…`). */
+export type LogScope =
+  | { kind: 'all' }
+  | { kind: 'current' }
+  | { kind: 'refs'; refs: string[]; range?: 'both' | 'exclude' | 'symmetric' }; // range only with two refs
+
+export type SearchField = 'message' | 'author' | 'committer';
+
+export interface LogSearchInput {
+  text: string;
+  field: SearchField;
+  regex: boolean;
+  matchCase: boolean;
+}
+
+export interface LogFilter {
+  scope: LogScope;
+  since?: number; // Unix seconds, start of the first day
+  until?: number; // Unix seconds, end of the last day
+  search?: LogSearchInput;
+}
+
+export type LabelKind = 'branch' | 'remote' | 'tag';
+
+export interface ViewOptions {
+  firstParent: boolean;
+  noMerges: boolean;
+  labeledOnly: boolean;
+  followRenames: boolean;
+  hiddenLabels: LabelKind[];
 }

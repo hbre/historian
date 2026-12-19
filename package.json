@@ -69,6 +69,16 @@
         "title": "Show Log",
         "category": "Historian",
         "icon": "$(history)"
+      },
+      {
+        "command": "historian.historyBack",
+        "title": "Back in Log History",
+        "category": "Historian"
+      },
+      {
+        "command": "historian.historyForward",
+        "title": "Forward in Log History",
+        "category": "Historian"
       }
     ],
     "keybindings": [
@@ -77,6 +87,16 @@
         "key": "ctrl+alt+l",
         "mac": "cmd+alt+l",
         "when": "!findWidgetVisible && !inSearchEditor"
+      },
+      {
+        "command": "historian.historyBack",
+        "key": "alt+left",
+        "when": "activeWebviewPanelId == 'historian.log'"
+      },
+      {
+        "command": "historian.historyForward",
+        "key": "alt+right",
+        "when": "activeWebviewPanelId == 'historian.log'"
       }
     ],
     "menus": {
@@ -101,6 +121,14 @@
         },
         {
           "command": "historian.showRepositoryLog",
+          "when": "false"
+        },
+        {
+          "command": "historian.historyBack",
+          "when": "false"
+        },
+        {
+          "command": "historian.historyForward",
           "when": "false"
         }
       ],

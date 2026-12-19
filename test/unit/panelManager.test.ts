@@ -10,6 +10,7 @@ import {
   PanelManager,
   panelTitle,
   type PanelHandle,
+  type PanelManagerDeps,
 } from '../../src/vscode/panelManager';
 
 const HASH = 'a'.repeat(40);
@@ -53,12 +54,17 @@ function fakeRunner(reply: (args: readonly string[]) => string | Error): {
 const gitReply = (args: readonly string[]): string =>
   args.includes('--no-walk=unsorted') ? `${HASH}\n` : record;
 
-function setup(config: Partial<HistorianConfig> = {}, git = fakeRunner(gitReply)) {
+function setup(
+  config: Partial<HistorianConfig> = {},
+  git = fakeRunner(gitReply),
+  extra: Partial<PanelManagerDeps> = {},
+) {
   const { runner, calls } = git;
   const panels: {
     title: string;
     revealed: number;
     moved: number;
+    active: boolean;
     posted: ToWebview[];
     send(message: unknown): void;
     close(): void;
@@ -72,6 +78,7 @@ function setup(config: Partial<HistorianConfig> = {}, git = fakeRunner(gitReply)
         title,
         revealed: 0,
         moved: 0,
+        active: false,
         posted: [] as ToWebview[],
         send: (message: unknown) => receive(message),
         close: () => disposed(),
@@ -92,6 +99,9 @@ function setup(config: Partial<HistorianConfig> = {}, git = fakeRunner(gitReply)
         },
         assets: { scriptUri: 's', styleUri: 'c' },
         reveal: () => fake.revealed++,
+        get active() {
+          return fake.active;
+        },
         moveToNewWindow: async () => fake.moved++,
         onDidDispose: (listener) => (disposed = listener),
         dispose: () => fake.close(),
@@ -101,6 +111,7 @@ function setup(config: Partial<HistorianConfig> = {}, git = fakeRunner(gitReply)
     createService: (repo) => new GitService(repo, runner),
     config: () => ({ ...readConfig({ get: () => undefined }), ...config }),
     onUnhandled: (message, session) => unhandled.push([message.type, session.repo]),
+    ...extra,
   });
   return { manager, panels, calls, unhandled };
 }
@@ -111,6 +122,19 @@ describe('PanelManager', () => {
   it('titles the panel after the repository or the file', () => {
     expect(panelTitle({ repo: '/x/repo' })).toBe('Log: repo');
     expect(panelTitle({ repo: '/x/repo', path: 'src/a.txt' })).toBe('Log: a.txt');
+  });
+
+  it('sends history keys only to the active view', async () => {
+    const { manager, panels } = setup();
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    manager.navigateHistory('back');
+    expect(panels.flatMap((p) => p.posted.filter((m) => m.type === 'navigateHistory'))).toEqual([]);
+    panels[1]!.active = true;
+    manager.navigateHistory('forward');
+    expect(panels[0]?.posted.some((m) => m.type === 'navigateHistory')).toBe(false);
+    expect(panels[1]?.posted.at(-1)).toEqual({ type: 'navigateHistory', direction: 'forward' });
+    manager.dispose();
   });
 
   it('keeps one panel per repository and path until it is closed', async () => {
@@ -157,8 +181,36 @@ describe('PanelManager', () => {
     expect(panels[0]?.revealed).toBe(1);
     expect(calls[0]).toContain('--no-walk=unsorted');
     expect(calls[1]).toContain('--stdin');
-    expect(panels[0]?.posted[1]).toMatchObject({ type: 'commits', hasMore: true });
+    expect(panels[0]?.posted[2]).toMatchObject({ type: 'commits', hasMore: true });
     expect(unhandled).toEqual([['copy', '/x/repo']]);
+  });
+
+  it('loads and stores the view options per repository', async () => {
+    const stored: unknown[] = [];
+    const { manager, panels } = setup({}, fakeRunner(gitReply), {
+      loadView: (repo) =>
+        repo === '/x/repo' ? { noMerges: true, hiddenLabels: ['x' as never] } : {},
+      storeView: (repo, view) => stored.push([repo, view]),
+    });
+    await manager.show({ repo: '/x/repo' });
+    panels[0]?.send({ type: 'ready' });
+    await flush();
+    expect(panels[0]?.posted[1]).toMatchObject({
+      type: 'filter',
+      view: { noMerges: true, hiddenLabels: [] },
+      graph: false,
+    });
+    const view = {
+      firstParent: true,
+      noMerges: false,
+      labeledOnly: false,
+      followRenames: false,
+      hiddenLabels: [],
+    };
+    panels[0]?.send({ type: 'setView', view });
+    await flush();
+    expect(stored).toEqual([['/x/repo', view]]);
+    manager.dispose();
   });
 
   it('moves after the preview and restarts the walk that the reload interrupts', async () => {
@@ -303,7 +355,7 @@ describe('createCommitSource: one git log per list', () => {
     await source.loadCommits({ ...query, skip: 2 });
     expect(opened).toHaveLength(1);
     await source.loadCommits({ ...query, skip: 6 });
-    await source.loadCommits({ ...query, skip: 8, grep: 'x' });
+    await source.loadCommits({ ...query, skip: 8, view: { noMerges: true } });
     await source.loadCommits(query);
     expect(opened.map((o) => o.skip)).toEqual(['0', '6', '8', '0']);
     expect(opened.map((o) => o.closed)).toEqual([true, true, true, false]);
@@ -331,6 +383,43 @@ describe('createCommitSource: one git log per list', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('stops the walk on cancel; the next block starts a new one', async () => {
+    const { opened, service } = walking();
+    const source = createCommitSource(service);
+    await source.loadCommits(query);
+    source.cancel?.();
+    expect(opened[0]?.closed).toBe(true);
+    await source.loadCommits({ ...query, skip: 2 });
+    expect(opened.map((o) => o.skip)).toEqual(['0', '2']);
+  });
+
+  it('uses --since only with a Git older than 2.37, asking once', async () => {
+    for (const [version, flag] of [
+      ['git version 2.36.1\n', '--since=@100'],
+      ['git version 2.45.0 (Apple Git-154)\n', '--since-as-filter=@100'],
+    ] as const) {
+      const { runner, calls } = fakeRunner((args) => (args.includes('version') ? version : record));
+      const source = createCommitSource(new GitService('/x/repo', runner));
+      const since = { ...query, view: { since: 100, sinceAsFilter: true } };
+      await source.preview?.(since);
+      await source.preview?.(since);
+      expect(calls.filter((c) => c.includes('version'))).toHaveLength(1);
+      expect(calls.at(-1)).toContain(flag);
+    }
+  });
+
+  it('resolves the scope of a filter for the snapshot', async () => {
+    const tip = 'c'.repeat(40);
+    const { runner, calls } = fakeRunner(() => `${tip}\n`);
+    const source = createCommitSource(new GitService('/x/repo', runner));
+    const refs = ['refs/heads/a', 'refs/heads/b'];
+    expect(await source.snapshot?.({ scope: { kind: 'refs', refs, range: 'exclude' } })).toEqual([
+      tip,
+      `^${tip}`,
+    ]);
+    expect(calls.some((c) => c.includes('refs/heads/a^{commit}'))).toBe(true);
   });
 
   it('asks for the preview in date order', async () => {

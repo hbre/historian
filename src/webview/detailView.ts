@@ -5,13 +5,17 @@ import type { Commit, FileChange } from '../shared/types';
 import { formatDate } from './commitList';
 import { FILE_ROW_HEIGHT, fileLabel, shortRevision, statusName } from './detailModel';
 import { isListKey, nextIndex, visibleRange } from './listModel';
-import type { Detail } from './state';
+import type { ContainedInState, Detail } from './state';
 
 export interface DetailViewCallbacks {
   /** Double-click or Enter on a file. */
   onOpen(file: FileChange): void;
   /** Right click or the context menu key on a file. */
   onContextMenu(file: FileChange, x: number, y: number): void;
+  /** A parent in the commit info was clicked (SPEC F13.1). */
+  onParent(hash: string): void;
+  /** "Show" of "Contained in" was clicked (SPEC F13.4). */
+  onContainedIn(hash: string): void;
 }
 
 const PAGE_ROWS = 10;
@@ -57,7 +61,7 @@ export class DetailView {
   }
 
   /** Shows the detail of the selection; `commits` supplies the subjects of compared commits. */
-  show(detail: Detail, commits: readonly Commit[]): void {
+  show(detail: Detail, commits: readonly Commit[], containedIn?: ContainedInState): void {
     const files = detail.status === 'ready' ? detail.files : [];
     if (files !== this.files) {
       this.files = files;
@@ -69,11 +73,15 @@ export class DetailView {
       detail.status === 'ready'
         ? `${files.length} changed ${files.length === 1 ? 'file' : 'files'}`
         : '';
-    this.showInfo(detail, commits);
+    this.showInfo(detail, commits, containedIn);
     this.render();
   }
 
-  private showInfo(detail: Detail, commits: readonly Commit[]): void {
+  private showInfo(
+    detail: Detail,
+    commits: readonly Commit[],
+    containedIn: ContainedInState | undefined,
+  ): void {
     this.info.replaceChildren();
     this.info.scrollTop = 0;
     if (detail.status !== 'ready') {
@@ -101,7 +109,7 @@ export class DetailView {
     }
     this.field('Commit', details.hash);
     if (details.parents.length > 0) {
-      this.field('Parents', details.parents.map(shortRevision).join(' '));
+      this.parents(details.parents);
     }
     this.field('Author', `${details.author} <${details.authorEmail}>`);
     this.field('Date', formatDate(details.authorDate));
@@ -117,6 +125,75 @@ export class DetailView {
       this.line('detail-note', 'Merge commit: changes against the first parent');
     }
     this.line('detail-message', details.body);
+    this.containedIn(details.hash, containedIn);
+  }
+
+  /** The parents as links that select the parent (SPEC F13.1). */
+  private parents(parents: readonly string[]): void {
+    const doc = this.info.ownerDocument;
+    const row = this.line('detail-field', '');
+    const label = doc.createElement('span');
+    label.className = 'detail-label';
+    label.textContent = 'Parents';
+    const links = doc.createElement('span');
+    parents.forEach((parent, i) => {
+      if (i > 0) {
+        links.appendChild(doc.createTextNode(' '));
+      }
+      links.appendChild(
+        this.link(shortRevision(parent), `Go to ${parent}`, () => this.callbacks.onParent(parent)),
+      );
+    });
+    row.append(label, links);
+  }
+
+  /** "Contained in" (SPEC F13.4): a link to ask for it, then the refs. */
+  private containedIn(hash: string, state: ContainedInState | undefined): void {
+    const doc = this.info.ownerDocument;
+    const row = this.line('detail-field', '');
+    const label = doc.createElement('span');
+    label.className = 'detail-label';
+    label.textContent = 'Contained in';
+    const value = doc.createElement('span');
+    row.append(label, value);
+    if (state === undefined || state.hash !== hash) {
+      value.appendChild(
+        this.link('Show', 'List the branches and tags that contain this commit', () =>
+          this.callbacks.onContainedIn(hash),
+        ),
+      );
+    } else if (state.status === 'loading') {
+      value.textContent = 'Loading…';
+    } else if (state.status === 'error') {
+      value.textContent = state.message;
+      value.className = 'error';
+    } else {
+      const groups: [string, string[]][] = [
+        ['Branches', state.branches],
+        ['Remote branches', state.remotes],
+        ['Tags', state.tags],
+      ];
+      const shown = groups.filter(([, names]) => names.length > 0);
+      value.textContent = shown.length === 0 ? 'No branch or tag' : '';
+      for (const [title, names] of shown) {
+        const group = doc.createElement('div');
+        group.textContent = `${title}: ${names.join(', ')}`;
+        value.appendChild(group);
+      }
+    }
+  }
+
+  private link(text: string, title: string, run: () => void): HTMLElement {
+    const link = this.info.ownerDocument.createElement('a');
+    link.href = '#';
+    link.className = 'detail-link';
+    link.textContent = text;
+    link.title = title;
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      run();
+    });
+    return link;
   }
 
   private line(className: string, text: string): HTMLElement {
