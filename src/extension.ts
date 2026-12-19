@@ -19,7 +19,13 @@ import { PanelManager, panelTitle, type PanelHandle } from './vscode/panelManage
 import { goToItems, pickRefs, type GoToItem, type RefPickItem } from './vscode/refPicker';
 import type { ViewOptions } from './shared/types';
 import { registerRepositoryView } from './vscode/repositoryView';
-import { recordWebview, type RecordedPanel, type TestApi } from './vscode/testApi';
+import {
+  newScriptedDialogs,
+  recordWebview,
+  scriptedHost,
+  type RecordedPanel,
+  type TestApi,
+} from './vscode/testApi';
 import { createTrustRunner, isInWorkspace, isRepoTrusted } from './vscode/trust';
 import { createUriHandler } from './vscode/uriHandler';
 
@@ -283,6 +289,7 @@ async function askGoTo(repo: string, runner: Runner): Promise<string | undefined
 /** Returns a hook for the integration tests in the test host, otherwise nothing. */
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   const saveDialog: TestApi['saveDialog'] = { asked: [] };
+  const dialogs = newScriptedDialogs();
   const recorded: RecordedPanel[] | undefined =
     context.extensionMode === vscode.ExtensionMode.Test ? [] : undefined;
   const runner = createTrustRunner(isTrusted);
@@ -315,8 +322,10 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     reveal: (fsPath) => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(fsPath)),
   });
   // Writing actions run only for trusted repositories, so they use the unrestricted runner.
+  const actionHost = createActionHost(diffHost.config);
   const actions = new ActionController(
-    createActionHost(diffHost.config),
+    // The test host has nobody to answer a dialog.
+    recorded === undefined ? actionHost : scriptedHost(actionHost, dialogs),
     (repo) => new GitActions(repo),
   );
   const orphaned = new OrphanedLogs({
@@ -452,7 +461,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
 
   void orphaned.replaceVisible();
   void launch.checkPending();
-  return recorded && { panels: recorded, uriHandler, saveDialog };
+  return recorded && { panels: recorded, uriHandler, saveDialog, dialogs };
 }
 
 export function deactivate(): void {
