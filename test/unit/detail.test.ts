@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SH } from './sh';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { contentUriParts, EMPTY_REF } from '../../src/core/contentUri';
 import { createExecRunner } from '../../src/core/exec';
@@ -40,7 +41,7 @@ let commits: Commit[];
 beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'historian-t11-'));
   repo = join(tmp, 'fixture');
-  execFileSync('sh', [MAKE_REPO, repo], { stdio: 'ignore' });
+  execFileSync(SH, [MAKE_REPO, repo], { stdio: 'ignore' });
   service = new GitService(repo, runner);
   commits = await service.loadCommits(0, true);
 });

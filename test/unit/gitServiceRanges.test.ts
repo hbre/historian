@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SH } from './sh';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createExecRunner } from '../../src/core/exec';
 import { GitService } from '../../src/core/gitService';
@@ -51,7 +52,7 @@ async function hashes(filter: LogFilter, view = DEFAULT_VIEW_OPTIONS): Promise<s
 beforeAll(() => {
   tmp = mkdtempSync(join(tmpdir(), 'historian-t23-'));
   repo = join(tmp, 'fixture');
-  execFileSync('sh', [MAKE_REPO, repo], { stdio: 'ignore' });
+  execFileSync(SH, [MAKE_REPO, repo], { stdio: 'ignore' });
   service = new GitService(repo, runner);
 });
 

@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SH } from './sh';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createExecRunner,
@@ -52,7 +53,7 @@ function find(commits: Commit[], subject: string): Commit {
 beforeAll(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'historian-t06-'));
   repo = join(tmp, 'fixture');
-  execFileSync('sh', [MAKE_REPO, repo], { stdio: 'ignore' });
+  execFileSync(SH, [MAKE_REPO, repo], { stdio: 'ignore' });
   service = new GitService(repo, runner);
   all = await service.loadCommits(0, true);
   main = await service.loadCommits(0, false);
@@ -174,7 +175,7 @@ describe('GitService against the fixture repo', () => {
   describe('snapshot of the start commits', () => {
     const copyRepo = (name: string) => {
       const copy = join(tmp, name);
-      execFileSync('sh', [MAKE_REPO, copy], { stdio: 'ignore' });
+      execFileSync(SH, [MAKE_REPO, copy], { stdio: 'ignore' });
       const git = (...args: string[]) =>
         execFileSync(
           'git',
@@ -358,7 +359,7 @@ describe('GitService against the fixture repo', () => {
   describe('working tree comparison', () => {
     it('reports modified files against the working tree', async () => {
       const copy = join(tmp, 'worktree');
-      execFileSync('sh', [MAKE_REPO, copy], { stdio: 'ignore' });
+      execFileSync(SH, [MAKE_REPO, copy], { stdio: 'ignore' });
       writeFileSync(join(copy, 'README.md'), 'changed\n');
       const files = await new GitService(copy, runner).filesVsWorktree('HEAD');
       expect(files).toEqual([{ status: 'M', path: 'README.md' }]);
