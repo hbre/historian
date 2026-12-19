@@ -61,7 +61,7 @@ In the log of `/tmp/hist-demo`:
 - [x] **Keyboard:** arrows, `Home`, `End`, page keys move the selection in the commit list and the file list; `Enter` on a file opens the diff. The context menu closes with `Escape` or a click elsewhere.
 - [x] **Splitter:** drag it up and down, also with arrow keys when it has the focus. Both areas stay visible; the height is kept while the tab is hidden.
 - [x] **Search and scope:** `author:grace`, then a hash prefix, then clear the field (graph returns). Choose "Current branch" in the branch selector: the "Docs" commits disappear. "Refresh" after a new commit shows it and keeps the selection.
-- [ ] **Theme:** switch between a light, a dark and a high contrast theme (`Cmd+K Cmd+T`) with the log open. Text, badges, graph, selection and menus stay readable without reloading.
+- [x] **Theme:** switch between a light, a dark and a high contrast theme (`Cmd+K Cmd+T`) with the log open. Text, badges, graph, selection and menus stay readable without reloading.
 - [x] **Entry points:** `Cmd+Alt+L`, "Historian: Show Log" in the command palette, "Show Log" in the context menu of a file in the Explorer and of an editor tab.
 - [x] **`historian.openInNewWindow`:** enable it and open the log again (close the old tab first). The view moves into its own window, shows the commits, and a double-click opens the diff there. Disable it afterwards.
 

@@ -284,7 +284,7 @@ Sort the open acceptance items; `test/ui/driver.mjs` with a first test, `npm run
 
 ### [x] T37 UI tests: keyboard, splitter, search, entry points
 
-Package 1 of the coverage list, with screenshots of the themes for a look by hand. Run on macOS. The item "Theme" stays open for that look; the findings F-2 and F-3 are fixed (see ACCEPTANCE-COVERAGE).
+Package 1 of the coverage list, with screenshots of the themes for a look by hand. Run on macOS. The user judged them readable on 2026-12-19; the findings F-2 and F-3 are fixed (see ACCEPTANCE-COVERAGE).
 
 ### [ ] T38 UI tests: filters, view options, navigation, working tree
 
