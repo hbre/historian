@@ -82,6 +82,10 @@ body {
 #swap,
 #clear-filters,
 #view-menu,
+#go-to,
+#go-to-cancel,
+#nav-back,
+#nav-forward,
 #toolbar .toggle {
   color: var(--vscode-button-secondaryForeground);
   background: var(--vscode-button-secondaryBackground);
@@ -95,6 +99,10 @@ body {
 #swap:hover,
 #clear-filters:hover:enabled,
 #view-menu:hover,
+#go-to:hover:enabled,
+#go-to-cancel:hover:enabled,
+#nav-back:hover:enabled,
+#nav-forward:hover:enabled,
 #toolbar .toggle:hover {
   background: var(--vscode-button-secondaryHoverBackground);
 }
@@ -111,7 +119,11 @@ body {
 }
 
 #clear-filters:disabled,
-#fetch:disabled {
+#fetch:disabled,
+#go-to:disabled,
+#go-to-cancel:disabled,
+#nav-back:disabled,
+#nav-forward:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -551,4 +563,99 @@ body {
 /* The row "Working tree changes" (SPEC F11) */
 .commit-row.working-row .cell-message {
   font-style: italic;
+}
+
+/*
+ * High contrast themes leave the background colors of selections, focus and badges unset and use
+ * --vscode-contrastBorder / --vscode-contrastActiveBorder instead. Only these themes get the marks
+ * (normal themes may define the variables too). Outlines with a negative offset and shadows take no
+ * room, so nothing shifts; hover is dashed, selection and focus are solid.
+ */
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --hc-border: var(--vscode-contrastBorder, var(--vscode-foreground));
+  --hc-active: var(
+    --vscode-contrastActiveBorder,
+    var(--vscode-focusBorder, var(--vscode-foreground))
+  );
+}
+
+/*
+ * Toolbar buttons: the permanent frame is an inset shadow, so that the outline stays free for the
+ * keyboard focus. Hover changes only the color of the frame, the focus
+ * is a 2px outline outside the frame, a pressed toggle has a 3px frame.
+ */
+:is(.vscode-high-contrast, .vscode-high-contrast-light)
+  :is(
+    #refresh,
+    #fetch,
+    #swap,
+    #clear-filters,
+    #view-menu,
+    #go-to,
+    #go-to-cancel,
+    #nav-back,
+    #nav-forward,
+    #toolbar .toggle
+  ) {
+  box-shadow: inset 0 0 0 1px var(--hc-border);
+}
+
+:is(.vscode-high-contrast, .vscode-high-contrast-light)
+  :is(
+    #refresh:hover,
+    #fetch:hover:enabled,
+    #swap:hover,
+    #clear-filters:hover:enabled,
+    #view-menu:hover,
+    #go-to:hover:enabled,
+    #go-to-cancel:hover:enabled,
+    #nav-back:hover:enabled,
+    #nav-forward:hover:enabled,
+    #toolbar .toggle:hover
+  ) {
+  box-shadow: inset 0 0 0 1px var(--hc-active);
+}
+
+:is(.vscode-high-contrast, .vscode-high-contrast-light) #toolbar .toggle[aria-pressed='true'],
+:is(.vscode-high-contrast, .vscode-high-contrast-light)
+  #toolbar
+  .toggle[aria-pressed='true']:hover {
+  box-shadow: inset 0 0 0 3px var(--hc-active);
+}
+
+:is(.vscode-high-contrast, .vscode-high-contrast-light)
+  :is(
+    #refresh,
+    #fetch,
+    #swap,
+    #clear-filters,
+    #view-menu,
+    #go-to,
+    #go-to-cancel,
+    #nav-back,
+    #nav-forward,
+    #toolbar .toggle
+  ):focus-visible {
+  outline: 2px solid var(--hc-active);
+  outline-offset: 2px;
+}
+
+:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.commit-row, .file-row):hover {
+  outline: 1px dashed var(--hc-active);
+  outline-offset: -1px;
+}
+
+:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.commit-row, .file-row).selected {
+  outline: 1px solid var(--hc-active);
+  outline-offset: -1px;
+}
+
+:is(.vscode-high-contrast, .vscode-high-contrast-light) .context-menu button:focus {
+  outline: 1px solid var(--hc-active);
+  outline-offset: -1px;
+}
+
+:is(.vscode-high-contrast, .vscode-high-contrast-light) :is(.ref-branch, .ref-remote) {
+  border-color: var(--hc-border);
 }
