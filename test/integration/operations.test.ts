@@ -25,8 +25,8 @@ import {
 } from './helpers';
 
 const REMOTE = 'it4remote';
-// Each test gets a new remote directory: on Windows a removed one can stay locked for a while.
-let remotePath = '';
+// On Windows a removed remote can stay locked for a while; then the next one gets a new name.
+let remotePath = join(repo, '..', 'it4-remote.git');
 let remoteCount = 0;
 
 const rev = (name: string, cwd = repo) => git(cwd, 'rev-parse', `${name}^{commit}`).trim();
@@ -92,12 +92,10 @@ suite('Cherry-pick, revert, reset, tags', () => {
       git(repo, 'remote', 'remove', REMOTE);
     }
     // Best effort: a leftover directory is in the temp folder and has its own name next time.
-    if (remotePath) {
-      try {
-        rmSync(remotePath, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
-      } catch {
-        // Windows may still hold a file of the fixture remote.
-      }
+    try {
+      rmSync(remotePath, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch {
+      // Windows may still hold a file of the fixture remote; addRemote then picks another name.
     }
   }
 
@@ -128,7 +126,10 @@ suite('Cherry-pick, revert, reset, tags', () => {
   }
 
   function addRemote(): void {
-    remotePath = join(repo, '..', `it4-remote-${++remoteCount}.git`);
+    remotePath = join(repo, '..', 'it4-remote.git');
+    if (existsSync(remotePath)) {
+      remotePath = join(repo, '..', `it4-remote-${++remoteCount}.git`);
+    }
     git(repo, 'clone', '-q', '--bare', repo, remotePath);
     git(repo, 'remote', 'add', REMOTE, remotePath);
   }
