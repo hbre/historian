@@ -248,7 +248,7 @@ Package 3. One item stays open, the run on Windows, see the coverage list. Every
 
 ### [x] T40 UI tests: Restricted Mode and error cases
 
-Package 4. Two items stay open because of a finding, see the coverage list.
+Package 4. The finding F-1 is fixed; iteration 2, section 4 stays open, see the coverage list.
 
 ### [ ] T41 Large repository
 

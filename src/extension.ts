@@ -13,7 +13,8 @@ import { DetailController } from './vscode/detailController';
 import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService';
 import { GitContentProvider } from './vscode/gitContentProvider';
 import { LaunchService } from './vscode/launchService';
-import { PanelManager, type PanelHandle } from './vscode/panelManager';
+import { OrphanedLogs, type LogTab, type Place } from './vscode/orphanedLogs';
+import { PanelManager, panelTitle, type PanelHandle } from './vscode/panelManager';
 import { goToItems, pickRefs, type GoToItem, type RefPickItem } from './vscode/refPicker';
 import type { ViewOptions } from './shared/types';
 import { registerRepositoryView } from './vscode/repositoryView';
@@ -22,6 +23,8 @@ import { createTrustRunner, isInWorkspace, isRepoTrusted } from './vscode/trust'
 import { createUriHandler } from './vscode/uriHandler';
 
 const VIEW_TYPE = 'historian.log';
+/** `workspaceState`: the open logs, for the next extension host of this window. */
+const OPEN_LOGS_KEY = 'historian.openLogs';
 
 /**
  * A window that is focused by `openFolder` can get the focus before the stored request of the
@@ -29,19 +32,48 @@ const VIEW_TYPE = 'historian.log';
  */
 const PENDING_RECHECK_MS = 1_000;
 
-function createPanel(extensionUri: vscode.Uri, title: string): PanelHandle {
+/** The tabs of log views in this window. */
+function logTabs(): LogTab[] {
+  return vscode.window.tabGroups.all.flatMap((group) =>
+    group.tabs
+      // VS Code puts a prefix before the view type.
+      .filter(
+        ({ input }) =>
+          input instanceof vscode.TabInputWebview && input.viewType.endsWith(`-${VIEW_TYPE}`),
+      )
+      .map((tab) => ({
+        title: tab.label,
+        visible: tab.isActive,
+        focused: group.isActive,
+        viewColumn: group.viewColumn,
+        close: () => vscode.window.tabGroups.close(tab, true),
+      })),
+  );
+}
+
+function createPanel(
+  extensionUri: vscode.Uri,
+  title: string,
+  place: Place | undefined,
+): PanelHandle {
   const root = vscode.Uri.joinPath(extensionUri, 'dist', 'webview');
-  const panel = vscode.window.createWebviewPanel(VIEW_TYPE, title, vscode.ViewColumn.Active, {
-    enableScripts: true,
-    localResourceRoots: [root],
-    // Keeps list, scroll position and search while the tab is hidden.
-    retainContextWhenHidden: true,
-  });
+  const panel = vscode.window.createWebviewPanel(
+    VIEW_TYPE,
+    title,
+    place ?? vscode.ViewColumn.Active,
+    {
+      enableScripts: true,
+      localResourceRoots: [root],
+      // Keeps list, scroll position and search while the tab is hidden.
+      retainContextWhenHidden: true,
+    },
+  );
   const asset = (name: string) =>
     panel.webview.asWebviewUri(vscode.Uri.joinPath(root, name)).toString();
   return {
     webview: panel.webview,
     assets: { scriptUri: asset('main.js'), styleUri: asset('main.css') },
+    inPlace: place !== undefined,
     reveal: () => panel.reveal(),
     get active() {
       return panel.active;
@@ -283,13 +315,22 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     createActionHost(diffHost.config),
     (repo) => new GitActions(repo),
   );
+  const orphaned = new OrphanedLogs({
+    tabs: logTabs,
+    load: () => context.workspaceState.get(OPEN_LOGS_KEY),
+    store: (requests) => void context.workspaceState.update(OPEN_LOGS_KEY, requests),
+    titleOf: panelTitle,
+    show: (request) => panels.show(request),
+  });
   const panels = new PanelManager({
     createPanel: (title) => {
-      const panel = createPanel(context.extensionUri, title);
+      const panel = createPanel(context.extensionUri, title, orphaned.takePlace(title));
+      panel.onDidDispose(() => orphaned.closed(title));
       return recorded === undefined
         ? panel
         : { ...panel, webview: recordWebview(recorded, title, panel.webview) };
     },
+    onOpenChanged: (open) => orphaned.remember(open),
     createService,
     config: diffHost.config,
     isTrusted,
@@ -350,6 +391,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
 
   context.subscriptions.push(
     panels,
+    vscode.window.tabGroups.onDidChangeTabs(() => void orphaned.replaceVisible()),
     vscode.workspace.registerTextDocumentContentProvider(
       CONTENT_SCHEME,
       new GitContentProvider(
@@ -390,6 +432,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     { dispose: () => clearTimeout(recheck) },
   );
 
+  void orphaned.replaceVisible();
   void launch.checkPending();
   return recorded && { panels: recorded, uriHandler, saveDialog };
 }
