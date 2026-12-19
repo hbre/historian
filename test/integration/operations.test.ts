@@ -25,7 +25,9 @@ import {
 } from './helpers';
 
 const REMOTE = 'it4remote';
-const remotePath = join(repo, '..', 'it4-remote.git');
+// Each test gets a new remote directory: on Windows a removed one can stay locked for a while.
+let remotePath = '';
+let remoteCount = 0;
 
 const rev = (name: string, cwd = repo) => git(cwd, 'rev-parse', `${name}^{commit}`).trim();
 const subject = (name = 'HEAD') => git(repo, 'log', '-1', '--format=%s', name).trim();
@@ -89,8 +91,14 @@ suite('Cherry-pick, revert, reset, tags', () => {
     if (lines('remote').includes(REMOTE)) {
       git(repo, 'remote', 'remove', REMOTE);
     }
-    // Windows keeps files locked for a moment after git exits, so retry the removal.
-    rmSync(remotePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    // Best effort: a leftover directory is in the temp folder and has its own name next time.
+    if (remotePath) {
+      try {
+        rmSync(remotePath, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+      } catch {
+        // Windows may still hold a file of the fixture remote.
+      }
+    }
   }
 
   setup(async () => {
@@ -120,9 +128,8 @@ suite('Cherry-pick, revert, reset, tags', () => {
   }
 
   function addRemote(): void {
+    remotePath = join(repo, '..', `it4-remote-${++remoteCount}.git`);
     git(repo, 'clone', '-q', '--bare', repo, remotePath);
-    // A push would start a detached "gc --auto" that keeps pack files locked on Windows.
-    git(remotePath, 'config', 'receive.autogc', 'false');
     git(repo, 'remote', 'add', REMOTE, remotePath);
   }
 
