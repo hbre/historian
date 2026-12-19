@@ -208,6 +208,8 @@ function createActionHost(config: ActionHost['config']): ActionHost {
       }),
     confirm: async ({ message, detail, button }) =>
       (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button,
+    confirmWith: ({ message, detail, buttons }) =>
+      vscode.window.showWarningMessage(message, { modal: true, detail }, ...buttons),
     copy: (text) => vscode.env.clipboard.writeText(text),
     withProgress: (title, run) =>
       vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, run),

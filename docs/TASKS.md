@@ -290,7 +290,7 @@ Needs waves 5, 7 and 9 merged.
 
 Commit and tag badge menus, `operationBar.ts`, messages, reload after actions.
 
-### [ ] T34 Dialogs and confirmations
+### [x] T34 Dialogs and confirmations
 
 The flows of F14 to F18 in `ActionController`.
 
