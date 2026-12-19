@@ -70,14 +70,21 @@ export async function closeTab(app, title) {
 
 /**
  * Puts the focus into the Explorer. When a webview with the focus is closed, the focus is nowhere
- * for a moment, and a key pressed then is lost.
+ * for a moment, and a key pressed then is lost. A moment after the last tab has closed, VS Code
+ * also moves the focus to the empty editor area, which closes a menu that is open by then; so the
+ * focus has to stay in the Explorer, else the click is redone.
  */
 export async function focusExplorer(app) {
   const row = '.explorer-folders-view .monaco-list-row .label-name';
-  await app.workbench.click(row, 'src');
-  await until('the focus in the Explorer', () =>
+  const focused = () =>
     app.workbench.run(
       (doc) => doc.hasFocus() && doc.activeElement?.closest('.explorer-folders-view') !== null,
-    ),
-  );
+    );
+  await until('the focus to stay in the Explorer', async () => {
+    await app.workbench.click(row, 'src');
+    const end = Date.now() + 500;
+    let stayed = await focused();
+    while (stayed && Date.now() < end) stayed = await focused();
+    return stayed;
+  });
 }
