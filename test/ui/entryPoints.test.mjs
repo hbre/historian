@@ -37,11 +37,20 @@ after(async () => {
 
 /**
  * Clicks an entry of the open context menu. VS Code ignores a click right after the menu has
- * opened, and then the menu stays; so it is clicked again until the menu has closed.
+ * opened, and then the menu stays; so it is clicked again until the menu has closed. The
+ * entry has to rest first, so that no click goes to a menu that is still being placed.
  */
 async function chooseEntry(label) {
   const open = async () => (await app.workbench.texts(MENU_ENTRY)).includes(label);
   await until('the context menu', open);
+  let last;
+  let since = Date.now();
+  await until('the menu to rest', async () => {
+    const now = await app.workbench.point(MENU_ENTRY, label);
+    if (last?.x !== now.x || last?.y !== now.y) since = Date.now();
+    last = now;
+    return Date.now() - since >= 500;
+  });
   await until('the menu to take the click', async () => {
     if (await open()) await app.workbench.click(MENU_ENTRY, label);
     return until('the menu to close', async () => !(await open()), 1_000);
