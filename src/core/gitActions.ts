@@ -246,6 +246,17 @@ export class GitActions {
     return parseBranchRefs(await this.read(branchRefs()));
   }
 
+  /** The short name of the branch HEAD points to; `undefined` if HEAD is detached. */
+  async currentBranch(): Promise<string | undefined> {
+    try {
+      const ref = (await this.read(headRef())).trim();
+      return ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : undefined;
+    } catch (error) {
+      if (error instanceof GitFailed && error.exitCode === 1) return undefined;
+      throw error;
+    }
+  }
+
   async remotes(): Promise<string[]> {
     return parseRemoteNames(await this.read(remoteNames()));
   }

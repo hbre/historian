@@ -256,6 +256,45 @@ describe('repoState', () => {
   });
 });
 
+describe('operation and current branch (iteration 4)', () => {
+  it('stores the current branch; none means detached', () => {
+    let state = applyMessage(initialState(), {
+      type: 'repoState',
+      canWrite: true,
+      localBranches: ['main'],
+      remotes: [],
+      currentBranch: 'main',
+    });
+    expect(state.currentBranch).toBe('main');
+    state = applyMessage(state, {
+      type: 'repoState',
+      canWrite: true,
+      localBranches: ['main'],
+      remotes: [],
+    });
+    expect(state.currentBranch).toBeUndefined();
+  });
+
+  it('sets and clears the operation', () => {
+    let state = applyMessage(initialState(), {
+      type: 'operation',
+      operation: { kind: 'cherry-pick', unresolved: 1 },
+    });
+    expect(state.operation).toEqual({ kind: 'cherry-pick', unresolved: 1 });
+    state = applyMessage(state, { type: 'operation' });
+    expect(state.operation).toBeUndefined();
+  });
+
+  it('keeps the operation through a new list', () => {
+    let state = applyMessage(initialState(), {
+      type: 'operation',
+      operation: { kind: 'revert', unresolved: 0 },
+    });
+    state = applyMessage(state, commitsMessage(0, 3));
+    expect(state.operation).toEqual({ kind: 'revert', unresolved: 0 });
+  });
+});
+
 describe('navigation state (SPEC F13)', () => {
   const loaded = (): ListState => applyMessage(initialState(), commitsMessage(0, 5));
 

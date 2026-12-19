@@ -630,3 +630,163 @@ Extension → webview:
 ### Tests
 
 Ranges, view options, follow paging and the working tree list are tested in Vitest against real Git with `make-repo.sh` extended by a rename, a merge and untracked files.
+
+## Cherry-pick, revert, reset, tags (iteration 4, SPEC F14 to F18)
+
+Same split as "Writing actions": `core` decides what needs confirmation, the VS Code side asks and reports. All writes use `WRITE_PREFIX` and the typed errors of `actionErrors.ts`.
+
+### Modules
+
+```
+core/operationState.ts     which operation is in progress, unresolved files (read-only)
+core/applyActions.ts       cherry-pick, revert, continue/skip/abort
+core/resetActions.ts       reset: plan (what each mode loses), stash first, reset (T31)
+core/tagActions.ts         create, push, delete
+vscode/actionController.ts extended (dialogs); split by topic if it grows too large
+webview/operationBar.ts    the bar of F16
+```
+
+`gitActions.ts` is already large; the new actions get their own modules and reuse its helpers.
+
+### Git calls
+
+| Purpose                  | Arguments                                                                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operation state          | `rev-parse --git-path <file>…` (one call) for `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `rebase-merge`, `rebase-apply`, `sequencer`      |
+| Cherry-pick              | `cherry-pick [--no-commit] [-x] [-m 1] <sha>…`                                                                                                  |
+| Revert                   | `revert --no-edit [--no-commit] [-m 1] <sha>…`, after `--no-commit` also `revert --quit`                                                        |
+| Continue, skip, abort    | `cherry-pick\|revert --continue\|--skip\|--abort`; `--continue` with `GIT_EDITOR=true`                                                          |
+| Undo after conflicts     | `reset --merge`                                                                                                                                 |
+| Lost commits             | `rev-list --count HEAD --not <target> <all branches and tags except the current branch>`                                                        |
+| Files a hard reset loses | `diff -z --name-only HEAD --`; `diff -z --name-only --cached --diff-filter=D <target> --` filtered to paths that exist on disk                  |
+| Reset                    | `reset --soft\|--mixed\|--hard <sha> --`                                                                                                        |
+| Create tag               | `check-ref-format refs/tags/<name>`; `tag --no-sign <name> <sha>` or `tag -a -m <text> <name> <sha>`                                            |
+| Tag on a remote          | `ls-remote --tags <remote> refs/tags/<name>` (network, write prefix)                                                                            |
+| Push tag                 | `push --no-follow-tags <remote> refs/tags/<name>:refs/tags/<name>`                                                                              |
+| Delete tag               | `update-ref --no-deref -d refs/tags/<name> <oid>`; `push --no-follow-tags --force-with-lease=refs/tags/<name>:<oid> <remote> :refs/tags/<name>` |
+
+Implementation (T29), names in `gitWriteArgs.ts`: `cherryPick(shas, {noCommit, recordOrigin, mergeCommit})`, `revert(shas, {noCommit, mergeCommit})`, `revertQuit()`, `operationStep(operation, 'continue' | 'skip' | 'abort')` with `CONTINUE_ENV`, `resetMerge()`, `reset(mode, sha)`, `createTag(name, sha, message?)`, `lsRemoteTag(remote, name)`, `pushTag(remote, name)`, `deleteTag(name, oid)` (R9: leased `update-ref -d`) and `pushDeleteTag(remote, name, oid)`; in `gitArgs.ts`: `unmergedFiles()`, `trackedChanges()`, `trackedOnlyByCommit(target)`, `lostCommits(target, currentRef?)`, `commitParents(sha)` and `checkTagName(name)`. Deviations from the table:
+
+- `lostCommits` is `rev-list --count HEAD --not <target> --exclude=<current branch> --branches --tags --remotes` instead of a list of refs: the argument list cannot grow with the number of refs. Remote-tracking branches keep commits, as in the deletion of branches. Commits that only another worktree's HEAD keeps still count as lost.
+- `--continue` needs `GIT_EDITOR=true` per call: `RunOptions` got an `env` field (`run` only), which `CONTINUE_ENV` fills.
+- `reset` and `reset --merge` follow the table; `cherry-pick` and `revert` pass no `--` (hashes never start with `-`).
+- `operationState.ts` reads the marker files with one `rev-parse --git-path a --git-path b …` (`gitPaths`, `gitDirPaths`; R10: it runs with every list load, so one process instead of six) and the file system, finds a rebase first (it uses `CHERRY_PICK_HEAD` itself), and also recognizes the rest of a multi-commit cherry-pick or revert by the first command of `sequencer/todo` when the user committed the resolved commit by hand and no `CHERRY_PICK_HEAD` is left. The unresolved files come from `unmergedFiles()`.
+- Typed errors in `actionErrors.ts`: `OperationInProgress`, `DirtyWorkingTree`, `ApplyConflict` (`stopped` tells "Continue/Skip/Abort" from "Undo"), `EmptyResult`, `UnresolvedFiles`, `HeadMoved`, `TagExists`, `RemoteTagDiffers`, `RemoteTagMoved`; `classifyApplyFailure(stderr)` tells conflict, empty result, overwrite and unresolved files from the output of Git. Conflict lines (`CONFLICT …`) go to stdout, which `GitFailed` does not keep; `error: could not apply` on stderr is enough.
+
+Implementation (T30), `core/applyActions.ts`, class `ApplyActions(root, runner)`:
+
+- `planCherryPick(hashes)` / `planRevert(hashes)` → `ApplyPlan` `{ operation, hashes` (application order), `mergeCommits, alreadyOnBranch` (cherry-pick), `notOnBranch` (revert), `head, branch? }`; they refuse during any operation (F16.4). One or two full hashes; two are ordered by ancestry, otherwise by commit date.
+- `cherryPick(hashes, options)` / `revert(hashes, options)` → `ApplyResult` `{ operation, applied, skipped, head, unchanged? }`; `options` `{ mode?: 'commit' | 'recordOrigin' | 'noCommit', confirmed?: { mergeCommit?, notOnBranch? }, expectedHead? }`.
+- `abortLoss()` → `AbortLoss` `{ operation, commits, files }` (R10): what "Abort" discards, for its confirmation: the commits made since `sequencer/head` (0 if HEAD is no longer at `sequencer/abort-safety`, because Git does not rewind then) and the files whose index differs from HEAD plus the unresolved ones (`reset --merge` drops the resolutions already staged).
+- `continueOperation()`, `skipOperation()`, `abortOperation()` → `{ state? }` (what is still in progress, e.g. the next commit stopped as well is an `ApplyConflict` instead); `undo(actionChanged, expectedHead?)` (`actionChanged` is `ApplyConflict.changed`); `operationState()`.
+- New typed errors: `AlreadyOnBranch` (all commits of a cherry-pick are on the branch), `ConfirmationRequired(confirmation, hashes)` (the caller did not pass `confirmed.mergeCommit` / `confirmed.notOnBranch`).
+
+Deviations from the table and the plan above:
+
+- `cherry-pick|revert --quit` is also used (`operationStep(op, 'quit')`, new in `gitWriteArgs.ts`; `sortedByDate(shas)`, new in `gitArgs.ts`, orders unrelated commits). Reason: `cherry-pick --no-commit A B` that stops in B leaves `sequencer/` behind (Git 2.56), `revert --no-commit` leaves `REVERT_HEAD`. After every run without committing, `ApplyActions` removes such state with `--quit`, whether it succeeded or hit a conflict, so no operation is left (acceptance 3) and "Continue" and "Abort" do not exist there (F16.3). Not only `revert --quit` after success, as the table says.
+- A failure other than a conflict without committing (untracked file in the way of the second commit, …) is followed by `reset --merge`: the tree was clean, so nothing but the half-applied first commit is dropped.
+- Commits already on the branch are left out of a cherry-pick (`ApplyResult.skipped`); `AlreadyOnBranch` only if none is left (F14.4). The confirmations of F14.3, F15.3 and F15.4 are enforced in core: without `confirmed.*` the action throws `ConfirmationRequired` before it writes.
+- "Local changes in the way" of a commit-mode run is `DirtyWorkingTree` (tracked changes, named from `diff HEAD`), untracked files are `WouldOverwrite`. An overwrite on the second of two commits leaves the first one committed and the sequencer in progress; the bar shows it.
+- An empty result in commit mode (`EmptyResult`) and a conflict (`ApplyConflict.stopped = true`) leave the operation in progress; "Skip" or "Abort" follow. Without committing, an empty result is no error: `ApplyResult.unchanged`.
+- `undo` refuses during an operation, if HEAD moved (`expectedHead`) or if there is nothing to undo. `reset --merge` drops the user's own staged changes too, so the UI offers "Undo" only from the message of the conflict that just happened (the tree was clean before, F14.2), never as a standing command. (R9) `ApplyConflict.changed` lists what the action left in the index (`stagedChanges()` plus the unresolved files, right after the action); `undo(actionChanged)` refuses if a file outside it has staged changes now (the user staged it after the conflict), naming the files. Unstaged changes to other files survive `reset --merge` anyway.
+
+Implementation (T31), `core/resetActions.ts`, class `ResetActions(root, runner)`. **Deviation:** its own module instead of `applyActions.ts` (see "Modules"), which is large already.
+
+- `planReset(hash)` → `ResetPlan` `{ target, head, branch?, lostCommits, hardLoses: { tracked, untracked, ignored }, mixedLoses, unresolved }`; refuses during any operation (F16.4), for an unknown commit and an unborn branch. Changes nothing (a porcelain `diff` may refresh the index stat data).
+- Pure helpers for the dialogs: `resetLoss(plan, mode, stashFirst?)` → `ResetLoss` `{ commits, files }` (what is lost: commits in every mode, files for mixed and hard; with `stashFirst` only what a stash cannot take), `needsConfirmation(loss)`, `canStash(plan, mode)` (a stash saves files, no unresolved files), `lossCovered(loss, confirmed)`.
+- `reset(hash, { mode = 'mixed', stashFirst?, expectedHead?, expectedBranch?, confirmed? })` → `ResetResult` `{ mode, branch?, oldHead, newHead, stash? }` (`stash` is the kept `StashEntry`). It plans again and refuses with `HeadMoved` if HEAD or the branch (`expectedBranch`, `null` = detached) changed, and with `ResetConfirmationRequired(commits, files)` (new in `actionErrors.ts`) unless `confirmed` covers the loss as it is now: not more commits, no file that was not named. The confirmation is enforced in core, as for cherry-pick and revert.
+- New read calls in `gitArgs.ts`: `stagedChanges()` (`diff -z --name-only --cached HEAD --`), `unstagedChanges()` (`diff -z --name-only --`), `otherFiles(paths, ignored)` (`ls-files -z --others [--ignored] --exclude-standard -- <paths>`, at most 200 paths per call; `ls-files` has no `--pathspec-from-file`).
+
+What a hard reset loses (verified with Git 2.56, which overwrites all of it without warning):
+
+- `tracked`: `trackedChanges()` (index or working tree against HEAD): staged, unstaged, deleted, staged new, intent-to-add and unresolved files.
+- Files in the way of a file of the target that the index does not have (`trackedOnlyByCommit`): `DiskPaths.inTheWay` (`lstat`, no symlinks followed) takes the path itself if something exists there, or the first entry on the way that is not a folder (a file where the target needs a folder). With `core.ignorecase` a name matches an entry that differs only in case or Unicode normalization (R9: HFS+ stores NFD, Git reports NFC), spelled as on disk (`README.md` of the target replaces an untracked `readme.md`). These entries are classified with `otherFiles`: untracked → `untracked`, ignored → `ignored`, so a folder in the way contributes the untracked and ignored files inside it and nothing for tracked ones. A nested repository in the way (`ls-files` prints `dir/`; `reset --hard` deletes it, `.git` included) and a file inside a nested repository (found by a `.git` in a folder above it; `ls-files` does not list it) count as `ignored`, because a stash does not take them either.
+- A file tracked only by the commits being left is not a lost file: its content is in those commits, which `lostCommits` counts.
+- Files marked assume-unchanged or skip-worktree hide their changes from `diff`; Git refuses `reset --hard` with "not uptodate" when it would overwrite such a changed file, so they are not listed (the refusal is a `GitFailed`).
+
+Further deviations from SPEC F17:
+
+- **Mixed** also asks: it loses staged content that the working tree no longer has (staged, then changed again: in both `stagedChanges` and `unstagedChanges`) and the stages of unresolved files (`mixedLoses`). SPEC F17.2 names only "Hard"; US28 asks to know beforehand what gets lost. "Stash, then reset" may be offered there too (`canStash`).
+- Unresolved files outside an operation (e.g. after a conflicting `stash pop`): a soft reset and "Stash, then reset" are refused up front (Git refuses both), mixed and hard list them.
+- "Stash, then reset": `stash push --include-untracked` with a unique message, found again in the stash list and kept. Then the loss is computed again; anything left that was not confirmed (the stash did not take it) stops before the reset, with the stash kept. A failed stash (e.g. intent-to-add entries) changes nothing and resets nothing. If the reset itself fails after the stash, the stash is kept and not applied again; the message names it.
+
+Implementation (T32), `core/tagActions.ts`, class `TagActions(root, runner)`:
+
+- `checkName(name)` (valid name, no local tag of that name; for the input box), `createTag(hash, name, { message? })` → `CreatedTag` `{ name, hash, oid, annotated }` (a blank message means lightweight; the oid is the tag object if annotated). It does not push: the dialog calls `pushTag` afterwards, and a failed push leaves the tag.
+- `planTag(name, { remotes? })` → `TagPlan` `{ name, local?: { oid, commit?, annotated }, remotes: [{ remote, oid?, sameAsLocal, error? }], defaultRemote?, onlyReachableByTag }`. It asks the remotes with `ls-remote` in parallel (network); one that cannot be asked has an `error` and the others stay usable (F18.4). `defaultRemote` is `origin`, else the only remote. `onlyReachableByTag` counts the commits that a deletion of the local tag makes unreachable (new `tagOnlyCommits` in `gitArgs.ts`; not in SPEC F18, for the confirmation of F18.3). `tagObject(name)` (`rev-parse --verify --quiet refs/tags/<name>`) is new in `gitArgs.ts` too.
+- `pushTag(name, remote, { expectedOid? })` → `{ remote, name, oid, upToDate }`: looks the tag up on the remote first; the same object is `upToDate` (nothing pushed), another one `RemoteTagDiffers`; a rejection by the push itself (tag appeared in between) is `RemoteTagDiffers` as well.
+- `deleteTag(name, { local?: oid, remotes?: [{ remote, oid }] })` → `{ local, remotes }` (the remotes deleted on). The oids are the leases: the oid of `LocalTag` and of `RemoteTag` that the plan showed. Before anything is deleted, every selected side is read again (a local tag at another oid is an `ActionError`, a remote tag at another oid or gone is `RemoteTagMoved`); then the remotes are deleted with `--force-with-lease`, the local tag last. (R9) The local tag is deleted with `update-ref --no-deref -d refs/tags/<name> <oid>` instead of `tag -d`: leased like the remotes, so a tag that changed while the remotes were deleted stays (`ActionError` naming the remotes done). If a later remote fails after others were deleted, the `ActionError` names the remotes done and the local tag stays.
+- New error `NoRemote(remote?)` in `actionErrors.ts`: no remote at all, or none of that name. Invalid names are an `ActionError` ("not a valid tag name"; also `HEAD`, which Git refuses for tags).
+- `--exclude` for `--tags` is relative to `refs/tags/` (`--exclude=v1`), as for `--branches` in `lostCommits`.
+
+### Decisions
+
+Verified with Git 2.54:
+
+- A conflicting `cherry-pick --no-commit` leaves no `CHERRY_PICK_HEAD`; `--abort` fails. Therefore "Apply without committing" requires no changes to tracked files, and `reset --merge` is then a safe "Undo".
+- `revert --no-commit` leaves `REVERT_HEAD`, so the bar would claim a revert in progress; `revert --quit` removes it and keeps the changes.
+- `reset --hard` silently overwrites an untracked file that the target tracks. The check of F17.2 also covers a file in place of an untracked folder and the reverse.
+- `-m 1` is accepted for non-merge commits, but it is only passed if one of the commits is a merge.
+- `tag --no-sign` avoids that `tag.gpgSign` turns a lightweight tag into a signed one that needs a message. Annotated tags follow the Git configuration.
+
+Further:
+
+- Every action reads the state again directly before writing, as `deleteBranch` does; a reset aborts if HEAD moved since the confirmation.
+- `<oid>` for remote tags is the object named by `ls-remote` (the tag object for annotated tags), not the commit.
+- The operation state is read together with each new list and after each action.
+
+### Protocol
+
+Webview → extension:
+
+```ts
+  | { type: 'commitAction'; action: 'cherryPick' | 'revert' | 'reset' | 'newTag'; hashes: [string] | [string, string] }
+  | { type: 'tagAction'; action: 'push' | 'delete'; hash: string; ref: Ref }
+  | { type: 'operationAction'; action: 'continue' | 'skip' | 'abort' | 'openScm' }
+```
+
+Extension → webview:
+
+```ts
+  | { type: 'operation'; operation?: { kind: 'cherry-pick' | 'revert' | 'merge' | 'rebase'; unresolved: number } }
+```
+
+The bar offers its buttons only for cherry-pick and revert. Trust and hash checks as for `refAction`.
+
+Implementation (T33):
+
+- Types in `shared/protocol.ts`: `CommitAction`, `TagAction`, `OperationAction`, `OperationInfo`. **Deviation:** `repoState` also carries `currentBranch?` (the branch HEAD points to, missing if detached), which the labels "onto <branch>" / "Reset HEAD" need; `LogPanel` posts `operation` right after `repoState` for every new list (new `RepoState.currentBranch` and `RepoState.operation`, read in `extension.ts` with `GitActions.currentBranch()` and `readOperationState`, a failure of the latter only leaves the bar out). A reload after an action is a refresh, so the bar is up to date after every action, a failed one included.
+- Validation (`parseToHost`): `commitAction` takes one or two full hashes, `reset` and `newTag` exactly one; `tagAction` needs a ref of kind `tag`; unknown actions are dropped. `ActionController.handle` checks trust first (Restricted Mode refuses all of them), then that every hash is a delivered commit and the tag a badge of the commit. `operationAction` with `openScm` needs no trust (new `ActionHost.openSourceControl`, command `workbench.view.scm`).
+- Menus (`webview/actionMenu.ts`, pure): `operationEntries(context, count)` for the commit menu ("Cherry-pick onto <branch>…" or "… onto HEAD…", "Revert…", "Reset <branch> to this…" or "Reset HEAD to this…", "New tag here…"); with two selected commits the first two say "2 commits" and the last two are disabled. The tag badge menu adds "Push tag to <remote>…" (`origin`, else the only remote, else "Push tag to…" and the host asks; disabled without remotes) and "Delete tag…". `MenuAction` adds `commit:<action>` and `tag:<action>` to `RefAction`; `entryMessage` maps an entry to its message. The entries stay enabled during an operation: F16.4 is refused by core with a message.
+- Operation bar (`webview/operationBar.ts`): `operationBarModel(operation, canWrite)` is pure. Cherry-pick and revert: "Open Source Control", "Continue", "Skip", "Abort" (the last three disabled in Restricted Mode); "Continue" stays enabled with unresolved files because the bar is only as fresh as the last refresh, and core refuses with a message. Merge and rebase: text and "Open Source Control" only.
+- `ActionController` handlers for `commitAction`, `tagAction` and the three operation buttons are stubs that say "not implemented yet" (T34).
+
+Implementation (T34), `vscode/operationFlows.ts` (class `OperationFlows`; split off `actionController.ts` as "Modules" allows):
+
+- `Job` lives there and carries `apply`, `reset` and `tags` besides `actions`; `ActionController` takes a third factory `createOperations(repo)` (default: the exec runner), which the tests fill with their runner. `fileList` moved there too.
+- Notifications with buttons that start further actions (Continue/Skip/Abort after a stop, "Undo", the push offer after creating a tag, "Copy old hash") run as `Job.after`: after the repository is free again and the view is reloaded. A button starts a new action like a message (trust check, one action per repository); "Abort" and "Undo" ask first.
+- Cherry-pick and revert: mode pick, then the confirmations of F14.3, F15.3, F15.4 (passed as `confirmed`), `expectedHead` from the plan. Commits already on the branch are named in the title of the pick; if all are, an information says so and nothing is asked. `ApplyConflict` with `stopped` and `EmptyResult` (also from "Continue") show the message with "Open Source Control"/"Continue"/"Skip"/"Abort" or "Skip"/"Abort"; `UnresolvedFiles` lists the files. Without committing, the conflict offers "Undo" from that message only, with `ApplyConflict.changed` and the HEAD of the plan; its confirmation lists the files.
+- "Abort" names what is dropped from `ApplyActions.abortLoss()`: the number of commits the operation has made so far and every file whose changes are discarded, resolved ones included (R10: before, only the still unresolved files were listed, so resolutions already staged were lost unnamed).
+- Reset: the pick lists **Mixed first** (QuickPick focuses the first entry, so Mixed is the default), then Soft, Hard. The confirmation counts commits and files and lists the files; with `canStash` it has a second button "Stash, then Reset" (new `ActionHost.confirmWith`, a modal with several buttons) and names the ignored files and nested repositories the stash does not take. `confirmed` is the `resetLoss` of the plan shown (with `stashFirst` if chosen). `ResetConfirmationRequired` re-plans and asks again (at most three confirmations); if HEAD or the branch changed meanwhile it is `HeadMoved`.
+- Tags: the name input validates with `checkName`, the message input may stay empty (lightweight). Push from a badge: the local tag is read again (`planTag` with no remotes) and must still point to the badge's commit; its oid is `expectedOid`. With one remote it pushes without asking, with several a pick lists the default remote first (also when the menu named `origin`). A failed push after creating says that the local tag is kept. Delete: `planTag` with all remotes (progress notification), multi-select of "local <tag>" (preselected) and "<tag> on <remote>"; remotes that could not be asked are named in the title and their reasons in the confirmation, which also names `onlyReachableByTag`.
+- Error texts: typed errors keep their messages; `DirtyWorkingTree` and `WouldOverwrite` add the file list (`describeOperationError`).
+
+Review R10 (decisions):
+
+- Reset pick order: Mixed, Soft, Hard stays (QuickPick has no preselection, the first entry is the default); SPEC F17.1 now says so. Mixed asks before losing staged contents and may offer "Stash, then Reset" (see the Mixed bullet above); SPEC F17.2 and F17.3 now say so, and for Mixed the confirmation adds that the working tree then does not keep the stashed changes.
+- The entries of iteration 4 (cherry-pick, revert, reset, new tag) are on the commit row only, not on branch, remote or tag badges, whose menus keep their own actions (F14.1, F15.1, F17.1, F18.1 name the commit context menu).
+- The default remote of a tag push (`origin`, else the only remote) is one function, `shared/remotes.ts`, used by the badge label, `OperationFlows` and `TagActions.planTag`.
+- `parseToHost` drops a `commitAction` with the same hash twice.
+- The operation bar text says that Continue, Skip and Abort are not available in Restricted Mode (a tooltip of a disabled button is not reachable by keyboard).
+- After a tag was created, a failure to list the remotes only leaves out the push offer; it is not reported as a failed action.
+
+### Tests
+
+Vitest against real Git: conflicts, empty commits, merge commits, each reset mode with every kind of file of F17.2, tags against a bare remote including a moved tag.
+
+Integration tests (T35), `test/integration/operations.test.ts`, run in a real VS Code on the fixture repo:
+
+- **Deviation (test API):** `TestApi.dialogs` (`ScriptedDialogs`, `scriptedHost` in `src/vscode/testApi.ts`). In `ExtensionMode.Test` only, `activate` wraps the `ActionHost` so that picks, inputs and confirmations take their answers from `dialogs.answers` (a dialog without an answer is dismissed; an answer may be a function that runs when the dialog is asked, which lets a test change the repository while a confirmation is open), notifications are recorded in `dialogs.notifications` and `dialogs.clicks` presses their buttons. Reason: a test cannot answer a QuickPick or a modal warning, and without it only actions without a dialog (iteration 2) could be tested in the real host. Nothing changes outside the test host. The hook is the return value of `activate`, so another extension loaded into the same test host could read it through `extensions.getExtension(...).exports` and answer confirmations; `.vscode-test.mjs` therefore keeps `--disable-extensions`. No webview message reaches `dialogs`.
+- The fixture repo is the workspace (the trust rules need that), so each test works on a branch `it4-…`, and `restore` puts the fixture back (abort an operation, reset, clean, delete `it4-*` branches and tags, clear the stash, remove the test remote). The tests need a Git identity, which the test host does not have (`GIT_CONFIG_GLOBAL=/dev/null`): the suite sets `user.name` and `user.email` in the fixture's configuration and removes them afterwards.
+- `helpers.git` no longer passes the stderr of Git to the log; a failing call still carries it in the error.
+- Covered: cherry-pick (modes, origin, already on the branch, conflict with Continue, Abort, Skip, "Apply without committing" with and without conflict and "Undo"), revert (merge commit and not-on-branch confirmations), an operation started outside and the refusal of F16.4, reset (order of the pick, counted confirmation, Cancel, stash first, notification and "Copy old hash"), tags (create, push offer, push refusal for a moved remote tag, delete with both sides, a tag moved while the confirmation was open, a remote that cannot be asked) and the trust gating. Not covered: the real menus and dialogs, conflict resolution in Source Control (docs/ACCEPTANCE.md).

@@ -1,11 +1,17 @@
 // Menu entries of the writing actions (SPEC F6 to F8) for a commit or one of its ref badges.
 // Pure: no DOM, so they are testable with Vitest.
-import type { RefAction } from '../shared/protocol';
+import type { CommitAction, RefAction, TagAction, ToHost } from '../shared/protocol';
+import { defaultRemote } from '../shared/remotes';
 import type { Ref } from '../shared/types';
+
+export { defaultRemote } from '../shared/remotes';
+
+/** `tag:` entries are the actions of a tag badge (`tagAction`), the rest are `refAction`s. */
+export type MenuAction = RefAction | `commit:${CommitAction}` | `tag:${TagAction}`;
 
 export interface ActionMenuEntry {
   label: string;
-  action: RefAction;
+  action: MenuAction;
   disabled: boolean;
 }
 
@@ -14,6 +20,8 @@ export interface ActionMenuContext {
   canWrite: boolean;
   localBranches: readonly string[];
   remotes: readonly string[];
+  /** The branch HEAD points to; missing if HEAD is detached. */
+  currentBranch?: string;
 }
 
 /** `origin/topic` → `topic`; a remote name may contain `/`, so the longest match counts. */
@@ -35,6 +43,57 @@ export function commitActions(context: ActionMenuContext): ActionMenuEntry[] {
 }
 
 /**
+ * The entries of iteration 4 for the selected commits (`count`, one or two): cherry-pick, revert,
+ * reset and new tag (SPEC F14.1, F15.1, F17.1, F18.1). Reset and a new tag are about one commit.
+ * They stay enabled during an operation: the refusal of F16.4 explains itself better.
+ */
+export function operationEntries(context: ActionMenuContext, count = 1): ActionMenuEntry[] {
+  const disabled = !context.canWrite;
+  const target = context.currentBranch ?? 'HEAD';
+  const many = count > 1;
+  return [
+    {
+      label: `Cherry-pick ${many ? `${count} commits ` : ''}onto ${target}…`,
+      action: 'commit:cherryPick',
+      disabled,
+    },
+    {
+      label: many ? `Revert ${count} commits…` : 'Revert…',
+      action: 'commit:revert',
+      disabled,
+    },
+    {
+      label: `Reset ${target} to this…`,
+      action: 'commit:reset',
+      disabled: disabled || many,
+    },
+    { label: 'New tag here…', action: 'commit:newTag', disabled: disabled || many },
+  ];
+}
+
+/** The message that a menu entry sends; `hashes` are the selected commits, `hash` the clicked one. */
+export function entryMessage(
+  entry: ActionMenuEntry,
+  hash: string,
+  hashes: [string] | [string, string],
+  ref?: Ref,
+): ToHost | undefined {
+  if (entry.action.startsWith('commit:')) {
+    return {
+      type: 'commitAction',
+      action: entry.action.slice('commit:'.length) as CommitAction,
+      hashes,
+    };
+  }
+  if (entry.action.startsWith('tag:')) {
+    return ref === undefined
+      ? undefined
+      : { type: 'tagAction', action: entry.action.slice('tag:'.length) as TagAction, hash, ref };
+  }
+  return { type: 'refAction', action: entry.action as RefAction, hash, ref };
+}
+
+/**
  * Actions of a ref badge. `undefined` for a badge without actions of its own (HEAD, stash): the
  * menu of the commit is shown then. `<remote>/HEAD` has none at all.
  */
@@ -42,7 +101,16 @@ export function refActions(ref: Ref, context: ActionMenuContext): ActionMenuEntr
   const disabled = !context.canWrite;
   const current = ref.isCurrent === true;
   if (ref.kind === 'tag') {
-    return commitActions(context).filter((entry) => entry.action !== 'newWorktree');
+    const remote = defaultRemote(context.remotes);
+    return [
+      ...commitActions(context).filter((entry) => entry.action !== 'newWorktree'),
+      {
+        label: remote === undefined ? 'Push tag to…' : `Push tag to ${remote}…`,
+        action: 'tag:push',
+        disabled: disabled || context.remotes.length === 0,
+      },
+      { label: 'Delete tag…', action: 'tag:delete', disabled },
+    ];
   }
   if (ref.kind !== 'branch' && ref.kind !== 'remote') {
     return undefined;

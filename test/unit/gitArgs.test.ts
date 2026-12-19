@@ -19,6 +19,18 @@ import {
   type LogSearchArgs,
   logBlock,
   mergeBases,
+  checkTagName,
+  tagObject,
+  tagOnlyCommits,
+  commitParents,
+  sortedByDate,
+  lostCommits,
+  trackedChanges,
+  trackedOnlyByCommit,
+  unmergedFiles,
+  otherFiles,
+  stagedChanges,
+  unstagedChanges,
   supportsSinceAsFilter,
   gitVersion,
   parseGitVersion,
@@ -771,5 +783,103 @@ describe('logBlock with filter options (iteration 3)', () => {
   it('lists merge bases', () => {
     expect(mergeBases('a', 'b')).toEqual([...P, 'merge-base', '--all', 'a', 'b']);
     expect(() => mergeBases('--x', 'b')).toThrow();
+  });
+});
+
+describe('calls of iteration 4', () => {
+  it('lists unresolved and changed files NUL-separated, paths after --', () => {
+    expect(unmergedFiles()).toEqual([...P, 'diff', '-z', '--name-only', '--diff-filter=U', '--']);
+    expect(trackedChanges()).toEqual([...P, 'diff', '-z', '--name-only', 'HEAD', '--']);
+    expect(trackedOnlyByCommit(SHA)).toEqual([
+      ...P,
+      'diff',
+      '-z',
+      '--name-only',
+      '--cached',
+      '--diff-filter=D',
+      SHA,
+      '--',
+    ]);
+  });
+
+  it('lists staged, unstaged and other files for the reset plan', () => {
+    expect(stagedChanges()).toEqual([...P, 'diff', '-z', '--name-only', '--cached', 'HEAD', '--']);
+    expect(unstagedChanges()).toEqual([...P, 'diff', '-z', '--name-only', '--']);
+    expect(otherFiles(['-a', 'b c'], false)).toEqual([
+      ...P,
+      'ls-files',
+      '-z',
+      '--others',
+      '--exclude-standard',
+      '--',
+      '-a',
+      'b c',
+    ]);
+    expect(otherFiles(['x'], true)).toEqual([
+      ...P,
+      'ls-files',
+      '-z',
+      '--others',
+      '--ignored',
+      '--exclude-standard',
+      '--',
+      'x',
+    ]);
+    expect(() => otherFiles([], false)).toThrow();
+    expect(() => otherFiles([''], false)).toThrow();
+  });
+
+  it('counts the commits that no other ref keeps', () => {
+    expect(lostCommits(SHA, 'refs/heads/feat/a')).toEqual([
+      ...P,
+      'rev-list',
+      '--count',
+      'HEAD',
+      '--not',
+      SHA,
+      '--exclude=feat/a',
+      '--branches',
+      '--tags',
+      '--remotes',
+    ]);
+    expect(lostCommits(SHA).some((a) => a.startsWith('--exclude'))).toBe(false);
+    expect(() => lostCommits(SHA, 'main')).toThrow(/full branch name/);
+    expect(() => lostCommits(SHA, 'refs/heads/')).toThrow();
+    expect(() => lostCommits('--all')).toThrow();
+  });
+
+  it('reads parents and checks tag names', () => {
+    expect(commitParents(SHA)).toEqual([...P, 'log', '-n', '1', '--format=%P', SHA, '--']);
+    expect(sortedByDate([SHA, SHA])).toEqual([
+      ...P,
+      'rev-list',
+      '--no-walk=sorted',
+      SHA,
+      SHA,
+      '--',
+    ]);
+    expect(() => sortedByDate([])).toThrow();
+    expect(checkTagName('v1/a')).toEqual([...P, 'check-ref-format', 'refs/tags/v1/a']);
+    expect(() => checkTagName('')).toThrow();
+    expect(() => checkTagName('-x')).toThrow();
+    expect(() => commitParents('-x')).toThrow();
+  });
+
+  it('reads the object of a tag and the commits only it keeps', () => {
+    expect(tagObject('v1')).toEqual([...P, 'rev-parse', '--verify', '--quiet', 'refs/tags/v1']);
+    expect(tagOnlyCommits('v1')).toEqual([
+      ...P,
+      'rev-list',
+      '--count',
+      'refs/tags/v1^{commit}',
+      '--not',
+      'HEAD',
+      '--branches',
+      '--exclude=v1',
+      '--tags',
+      '--remotes',
+    ]);
+    expect(() => tagObject('-x')).toThrow();
+    expect(() => tagOnlyCommits('')).toThrow();
   });
 });

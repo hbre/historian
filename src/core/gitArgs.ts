@@ -608,7 +608,12 @@ export function gitCommonDir(): string[] {
 
 /** Path of a file inside the Git directory of this worktree, e.g. `MERGE_HEAD`. */
 export function gitPath(name: string): string[] {
-  return git('rev-parse', '--git-path', assertRevision(name, 'Name'));
+  return gitPaths([name]);
+}
+
+/** Paths of several files inside the Git directory of this worktree, one line each, in order. */
+export function gitPaths(names: readonly string[]): string[] {
+  return git('rev-parse', ...names.flatMap((name) => ['--git-path', assertRevision(name, 'Name')]));
 }
 
 /**
@@ -655,4 +660,151 @@ export function indexFlags(): string[] {
 /** The stash list: commit id, `stash@{n}` and subject, separated by NUL, one entry per line. */
 export function stashList(): string[] {
   return git('stash', 'list', '--no-show-signature', '--format=%H%x00%gd%x00%gs');
+}
+
+/**
+ * Files with unresolved conflicts (`diff --diff-filter=U`), NUL-separated. Works in the middle of
+ * a merge, rebase, cherry-pick or revert (SPEC F16.2).
+ */
+export function unmergedFiles(): string[] {
+  return git('diff', '-z', '--name-only', '--diff-filter=U', '--');
+}
+
+/**
+ * Tracked files whose content differs from HEAD in the index or the working tree, NUL-separated.
+ * A hard reset loses these changes (SPEC F17.2); "Apply without committing" requires none (F14.2).
+ * Fails in an empty repository (no HEAD).
+ */
+export function trackedChanges(): string[] {
+  return git('diff', '-z', '--name-only', 'HEAD', '--');
+}
+
+/**
+ * Paths that `target` has but the index does not (`diff --cached --diff-filter=D <target>`),
+ * NUL-separated. Filtered to those that exist on disk, these are the untracked or ignored files
+ * that `reset --hard <target>` overwrites without warning (SPEC F17.2). Staged deletions are
+ * included; so are paths whose file or folder kind differs, which the caller must check.
+ */
+export function trackedOnlyByCommit(target: string): string[] {
+  return git(
+    'diff',
+    '-z',
+    '--name-only',
+    '--cached',
+    '--diff-filter=D',
+    assertRevision(target, 'Target'),
+    '--',
+  );
+}
+
+/**
+ * Number of commits that only HEAD reaches once the current branch moves to `target`: reachable
+ * from HEAD, but from neither `target` nor any other local branch, remote-tracking branch or tag
+ * (SPEC F17.2). `currentRef` is the full name of the current branch (`refs/heads/<name>`), left
+ * out of the other refs; omit it for a detached HEAD.
+ *
+ * `--exclude` before `--branches` keeps the list of refs out of the arguments, which could
+ * otherwise exceed the limit of the operating system. Ref names cannot contain glob characters.
+ */
+export function lostCommits(target: string, currentRef?: string): string[] {
+  const exclude: string[] = [];
+  if (currentRef !== undefined) {
+    const prefix = 'refs/heads/';
+    if (!currentRef.startsWith(prefix) || currentRef.length === prefix.length) {
+      throw new Error(`Current branch must be a full branch name: ${currentRef}`);
+    }
+    exclude.push(`--exclude=${assertRevision(currentRef.slice(prefix.length), 'Branch')}`);
+  }
+  return git(
+    'rev-list',
+    '--count',
+    'HEAD',
+    '--not',
+    assertRevision(target, 'Target'),
+    ...exclude,
+    '--branches',
+    '--tags',
+    '--remotes',
+  );
+}
+
+/** Files whose index differs from HEAD (staged changes), NUL-separated. Needs a HEAD. */
+export function stagedChanges(): string[] {
+  return git('diff', '-z', '--name-only', '--cached', 'HEAD', '--');
+}
+
+/** Files whose working tree differs from the index (unstaged changes, unresolved files). */
+export function unstagedChanges(): string[] {
+  return git('diff', '-z', '--name-only', '--');
+}
+
+/**
+ * Untracked files at or below `paths` (`ls-files --others --exclude-standard`), NUL-separated;
+ * with `ignored` only the ignored ones. A nested repository is one entry ending in `/`. The read
+ * prefix makes the paths literal.
+ */
+export function otherFiles(paths: readonly string[], ignored: boolean): string[] {
+  if (paths.length === 0) {
+    throw new Error('At least one path is required');
+  }
+  return git(
+    'ls-files',
+    '-z',
+    '--others',
+    ...(ignored ? ['--ignored'] : []),
+    '--exclude-standard',
+    '--',
+    ...paths.map((path) => assertPath(path)),
+  );
+}
+
+/** The parents of a commit, space-separated (empty for a root commit). */
+export function commitParents(sha: string): string[] {
+  return git('log', '-n', '1', '--format=%P', assertRevision(sha, 'Hash'), '--');
+}
+
+/**
+ * The given commits, newest commit date first (`rev-list --no-walk=sorted`); orders commits that
+ * have no ancestry between them.
+ */
+export function sortedByDate(shas: readonly string[]): string[] {
+  if (shas.length === 0) {
+    throw new Error('At least one commit is required');
+  }
+  return git(
+    'rev-list',
+    '--no-walk=sorted',
+    ...shas.map((sha) => assertRevision(sha, 'Hash')),
+    '--',
+  );
+}
+
+/** Whether `name` is a valid tag name (exit code 1 if not). */
+export function checkTagName(name: string): string[] {
+  return git('check-ref-format', `refs/tags/${assertRevision(name, 'Tag name')}`);
+}
+
+/** The object a local tag points to: the tag object if annotated, else the commit (exit 1 if none). */
+export function tagObject(name: string): string[] {
+  return git('rev-parse', '--verify', '--quiet', `refs/tags/${assertRevision(name, 'Tag name')}`);
+}
+
+/**
+ * Commits that only the tag `name` keeps alive: reachable from it, but from no other tag, branch,
+ * remote-tracking branch or HEAD. `--exclude` (relative to `refs/tags/`) before `--tags` keeps the
+ * list of refs out of the arguments (as in `lostCommits`).
+ */
+export function tagOnlyCommits(name: string): string[] {
+  const tag = assertRevision(name, 'Tag name');
+  return git(
+    'rev-list',
+    '--count',
+    `refs/tags/${tag}^{commit}`,
+    '--not',
+    'HEAD',
+    '--branches',
+    `--exclude=${tag}`,
+    '--tags',
+    '--remotes',
+  );
 }

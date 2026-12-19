@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Cherry-pick and revert from the commit menu (one or two commits; as a commit, with the origin recorded, or without committing). Confirmations for merge commits and for a revert of a commit that is not on the branch.
+- Operation bar above the list while a cherry-pick or revert is in progress (also one started elsewhere): "Open Source Control", "Continue", "Skip", "Abort". "Abort" and "Undo" ask first and list what they discard.
+- "Reset <branch> to this…" (mixed, soft, hard): names the commits that become unreachable and the files that lose their contents, offers "Stash, then Reset", and shows the old and new commit with "Copy old hash".
+- Tags: "New tag here…" (lightweight or annotated), "Push tag to <remote>…" and "Delete tag…" (local and per remote) in the menu of a tag badge. A tag at another object on the remote is neither overwritten nor deleted.
+- None of these actions is available in Restricted Mode.
 - Filter bar: branches, remote branches and tags ("Select…"), the ranges `A..B` and `A...B`, a date range, and search by message, author or committer with several words, quoted terms, regular expressions and "Match case". "Show log of <ref>" in the context menu of a ref badge.
 - "View" menu: first parent, no merges, labeled commits only, follow renames in the log of a file, and hiding local branches, remote branches or tags. Stored per repository.
 - The row "Working tree changes" at the top of the log lists staged, unstaged and untracked files with their diffs.

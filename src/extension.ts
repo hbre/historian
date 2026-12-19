@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { CONTENT_SCHEME, contentUriParts } from './core/contentUri';
 import { spawnDetached } from './core/externalGit';
 import { GitActions } from './core/gitActions';
+import { readOperationState } from './core/operationState';
 import type { Runner } from './core/exec';
 import { GitService } from './core/gitService';
 import { ActionController, type ActionHost, type Choice } from './vscode/actionController';
@@ -17,7 +18,13 @@ import { PanelManager, type PanelHandle } from './vscode/panelManager';
 import { goToItems, pickRefs, type GoToItem, type RefPickItem } from './vscode/refPicker';
 import type { ViewOptions } from './shared/types';
 import { registerRepositoryView } from './vscode/repositoryView';
-import { recordWebview, type RecordedPanel, type TestApi } from './vscode/testApi';
+import {
+  newScriptedDialogs,
+  recordWebview,
+  scriptedHost,
+  type RecordedPanel,
+  type TestApi,
+} from './vscode/testApi';
 import { createTrustRunner, isInWorkspace, isRepoTrusted } from './vscode/trust';
 import { createUriHandler } from './vscode/uriHandler';
 
@@ -175,12 +182,15 @@ function createActionHost(config: ActionHost['config']): ActionHost {
       }),
     confirm: async ({ message, detail, button }) =>
       (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button,
+    confirmWith: ({ message, detail, buttons }) =>
+      vscode.window.showWarningMessage(message, { modal: true, detail }, ...buttons),
     copy: (text) => vscode.env.clipboard.writeText(text),
     withProgress: (title, run) =>
       vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, run),
     showError: (message, ...buttons) => vscode.window.showErrorMessage(message, ...buttons),
     showInfo: (message, ...buttons) => vscode.window.showInformationMessage(message, ...buttons),
     showRestricted,
+    openSourceControl: () => vscode.commands.executeCommand('workbench.view.scm'),
     openFolderInNewWindow: (path) =>
       vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(path), {
         forceNewWindow: true,
@@ -247,6 +257,7 @@ async function askGoTo(repo: string, runner: Runner): Promise<string | undefined
 /** Returns a hook for the integration tests in the test host, otherwise nothing. */
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   const saveDialog: TestApi['saveDialog'] = { asked: [] };
+  const dialogs = newScriptedDialogs();
   const recorded: RecordedPanel[] | undefined =
     context.extensionMode === vscode.ExtensionMode.Test ? [] : undefined;
   const runner = createTrustRunner(isTrusted);
@@ -279,8 +290,10 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     reveal: (fsPath) => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(fsPath)),
   });
   // Writing actions run only for trusted repositories, so they use the unrestricted runner.
+  const actionHost = createActionHost(diffHost.config);
   const actions = new ActionController(
-    createActionHost(diffHost.config),
+    // The test host has nobody to answer a dialog.
+    recorded === undefined ? actionHost : scriptedHost(actionHost, dialogs),
     (repo) => new GitActions(repo),
   );
   const panels = new PanelManager({
@@ -296,10 +309,18 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     canWrite: isTrusted,
     repoState: async (repo) => {
       const state = new GitActions(repo, runner);
-      const [refs, remotes] = await Promise.all([state.refs(), state.remotes()]);
+      const [refs, remotes, currentBranch, operation] = await Promise.all([
+        state.refs(),
+        state.remotes(),
+        state.currentBranch(),
+        // The bar of F16 is informational: a failure leaves it out, not the whole state.
+        readOperationState(runner, repo).catch(() => undefined),
+      ]);
       return {
         localBranches: refs.filter((ref) => ref.kind === 'local').map((ref) => ref.name),
         remotes,
+        currentBranch,
+        operation: operation && { kind: operation.kind, unresolved: operation.unresolved.length },
       };
     },
     loadView: (repo) => context.workspaceState.get<Partial<ViewOptions>>(viewKey(repo)),
@@ -323,7 +344,13 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
       info: (message) => void vscode.window.showInformationMessage(message),
     }),
     onUnhandled: (message, session) => {
-      if (message.type === 'fetch' || message.type === 'refAction') {
+      if (
+        message.type === 'fetch' ||
+        message.type === 'refAction' ||
+        message.type === 'commitAction' ||
+        message.type === 'tagAction' ||
+        message.type === 'operationAction'
+      ) {
         void actions.handle(message, session);
       } else {
         void details.handle(message, session);
@@ -391,7 +418,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   );
 
   void launch.checkPending();
-  return recorded && { panels: recorded, uriHandler, saveDialog };
+  return recorded && { panels: recorded, uriHandler, saveDialog, dialogs };
 }
 
 export function deactivate(): void {
