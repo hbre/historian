@@ -778,3 +778,28 @@ export function sortedByDate(shas: readonly string[]): string[] {
 export function checkTagName(name: string): string[] {
   return git('check-ref-format', `refs/tags/${assertRevision(name, 'Tag name')}`);
 }
+
+/** The object a local tag points to: the tag object if annotated, else the commit (exit 1 if none). */
+export function tagObject(name: string): string[] {
+  return git('rev-parse', '--verify', '--quiet', `refs/tags/${assertRevision(name, 'Tag name')}`);
+}
+
+/**
+ * Commits that only the tag `name` keeps alive: reachable from it, but from no other tag, branch,
+ * remote-tracking branch or HEAD. `--exclude` (relative to `refs/tags/`) before `--tags` keeps the
+ * list of refs out of the arguments (as in `lostCommits`).
+ */
+export function tagOnlyCommits(name: string): string[] {
+  const tag = assertRevision(name, 'Tag name');
+  return git(
+    'rev-list',
+    '--count',
+    `refs/tags/${tag}^{commit}`,
+    '--not',
+    'HEAD',
+    '--branches',
+    `--exclude=${tag}`,
+    '--tags',
+    '--remotes',
+  );
+}

@@ -719,6 +719,15 @@ Further deviations from SPEC F17:
 - Unresolved files outside an operation (e.g. after a conflicting `stash pop`): a soft reset and "Stash, then reset" are refused up front (Git refuses both), mixed and hard list them.
 - "Stash, then reset": `stash push --include-untracked` with a unique message, found again in the stash list and kept. Then the loss is computed again; anything left that was not confirmed (the stash did not take it) stops before the reset, with the stash kept. A failed stash (e.g. intent-to-add entries) changes nothing and resets nothing. If the reset itself fails after the stash, the stash is kept and not applied again; the message names it.
 
+Implementation (T32), `core/tagActions.ts`, class `TagActions(root, runner)`:
+
+- `checkName(name)` (valid name, no local tag of that name; for the input box), `createTag(hash, name, { message? })` → `CreatedTag` `{ name, hash, oid, annotated }` (a blank message means lightweight; the oid is the tag object if annotated). It does not push: the dialog calls `pushTag` afterwards, and a failed push leaves the tag.
+- `planTag(name, { remotes? })` → `TagPlan` `{ name, local?: { oid, commit?, annotated }, remotes: [{ remote, oid?, sameAsLocal, error? }], defaultRemote?, onlyReachableByTag }`. It asks the remotes with `ls-remote` in parallel (network); one that cannot be asked has an `error` and the others stay usable (F18.4). `defaultRemote` is `origin`, else the only remote. `onlyReachableByTag` counts the commits that a deletion of the local tag makes unreachable (new `tagOnlyCommits` in `gitArgs.ts`; not in SPEC F18, for the confirmation of F18.3). `tagObject(name)` (`rev-parse --verify --quiet refs/tags/<name>`) is new in `gitArgs.ts` too.
+- `pushTag(name, remote, { expectedOid? })` → `{ remote, name, oid, upToDate }`: looks the tag up on the remote first; the same object is `upToDate` (nothing pushed), another one `RemoteTagDiffers`; a rejection by the push itself (tag appeared in between) is `RemoteTagDiffers` as well.
+- `deleteTag(name, { local?: oid, remotes?: [{ remote, oid }] })` → `{ local, remotes }` (the remotes deleted on). The oids are the leases: the oid of `LocalTag` and of `RemoteTag` that the plan showed. Before anything is deleted, every selected side is read again (a local tag at another oid is an `ActionError`, a remote tag at another oid or gone is `RemoteTagMoved`); then the remotes are deleted with `--force-with-lease`, the local tag last. If a later remote fails after others were deleted, the `ActionError` names the remotes done and the local tag stays.
+- New error `NoRemote(remote?)` in `actionErrors.ts`: no remote at all, or none of that name. Invalid names are an `ActionError` ("not a valid tag name"; also `HEAD`, which Git refuses for tags).
+- `--exclude` for `--tags` is relative to `refs/tags/` (`--exclude=v1`), as for `--branches` in `lostCommits`.
+
 ### Decisions
 
 Verified with Git 2.54:

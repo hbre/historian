@@ -276,7 +276,7 @@ SPEC F14 to F16 in `applyActions.ts`. Tests for conflicts, empty results, merge 
 
 SPEC F17: lost commits, lost files, stash first. Tests for every mode and kind of file.
 
-### [ ] T32 Tags
+### [x] T32 Tags
 
 SPEC F18 in `tagActions.ts`. Tests against a bare remote.
 
