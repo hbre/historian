@@ -89,7 +89,8 @@ suite('Cherry-pick, revert, reset, tags', () => {
     if (lines('remote').includes(REMOTE)) {
       git(repo, 'remote', 'remove', REMOTE);
     }
-    rmSync(remotePath, { recursive: true, force: true });
+    // Windows keeps files locked for a moment after git exits, so retry the removal.
+    rmSync(remotePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 
   setup(async () => {
@@ -155,6 +156,7 @@ suite('Cherry-pick, revert, reset, tags', () => {
     dialogs.answers.push('Commit');
     panel.send({ type: 'commitAction', action: 'cherryPick', hashes: [rev('feature')] });
     await operationAfter(panel, from, (o) => o?.kind === 'cherry-pick', 'the operation bar');
+    await waitFor('the conflict message', () => errors().at(-1)?.buttons.length);
     return { panel, head };
   }
 

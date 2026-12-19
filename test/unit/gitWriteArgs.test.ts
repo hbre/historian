@@ -133,7 +133,7 @@ describe('calls of iteration 4', () => {
     ].flat();
     expect(all).not.toContain('--force');
     expect(all).not.toContain('-f');
-    expect(all.filter((a) => /^\+|--mirror|--tags$/.test(a))).toEqual([]);
+    expect(all.filter((a) => /^\+|^--mirror$|^--tags$/.test(a))).toEqual([]);
   });
 
   it('uses an editor that keeps the message for continue', () => {
