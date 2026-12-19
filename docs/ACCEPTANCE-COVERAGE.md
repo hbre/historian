@@ -40,7 +40,7 @@ The other two are iteration 1, section 7: the local run of the integration tests
 
 ### Package 1 (T37): done, all 6 items ticked
 
-Iteration 1, section 4. Run of 2026-12-19 on macOS with VS Code 1.151.1: the six files three times in a row and all 87 UI tests once (in three groups at the same time), all pass. Before that, the hard reset of `commitMenu.test.mjs` failed in every run, also without the new tests: VS Code left out its toast after several messages in a short time (the message was in the notification center). The test now clears the notifications first, as the other files do. Not run on Windows and Linux yet. Fault check: every test was seen failing with a fault in a copy of `src/`, one fault at a time, 25 in all.
+Iteration 1, section 4. Run of 2026-12-19 on macOS with VS Code 1.151.1: the six files three times in a row and all 87 UI tests once (in three groups at the same time), all pass. Before that, the hard reset of `commitMenu.test.mjs` failed in every run, also without the new tests: VS Code left out its toast after several messages in a short time (the message was in the notification center). The test now clears the notifications first, as the other files do. On Windows they pass since 2026-12-20, after the test of the entry points waits until the focus stays in the Explorer. Not run on Linux yet. Fault check: every test was seen failing with a fault in a copy of `src/`, one fault at a time, 25 in all.
 
 | Item                        | Proof                                                                                                                                                                                                            |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,9 +60,33 @@ Limits of these tests:
 
 **Finding F-3 (fixed):** "Go to…", "←" and "→" (and "Cancel" while a search runs) were drawn by the browser, e.g. as a white button in dark themes (`theme-dark-modern.png`). Cause: `styles.css` had no rule for `#go-to`, `#nav-back`, `#nav-forward` and `#go-to-cancel`. Fix: they share the rules of `#refresh` and `#fetch`, including hover and the disabled state. `themes.test.mjs` compares their computed colors with those of `#refresh` in all four themes.
 
-### Package 2 (T38)
+### Package 2 (T38): done, 25 of 29 items ticked
 
-Iteration 3, sections 1 to 6, except "Go to…" in the large repository. Logic proved for most of it (`filters.test.ts`, `logView.test.ts`, `gitServiceRanges.test.ts`, `lookups.test.ts`, `detail.test.ts`). Not covered by anything yet: that `Alt+Left` does not also trigger the navigation of the editor, pasting a hash, and that view options survive a reload of the window. Section 6 is done by running the package on Windows.
+Iteration 3, sections 1 to 6, except "Go to…" in the large repository (package 5). Run of 2026-12-20 on Windows 11 with VS Code 1.151.1: all 134 UI tests pass (in three groups at the same time), and the 47 tests of this package three times in a row. Not run on macOS and Linux yet. Every test was seen failing with a fault in `src/`.
+
+| Section             | Proof                                                                                         |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| 1: filters          | `filters.test.mjs`; the lists are compared with `git log`                                     |
+| 2: view options     | `viewOptions.test.mjs`, also the reload of the window                                         |
+| 3: working tree row | `workingTreeRow.test.mjs`; the index keeps its bytes and its time stamp                       |
+| 4: file actions     | `fileActions.test.mjs`                                                                        |
+| 5: navigation       | `navigation.test.mjs`; `Alt+Left` with another editor open that has a navigation history      |
+| 6: Windows          | folder with a space, `Grüße.txt` and paths with backslashes in the files for sections 3 and 4 |
+
+Four items stay open:
+
+- The list of the working tree row: finding F-4. The rest of the item is proved.
+- "Open working file" and "Reveal in Explorer": revealing an existing file is not clicked, as it opens a window of the file manager. The rest is proved.
+- `Alt+Left`/`Alt+Right`: in a text field the tests prove that the log does not navigate, not that the cursor moves.
+- "Go to…" and pasting: the paste event on the list is proved, the way from the key to the event is not. DevTools sends no paste event outside of a text field.
+
+On macOS the editor's own back navigation is not on `Alt+Left`, so that check proves something on Windows and Linux only. On Linux the tests of the copy entries need `xclip` or `xsel` and are skipped otherwise.
+
+Findings, not fixed:
+
+- **F-4:** untracked files in the list of the working tree row have the status `A`, like files that were added. Only the disabled entry "Diff (external): not available for untracked files" tells them apart. SPEC F11.2 asks for a mark.
+- **F-5:** a filter can get lost. The answer of the host to a first change rewrites all fields of the filter bar (`FilterBar.render`), also one that the user has changed meanwhile and that does not have the focus. Seen when a test changed several controls quickly.
+- **F-6:** a "From" before 1970 shows no commits, because it becomes `--since-as-filter=@0`, which matches none in Git 2.56.1. Typing a year digit by digit can pass through such a date. Reported by the author of the tests, not checked again.
 
 ### Package 3 (T39): done, all 27 items ticked
 
