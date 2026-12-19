@@ -15,7 +15,8 @@ import {
   UnresolvedFiles,
   WouldOverwrite,
 } from '../../src/core/actionErrors';
-import { ApplyActions } from '../../src/core/applyActions';
+import { ApplyActions, NOT_RESTORED } from '../../src/core/applyActions';
+import { GitFailed, type Runner } from '../../src/core/exec';
 import { commit, git, makeRepos, read, runner, write, type Repos } from './actionRepo';
 
 let repos: Repos;
@@ -581,6 +582,24 @@ describe('apply without committing', () => {
     expect(status()).toBe('?? b.txt');
     expect(read(repo, 'a.txt')).toBeUndefined();
     expect(inProgress()).toEqual([]);
+  });
+
+  it('says so if the changes of a failed run without committing cannot be removed', async () => {
+    const { a, b } = side();
+    write(repo, 'b.txt', 'mine\n');
+    const failing: Runner = {
+      run: (args, options) =>
+        args.includes('--merge') && args.includes('reset')
+          ? Promise.reject(new GitFailed('reset failed', args, 128, 'fatal: index.lock'))
+          : runner.run(args, options),
+      stream: (args, options) => runner.stream(args, options),
+    };
+    const error = await rejection<ActionError>(
+      new ApplyActions(repo, failing).cherryPick([a, b], { mode: 'noCommit' }),
+    );
+    expect(error).toBeInstanceOf(ActionError);
+    expect(error.message).toContain(NOT_RESTORED);
+    expect(read(repo, 'a.txt')).toBe('a\n');
   });
 
   it('undo refuses without anything to undo and when HEAD moved', async () => {
