@@ -244,7 +244,7 @@ Package 2.
 
 ### [x] T39 UI tests: menus and dialogs of the actions
 
-Package 3. One item stays open, the run on Windows, see the coverage list. Every test was seen failing with a fault in the code.
+Package 3 (iteration 2, sections 1 to 3). Every test was seen failing with a fault in the code. Two limits of the tests are in the coverage list.
 
 ### [x] T40 UI tests: Restricted Mode and error cases
 

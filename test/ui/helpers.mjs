@@ -371,7 +371,11 @@ export async function badgeSet(log) {
  */
 export async function resetState({ app, log, repo, snapshot, remote, remoteSnapshot, badges }) {
   await app.dismiss(log);
-  restoreRepo(repo, snapshot);
+  // On Windows Git fails while the Git extension of VS Code has one of its files open.
+  await until('the repository to be restored', () => {
+    restoreRepo(repo, snapshot);
+    return true;
+  });
   if (remote !== undefined) restoreBare(remote, remoteSnapshot);
   await app.clearNotifications();
   await log.click('#refresh');
@@ -394,11 +398,24 @@ export async function menuWhen(app, log, what, open, predicate) {
   });
 }
 
-/** Selects one or two commits (the second with the modifier) and opens the menu of the last. */
+/**
+ * Selects one or two commits (the second with the modifier) and opens the menu of the last.
+ * A reload may re-render the rows between the clicks and drop one of them, so the menu counts
+ * only when exactly these commits are selected; otherwise it is closed and the clicks are redone.
+ */
 export async function openMenuOfCommits(log, ...hashes) {
-  await log.clickCommit(hashes[0]);
-  for (const hash of hashes.slice(1)) await log.clickCommit(hash, { modifiers: ['Mod'] });
-  return log.openCommitMenu(hashes.at(-1));
+  return until('the menu of exactly the commits that were clicked', async () => {
+    await log.clickCommit(hashes[0]);
+    for (const hash of hashes.slice(1)) await log.clickCommit(hash, { modifiers: ['Mod'] });
+    const entries = await log.openCommitMenu(hashes.at(-1));
+    const selected = await log.selected();
+    if (selected.length === hashes.length && hashes.every((hash) => selected.includes(hash))) {
+      return entries;
+    }
+    await log.app.press('Escape');
+    await until('the menu to close', async () => (await log.texts('.context-menu')).length === 0);
+    return false;
+  });
 }
 
 /** The entries `[label, disabled]` of a menu. */
