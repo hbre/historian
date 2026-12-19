@@ -48,7 +48,7 @@ Iteration 3, sections 1 to 6, except "Go to…" in the large repository. Logic p
 
 ### Package 3 (T39): done, 26 of 27 items ticked
 
-Run of 2026-12-19 on macOS with VS Code 1.151.1: all 65 UI tests pass.
+Run of 2026-12-19 on macOS with VS Code 1.151.1: all 65 UI tests pass. Fault check on the same day: each of the 46 tests of this package ran alone, without a fault (all pass) and with one fault of its own in `src/` (all fail, at the check that the fault concerns).
 
 | Item                                           | Proof                                                                                                                |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
