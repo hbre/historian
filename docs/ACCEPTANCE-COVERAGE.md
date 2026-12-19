@@ -56,15 +56,9 @@ Limits of these tests:
 - The pointer stays inside the view while the splitter is dragged. DevTools sends an event to what is under the pointer, so a release outside of the view cannot be tested.
 - The branch selector is operated with the keyboard (first letter of the entry), because its open list is drawn by the system.
 
-**Finding F-2 (open):** in "Dark High Contrast" some states cannot be seen. Steps: open the log, choose the theme, select a commit, open its menu. Evidence: `theme-dark-high-contrast.png` and `theme-dark-high-contrast-commit-menu.png`.
+**Finding F-2 (fixed):** in "Dark High Contrast" the selected commit and file rows, the focused menu entry and the badges of branches and remote branches could not be seen (evidence: `theme-dark-high-contrast.png`, `theme-dark-high-contrast-commit-menu.png`). Cause: the theme leaves the background colors unset (computed `rgba(0, 0, 0, 0)`) and `styles.css` had no outline. Fix: under `body.vscode-high-contrast` and `body.vscode-high-contrast-light`, `styles.css` draws a solid outline in `--vscode-contrastActiveBorder` (selection, menu focus; dashed on hover), a border in `--vscode-contrastBorder` on badges, and an inset frame on toolbar buttons (a shadow, so the outline stays free): `--vscode-contrastBorder`, `--vscode-contrastActiveBorder` on hover and 3 px for a pressed toggle, plus a 2 px outline for the keyboard focus. Normal themes define these variables too, so the rules are scoped by the body class. `themes.test.mjs` proves a visible mark in both high contrast themes, and that focus (real Tab key), hover and a pressed toggle look different from each other and from the plain button.
 
-- The selected commit has no background (computed `rgba(0, 0, 0, 0)`). Only its date and hash are slightly brighter.
-- The menu entry with the focus has none either, so the arrow keys move through the menu without a visible sign.
-- The badges of branches and remote branches have a black background or border on black and look like plain text. Those of tags are fine.
-
-The theme has no background colors for these; `styles.css` uses only those and no outline such as `--vscode-contrastActiveBorder`. The rules of the file list are the same as those of the commit list.
-
-**Finding F-3 (open):** "Go to…", "←" and "→" in the toolbar do not follow the theme. Steps: open the log in a dark theme. "Go to…" is a white button between dark ones (all dark screenshots, e.g. `theme-dark-modern.png`). `styles.css` has no rule for `#go-to`, `#nav-back` and `#nav-forward` (nor for `#go-to-cancel`, the "Cancel" that shows while a search runs), so they look as the browser draws them.
+**Finding F-3 (fixed):** "Go to…", "←" and "→" (and "Cancel" while a search runs) were drawn by the browser, e.g. as a white button in dark themes (`theme-dark-modern.png`). Cause: `styles.css` had no rule for `#go-to`, `#nav-back`, `#nav-forward` and `#go-to-cancel`. Fix: they share the rules of `#refresh` and `#fetch`, including hover and the disabled state. `themes.test.mjs` compares their computed colors with those of `#refresh` in all four themes.
 
 ### Package 2 (T38)
 
