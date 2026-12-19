@@ -128,19 +128,24 @@ The scripts use `code`, `kiro` or `codium`, depending on the integrated terminal
 
 In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs automatically beforehand).
 
-| Script                       | Purpose                                 |
-| ---------------------------- | --------------------------------------- |
-| `npm run build`              | Build both bundles into `dist/`         |
-| `npm run watch`              | Build in watch mode                     |
-| `npm run lint`               | ESLint and typecheck (`tsc --noEmit`)   |
-| `npm run typecheck`          | Typecheck only                          |
-| `npm run format`             | Apply Prettier to all files             |
-| `npm test`                   | Unit tests (Vitest)                     |
-| `npm run test:coverage`      | Unit tests with coverage                |
-| `npm run test:integration`   | Integration tests in the Extension Host |
-| `sh test/shell/tgit_test.sh` | Tests for `bin/tgit`                    |
-| `npm run package`            | Create a `.vsix` with `vsce`            |
-| `pre-commit run -a`          | Run all formatting and lint hooks       |
+| Script                            | Purpose                                 |
+| --------------------------------- | --------------------------------------- |
+| `npm run build`                   | Build both bundles into `dist/`         |
+| `npm run watch`                   | Build in watch mode                     |
+| `npm run lint`                    | ESLint and typecheck (`tsc --noEmit`)   |
+| `npm run typecheck`               | Typecheck only                          |
+| `npm run format`                  | Apply Prettier to all files             |
+| `npm test`                        | Unit tests (Vitest)                     |
+| `npm run test:coverage`           | Unit tests with coverage                |
+| `npm run test:integration`        | Integration tests in the Extension Host |
+| `npm run test:ui`                 | UI tests in a real VS Code window       |
+| `npm run test:integration:codium` | Integration tests in VSCodium           |
+| `npm run test:ui:codium`          | UI tests in VSCodium                    |
+| `sh test/shell/tgit_test.sh`      | Tests for `bin/tgit`                    |
+| `npm run package`                 | Create a `.vsix` with `vsce`            |
+| `pre-commit run -a`               | Run all formatting and lint hooks       |
+
+The `:codium` variants run the same tests in VSCodium. They look for the VSCodium binary in its usual install location (Windows: `%LOCALAPPDATA%\Programs\VSCodium`, macOS: `/Applications/VSCodium.app`, Linux: `/usr/share/codium/codium`); set `VSCODIUM_PATH=<executable>` to use another one. Use the binary, not the `codium` command-line wrapper.
 
 With `VSCODE_PATH=<executable>` the integration tests use an installed VS Code instead of downloading one.
 
