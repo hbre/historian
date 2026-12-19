@@ -104,7 +104,7 @@ describe('with the default location', () => {
       await app.quickInput(/^New worktree for feature: folder$/);
       const proposed = (await app.inputState()).value;
       assert.ok(samePath(proposed, join(repo, '.worktrees', 'feature')), proposed);
-      await app.press('Enter');
+      await app.answerInput(/^New worktree for feature: folder$/, '');
       await app.notification(/^Historian: Worktree created at /);
       const [worktree] = linkedWorktrees(repo);
       assert.ok(samePath(worktree.path, join(repo, '.worktrees', 'feature')), worktree.path);
@@ -138,8 +138,13 @@ describe('with the default location', () => {
       await app.notification(/^Historian: Worktree created at /);
       await app.clickNotification('Copy Path');
       const [worktree] = linkedWorktrees(repo);
-      // Read right after the click: the clipboard belongs to the whole system.
-      const copied = await app.clipboardText();
+      // The clipboard belongs to the whole system and is written asynchronously after the
+      // click, so read until it holds the path (an older value may still be there at first).
+      let copied;
+      await until('the path of the worktree on the clipboard', async () => {
+        copied = await app.clipboardText();
+        return samePath(copied, worktree.path);
+      });
       assert.ok(samePath(copied, worktree.path), `${copied} is not ${worktree.path}`);
     }),
   );
@@ -237,7 +242,7 @@ describe('with historian.worktreeLocation = sibling', () => {
       ui(async () => {
         const proposed = await proposedFolder('topic/sibling');
         assert.ok(samePath(proposed, join(repo, '..', 'repo--topic-sibling')), proposed);
-        await app.press('Enter');
+        await app.answerInput(/^New worktree for .*: folder$/, '');
         await app.notification(/^Historian: Worktree created at /);
         const [worktree] = linkedWorktrees(repo);
         assert.ok(samePath(worktree.path, join(repo, '..', 'repo--topic-sibling')), worktree.path);
@@ -272,7 +277,7 @@ describe('with historian.worktreeLocation = sibling', () => {
         );
         const proposed = await proposedFolder('from-linked');
         assert.ok(samePath(proposed, join(repo, '..', 'repo--from-linked')), proposed);
-        await app.press('Enter');
+        await app.answerInput(/^New worktree for .*: folder$/, '');
         await app.notification(/^Historian: Worktree created at /);
         assert.ok(
           linkedWorktrees(repo).some((worktree) =>

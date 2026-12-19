@@ -298,7 +298,7 @@ A conflict to resolve: `git -C /tmp/hist-iter4/repo switch -c work v0.1`. Cherry
 
 ## 6. Windows and large repositories
 
-- [ ] On Windows: the actions above with paths that have spaces, `Grüße.txt` and a case-insensitive file system (reset in a repository where an untracked `readme.md` is in the way of `README.md`). Not tested by hand yet.
+- [x] On Windows: the actions above with paths that have spaces, `Grüße.txt` and a case-insensitive file system (reset in a repository where an untracked `readme.md` is in the way of `README.md`). (2026-12-19: the UI tests on Windows, not by hand.)
 - [ ] In the repository of 100,000 commits (`docs/PERFORMANCE.md`): the bar and the state calls do not delay the first view (the `rev-parse --git-path` call is one process per list).
 
 ## Cleanup

@@ -123,6 +123,8 @@ test(
     assert.equal(git(repo, 'show', ':feature.txt'), 'resolved');
 
     await showLogTab(app);
+    // A pending update of the bar can replace the button between locating and clicking it.
+    await reloadLog(log);
     await log.click('#operation-bar button', 'Continue');
     await waitForBar(log, false);
     await app.notification(/^Historian: The cherry-pick is complete\.$/);

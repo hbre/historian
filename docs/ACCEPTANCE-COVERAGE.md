@@ -46,7 +46,7 @@ Iteration 1, section 4, all six items. The models are covered (`listModel.test.t
 
 Iteration 3, sections 1 to 6, except "Go to…" in the large repository. Logic proved for most of it (`filters.test.ts`, `logView.test.ts`, `gitServiceRanges.test.ts`, `lookups.test.ts`, `detail.test.ts`). Not covered by anything yet: that `Alt+Left` does not also trigger the navigation of the editor, pasting a hash, and that view options survive a reload of the window. Section 6 is done by running the package on Windows.
 
-### Package 3 (T39): done, 26 of 27 items ticked
+### Package 3 (T39): done, all 27 items ticked
 
 Run of 2026-12-19 on macOS with VS Code 1.151.1: all 65 UI tests pass. Fault check on the same day: each of the 46 tests of this package ran alone, without a fault (all pass) and with one fault of its own in `src/` (all fail, at the check that the fault concerns).
 
@@ -63,7 +63,12 @@ Run of 2026-12-19 on macOS with VS Code 1.151.1: all 65 UI tests pass. Fault che
 | Iteration 4, 4: pick of "Reset"                | `resetAndTags.test.mjs` "the pick lists…", "only the current branch can be reset…"                                   |
 | Iteration 4, 5: name rejected, several remotes | `resetAndTags.test.mjs` "…rejects an existing or invalid name…", both tests "with several remotes…"                  |
 
-Open: iteration 4, section 6, Windows. The tests cover it (folders with spaces, `Grüße.txt`, `readme.md` in the way of `README.md`), but no run on Windows is recorded.
+Iteration 4, section 6, Windows: run of 2026-12-19 on Windows 11 with VS Code 1.151.1, all 71 UI tests pass (with those of F-1). The repositories are in folders with spaces, a hard reset names `Grüße.txt`, and `readme.md` is in the way of `README.md` (`resetAndTags.test.mjs`).
+
+Two limits of these tests:
+
+- Switching with local changes: Git always restores the edit in the test, so the other allowed outcome (the stash is kept and a message says so) does not occur in it.
+- "New branch here…" and "Check out (detached)" are tested one by one, not one after the other.
 
 ### Package 4 (T40): done, all 8 items ticked
 

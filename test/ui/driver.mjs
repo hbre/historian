@@ -500,8 +500,9 @@ class App {
   /** Answers an input box; an empty text accepts the proposed value. */
   async answerInput(title, text) {
     await this.quickInput(title);
+    // The box may not have the focus yet when its title shows, and then "Enter" would be lost.
+    await this.workbench.click('.quick-input-widget .quick-input-box input');
     if (text !== '') {
-      await this.workbench.click('.quick-input-widget .quick-input-box input');
       await this.press('Mod+A');
       await this.type(text);
     }
@@ -600,19 +601,38 @@ class App {
 
   /** The text on the clipboard, read by pasting into the command palette (and closing it). */
   async clipboardText() {
-    await this.press('Mod+Shift+P');
     const input = '.quick-input-widget .quick-input-box input';
-    await until('the command palette', async () => (await this.workbench.texts(input)).length > 0);
-    await this.press('Mod+V');
-    const value = await until('the pasted text', async () => {
-      const shown = await this.workbench.run(
-        (doc, query) => doc.querySelector(query)?.value,
-        input,
+    // A paste that arrives before the input has the focus is lost: close the palette and redo.
+    return until('the clipboard pasted into the command palette', async () => {
+      await this.press('Mod+Shift+P');
+      await until(
+        'the command palette',
+        async () => (await this.workbench.texts(input)).length > 0,
       );
-      return typeof shown === 'string' && shown.length > 1 && shown;
+      await this.press('Mod+V');
+      let value;
+      try {
+        value = await until(
+          'the pasted text',
+          async () => {
+            const shown = await this.workbench.run(
+              (doc, query) => doc.querySelector(query)?.value,
+              input,
+            );
+            return typeof shown === 'string' && shown.length > 1 && shown;
+          },
+          3_000,
+        );
+      } catch {
+        value = undefined;
+      }
+      await this.press('Escape');
+      await until(
+        'the command palette to close',
+        async () => (await this.workbench.texts(input)).length === 0,
+      );
+      return value === undefined ? false : value.slice(1);
     });
-    await this.press('Escape');
-    return value.slice(1);
   }
 
   /** Workbench windows of this VS Code (the test instance), by title. */
@@ -701,18 +721,27 @@ class App {
 
   /**
    * Clicks a button of a toast, once the toast has stopped moving: it slides in, and it moves
-   * again when another toast above it (a progress notification) closes.
+   * again when another toast above it (a progress notification) closes. A toast closes when one
+   * of its buttons takes the click; while it is still there, the click was lost and is redone.
    */
   async clickNotification(button) {
-    let last;
-    let since = Date.now();
-    const point = await until('the notification button to rest', async () => {
-      const now = await this.workbench.point('.notification-toast .monaco-button', button);
-      if (last?.x !== now.x || last?.y !== now.y) since = Date.now();
-      last = now;
-      return Date.now() - since >= 300 && now;
+    const open = async () =>
+      (await this.workbench.texts('.notification-toast .monaco-button')).includes(button);
+    let clicked = false;
+    await until('the notification to take the click', async () => {
+      if (clicked && !(await open())) return true;
+      let last;
+      let since = Date.now();
+      const point = await until('the notification button to rest', async () => {
+        const now = await this.workbench.point('.notification-toast .monaco-button', button);
+        if (last?.x !== now.x || last?.y !== now.y) since = Date.now();
+        last = now;
+        return Date.now() - since >= 300 && now;
+      });
+      await this.mouse(point);
+      clicked = true;
+      return until('the notification to close', async () => !(await open()), 2_000);
     });
-    await this.mouse(point);
   }
 
   /** Closes what a failed test may have left open, so that the next one starts clean. */
