@@ -738,6 +738,18 @@ class App {
         last = now;
         return Date.now() - since >= 300 && now;
       });
+      // A tooltip of the toast's gear ("More Actions...") can cover the button when the mouse
+      // rests on the gear from an earlier click; it then takes the click and stays open. Move the
+      // mouse away until no hover is left.
+      if ((await this.workbench.texts('.monaco-hover')).length > 0) {
+        await this.session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 300 });
+        await until(
+          'the tooltip to close',
+          async () => (await this.workbench.texts('.monaco-hover')).length === 0,
+          3_000,
+        ).catch(() => undefined);
+        return false;
+      }
       await this.mouse(point);
       clicked = true;
       return until('the notification to close', async () => !(await open()), 2_000);
