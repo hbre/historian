@@ -294,7 +294,7 @@ Commit and tag badge menus, `operationBar.ts`, messages, reload after actions.
 
 The flows of F14 to F18 in `ActionController`.
 
-**Review R10** after T33 and T34.
+**Review R10** after T33 and T34. Done: "Abort" names the commits made so far and every file whose changes it drops (resolved ones too), SPEC F17.1 to F17.3 aligned with the code (Mixed first, Mixed confirmation and stash), one default-remote rule, one `rev-parse` for the operation state, duplicate hashes refused, Restricted Mode named in the operation bar, a flaky cherry-pick test made deterministic.
 
 ## Wave 11: Acceptance (iteration 4)
 

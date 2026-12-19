@@ -39,6 +39,10 @@ describe('operationBarModel (SPEC F16.1)', () => {
     const model = operationBarModel({ kind: 'revert', unresolved: 1 }, false);
     expect(labels(model)).toEqual(['Open Source Control', '(Continue)', '(Skip)', '(Abort)']);
     expect(model?.buttons[1]?.title).toContain('Restricted Mode');
+    expect(model?.text).toBe(
+      'A revert is in progress. 1 file has unresolved conflicts. ' +
+        'Continue, Skip and Abort are not available in Restricted Mode.',
+    );
   });
 
   it('only opens Source Control during a merge or rebase and says what is refused', () => {

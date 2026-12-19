@@ -769,6 +769,7 @@ describe('actions of iteration 4 (SPEC F14 to F18)', () => {
     expect(parseToHost({ ...one, hashes: ['--all'] })).toBeUndefined();
     expect(parseToHost({ ...one, hashes: hash(1) })).toBeUndefined();
     expect(parseToHost({ ...one, hashes: [hash(1), 'HEAD'] })).toBeUndefined();
+    expect(parseToHost({ ...one, hashes: [hash(1), hash(1)] })).toBeUndefined();
   });
 
   it('takes one commit only for reset and a new tag', () => {

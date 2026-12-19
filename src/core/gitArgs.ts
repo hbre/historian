@@ -608,7 +608,12 @@ export function gitCommonDir(): string[] {
 
 /** Path of a file inside the Git directory of this worktree, e.g. `MERGE_HEAD`. */
 export function gitPath(name: string): string[] {
-  return git('rev-parse', '--git-path', assertRevision(name, 'Name'));
+  return gitPaths([name]);
+}
+
+/** Paths of several files inside the Git directory of this worktree, one line each, in order. */
+export function gitPaths(names: readonly string[]): string[] {
+  return git('rev-parse', ...names.flatMap((name) => ['--git-path', assertRevision(name, 'Name')]));
 }
 
 /**

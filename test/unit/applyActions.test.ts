@@ -189,6 +189,8 @@ describe('cherry-pick', () => {
     const result = await actions.cherryPick([a, b]);
     expect(result).toMatchObject({ applied: [b], skipped: [a] });
     expect(subjects(2)).toEqual(['B', 'A']);
+    // The copy of B has another hash once the clock passed a second; make both part of the branch.
+    git(repo, 'reset', '-q', '--hard', 'side');
     const error = await rejection<AlreadyOnBranch>(actions.cherryPick([a, b]));
     expect(error).toBeInstanceOf(AlreadyOnBranch);
     expect(error.hashes).toEqual([a, b]);
@@ -292,6 +294,11 @@ describe('conflicts and stopped operations', () => {
     const s = conflicting();
     const before = head();
     await rejection(actions.cherryPick([s]));
+    expect(await actions.abortLoss()).toEqual({
+      operation: 'cherry-pick',
+      commits: 0,
+      files: ['file.txt'],
+    });
     expect(await actions.abortOperation()).toEqual({});
     expect(head()).toBe(before);
     expect(status()).toBe('');
@@ -308,6 +315,11 @@ describe('conflicts and stopped operations', () => {
     const error = await rejection<ApplyConflict>(actions.cherryPick([s, a]));
     expect(error.stopped).toBe(true);
     expect(subjects(1)).toEqual(['A']);
+    expect(await actions.abortLoss()).toEqual({
+      operation: 'cherry-pick',
+      commits: 1,
+      files: ['file.txt'],
+    });
     await actions.abortOperation();
     expect(head()).toBe(before);
     expect(status()).toBe('');

@@ -36,6 +36,7 @@ import {
   type ResetResult,
 } from '../core/resetActions';
 import type { TagActions, TagDeletion } from '../core/tagActions';
+import { defaultRemote } from '../shared/remotes';
 import type { ActionHost, Choice } from './actionController';
 import type { LogSession } from './panelManager';
 
@@ -106,11 +107,6 @@ function commits(hashes: readonly string[]): string {
 
 function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/** The remote a push goes to without asking: `origin`, else the only one (as the menu says). */
-function defaultRemote(remotes: readonly string[]): string | undefined {
-  return remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : undefined;
 }
 
 function modeChoices(operation: ApplyOperation): Choice<ApplyMode>[] {
@@ -353,15 +349,24 @@ export class OperationFlows {
     }
     const operation = state.kind;
     if (step === 'abort') {
-      const resolved =
-        state.unresolved.length > 0
-          ? `\n\nFiles with conflicts:\n${fileList(state.unresolved)}`
-          : '';
+      // Names what is lost: the commits made so far and every staged file (resolutions included).
+      const loss = await job.apply.abortLoss();
+      const lines = [`This returns to the state before the ${operation} started.`];
+      if (loss.commits > 0) {
+        lines.push(
+          `${count(loss.commits, 'commit')} that the ${operation} has made so far ` +
+            `${loss.commits === 1 ? 'is' : 'are'} discarded.`,
+        );
+      }
+      if (loss.files.length > 0) {
+        lines.push(
+          'The changes in these files are discarded, including your conflict resolutions:\n' +
+            fileList(loss.files),
+        );
+      }
       const yes = await this.host.confirm({
         message: `Abort the ${operation}?`,
-        detail:
-          `This returns to the state before the ${operation} started. The commits it has ` +
-          `made so far and your conflict resolutions are discarded.${resolved}`,
+        detail: lines.join('\n\n'),
         button: `Abort ${capitalized(operation)}`,
       });
       if (!yes || this.closed(job)) return;
@@ -449,6 +454,10 @@ export class OperationFlows {
       lines.push(
         `"${STASH_THEN_RESET}" first stashes the changes to tracked files and the untracked ` +
           'files and keeps the stash.' +
+          (mode === 'mixed'
+            ? ' Unlike a plain mixed reset, the working tree then does not keep these changes; ' +
+              'they are in the stash.'
+            : '') +
           (kept.length > 0
             ? ` Ignored files and nested repositories are not stashed; these ` +
               `${count(kept.length, 'file')} are lost anyway:\n${fileList(kept)}`
@@ -509,7 +518,8 @@ export class OperationFlows {
     const created = await this.ctx.execute(job, `Creating the tag ${name}…`, () =>
       job.tags.createTag(hash, name, { message }),
     );
-    const remotes = await job.actions.remotes();
+    // The tag exists now: a failure to list the remotes only leaves out the push offer.
+    const remotes = await job.actions.remotes().catch((): string[] => []);
     const text =
       `Historian: Created the ${created.annotated ? 'annotated ' : ''}tag ${name} at ` +
       `${short(created.hash)}.`;
