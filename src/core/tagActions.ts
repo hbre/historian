@@ -315,8 +315,10 @@ export class TagActions {
       const count = Number.parseInt((await this.read(tagOnlyCommits(name))).trim(), 10);
       return Number.isNaN(count) ? 0 : count;
     } catch (error) {
-      // A tag of a tree or blob has no commits.
-      if (error instanceof GitFailed) return 0;
+      // A tag of a tree or blob has no commits; any other failure is reported.
+      if (error instanceof GitFailed && (await this.commitOf(`refs/tags/${name}`)) === undefined) {
+        return 0;
+      }
       throw error;
     }
   }

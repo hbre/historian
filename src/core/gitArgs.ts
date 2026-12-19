@@ -779,7 +779,7 @@ export function sortedByDate(shas: readonly string[]): string[] {
   );
 }
 
-/** Whether `name` is a valid tag name (exit code 128 if not). */
+/** Whether `name` is a valid tag name (exit code 1 if not). */
 export function checkTagName(name: string): string[] {
   return git('check-ref-format', `refs/tags/${assertRevision(name, 'Tag name')}`);
 }

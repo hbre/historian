@@ -334,11 +334,16 @@ export class ApplyActions {
     } catch (error) {
       failure = error;
     }
+    let settled = true;
     if (noCommit) {
-      await this.settle(operation, failure !== undefined && !isConflict(failure));
+      settled = await this.settle(operation, failure !== undefined && !isConflict(failure));
     }
     if (failure !== undefined) {
-      throw await this.applyFailure(operation, noCommit, failure);
+      const error = await this.applyFailure(operation, noCommit, failure);
+      if (!settled && error instanceof Error) {
+        error.message = `${error.message}\n${NOT_RESTORED}`;
+      }
+      throw error;
     }
     const result: ApplyResult = {
       operation,
@@ -355,8 +360,9 @@ export class ApplyActions {
   /**
    * After a run without committing: no operation may be left in progress. `restore`: the run
    * failed for another reason than a conflict, so the clean tree before it is restored.
+   * Returns false if that failed: changes of the run may still be in the index and work tree.
    */
-  private async settle(operation: ApplyOperation, restore: boolean): Promise<void> {
+  private async settle(operation: ApplyOperation, restore: boolean): Promise<boolean> {
     try {
       const state = await this.operationState();
       if (state !== undefined && OPERATIONS.includes(state.kind)) {
@@ -365,8 +371,11 @@ export class ApplyActions {
       if (restore) {
         await this.write(writes.resetMerge());
       }
+      return true;
     } catch {
-      // The failure of the action itself is the more useful message.
+      // The failure of the action itself stays the message; the caller adds that the changes
+      // of the run may have been left behind.
+      return false;
     }
   }
 
@@ -529,6 +538,10 @@ export class ApplyActions {
     return (await this.runner.run(args, options)).toString('utf8');
   }
 }
+
+/** Added to the failure of a run without committing whose changes could not be removed. */
+export const NOT_RESTORED =
+  'The changes applied so far could not be removed and may still be staged. Check the working tree.';
 
 function isConflict(error: unknown): boolean {
   return error instanceof GitFailed && classifyApplyFailure(error.stderr) === 'conflict';

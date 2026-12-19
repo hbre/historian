@@ -9,7 +9,7 @@ import {
   RemoteTagMoved,
   TagExists,
 } from '../../src/core/actionErrors';
-import type { Runner } from '../../src/core/exec';
+import { GitFailed, type Runner } from '../../src/core/exec';
 import { parseLsRemoteTag, TagActions } from '../../src/core/tagActions';
 import { commit, git, makeRepos, runner, type Repos } from './actionRepo';
 
@@ -188,6 +188,22 @@ describe('plan', () => {
     expect((await tags.planTag('also')).onlyReachableByTag).toBe(0);
     git(repo, 'tag', 'base', base);
     expect((await tags.planTag('base')).onlyReachableByTag).toBe(0);
+  });
+
+  it('counts nothing for a tag of a tree but reports other failures of the count', async () => {
+    git(repo, 'tag', 'tree', 'HEAD^{tree}');
+    expect((await tags.planTag('tree')).onlyReachableByTag).toBe(0);
+
+    await tags.createTag(head(), 'v1');
+    const failing: Runner = {
+      run: (args, options) =>
+        args.includes('--count')
+          ? Promise.reject(new GitFailed('rev-list failed', args, 128, 'fatal: bad object'))
+          : runner.run(args, options),
+      stream: (args, options) => runner.stream(args, options),
+    };
+    const error = await rejection(new TagActions(repo, failing).planTag('v1'));
+    expect(error).toBeInstanceOf(GitFailed);
   });
 
   it('has a default remote only for origin or a single remote', async () => {
