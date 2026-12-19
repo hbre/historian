@@ -1,6 +1,6 @@
 // Webview state and its reducer. Pure: no DOM, no VS Code API.
 import { WORKTREE } from '../core/gitArgs';
-import type { ToHost, ToWebview } from '../shared/protocol';
+import type { OperationInfo, ToHost, ToWebview } from '../shared/protocol';
 import { DEFAULT_FILTER, DEFAULT_VIEW_OPTIONS } from '../core/logFilter';
 import type {
   Commit,
@@ -45,6 +45,10 @@ export interface ListState {
   /** For the menus of the ref badges. */
   localBranches: string[];
   remotes: string[];
+  /** The branch HEAD points to; missing if detached (labels of cherry-pick and reset). */
+  currentBranch?: string;
+  /** The cherry-pick, revert, merge or rebase in progress (SPEC F16.1). */
+  operation?: OperationInfo;
   /** Loaded commits in display order. */
   commits: Commit[];
   /** One graph row per commit (empty while a search filters the list). */
@@ -106,7 +110,8 @@ export function initialState(): ListState {
  *
  * - `init` sets repo name, path and whether writing is allowed.
  * - `filter` sets filter, view options and graph visibility.
- * - `repoState` updates that and the branch and remote names.
+ * - `repoState` updates that, the branch and remote names and the current branch.
+ * - `operation` sets or clears the operation in progress.
  * - `commits` with `skip === 0` replaces the list (refresh, search, scope change). The selected
  *   commits that still exist stay selected (SPEC F2.6). If the selection changes, the file list
  *   of the old selection is dropped.
@@ -167,9 +172,11 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
       };
     }
     case 'repoState': {
-      const { canWrite, localBranches, remotes } = message;
-      return { ...state, canWrite, localBranches, remotes };
+      const { canWrite, localBranches, remotes, currentBranch } = message;
+      return { ...state, canWrite, localBranches, remotes, currentBranch };
     }
+    case 'operation':
+      return { ...state, operation: message.operation };
     case 'commits': {
       if (message.skip === 0) {
         const commits = message.commits;

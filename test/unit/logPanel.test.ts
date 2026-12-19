@@ -755,6 +755,107 @@ describe('writing actions', () => {
   });
 });
 
+describe('actions of iteration 4 (SPEC F14 to F18)', () => {
+  it('validates commitAction', () => {
+    const one = { type: 'commitAction', action: 'cherryPick', hashes: [hash(1)] };
+    const two = { ...one, hashes: [hash(1), hash(2)] };
+    expect(parseToHost(one)).toEqual(one);
+    expect(parseToHost(two)).toEqual(two);
+    expect(parseToHost({ ...two, extra: 1 })).toEqual(two);
+    expect(parseToHost({ ...one, action: 'revert' })).toEqual({ ...one, action: 'revert' });
+    expect(parseToHost({ ...one, action: 'merge' })).toBeUndefined();
+    expect(parseToHost({ ...one, hashes: [] })).toBeUndefined();
+    expect(parseToHost({ ...one, hashes: [hash(1), hash(2), hash(3)] })).toBeUndefined();
+    expect(parseToHost({ ...one, hashes: ['--all'] })).toBeUndefined();
+    expect(parseToHost({ ...one, hashes: hash(1) })).toBeUndefined();
+    expect(parseToHost({ ...one, hashes: [hash(1), 'HEAD'] })).toBeUndefined();
+  });
+
+  it('takes one commit only for reset and a new tag', () => {
+    for (const action of ['reset', 'newTag']) {
+      const one = { type: 'commitAction', action, hashes: [hash(1)] };
+      expect(parseToHost(one)).toEqual(one);
+      expect(parseToHost({ ...one, hashes: [hash(1), hash(2)] })).toBeUndefined();
+    }
+  });
+
+  it('validates tagAction: a tag badge of a commit', () => {
+    const message = {
+      type: 'tagAction',
+      action: 'push',
+      hash: hash(1),
+      ref: { kind: 'tag', name: 'v1' },
+    };
+    expect(parseToHost(message)).toEqual(message);
+    expect(parseToHost({ ...message, action: 'delete' })).toEqual({ ...message, action: 'delete' });
+    expect(parseToHost({ ...message, ref: { kind: 'tag', name: 'v1', isCurrent: true } })).toEqual(
+      message,
+    );
+    expect(parseToHost({ ...message, action: 'move' })).toBeUndefined();
+    expect(parseToHost({ ...message, hash: 'v1' })).toBeUndefined();
+    expect(parseToHost({ ...message, ref: { kind: 'branch', name: 'v1' } })).toBeUndefined();
+    expect(parseToHost({ ...message, ref: undefined })).toBeUndefined();
+    expect(parseToHost({ ...message, ref: { kind: 'tag' } })).toBeUndefined();
+  });
+
+  it('validates operationAction', () => {
+    for (const action of ['continue', 'skip', 'abort', 'openScm']) {
+      expect(parseToHost({ type: 'operationAction', action })).toEqual({
+        type: 'operationAction',
+        action,
+      });
+    }
+    expect(parseToHost({ type: 'operationAction', action: 'quit' })).toBeUndefined();
+    expect(parseToHost({ type: 'operationAction' })).toBeUndefined();
+  });
+
+  it('sends the operation and the current branch with every new list', async () => {
+    const { source } = pageSource(3);
+    const fake = fakeWebview();
+    let operation: { kind: 'revert'; unresolved: number } | undefined = {
+      kind: 'revert',
+      unresolved: 2,
+    };
+    const panel = new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'r',
+      pageSize: 2,
+      assets: { scriptUri: 'x', styleUri: 'y' },
+      nonce: 'n',
+      canWrite: () => true,
+      repoState: async () => ({
+        localBranches: ['main'],
+        remotes: [],
+        currentBranch: 'main',
+        operation,
+      }),
+    });
+    await panel.handleMessage({ type: 'ready' });
+    await flush();
+    expect(fake.posted.filter((m) => m.type === 'repoState')).toEqual([
+      {
+        type: 'repoState',
+        canWrite: true,
+        localBranches: ['main'],
+        remotes: [],
+        currentBranch: 'main',
+      },
+    ]);
+    expect(fake.posted.filter((m) => m.type === 'operation')).toEqual([
+      { type: 'operation', operation: { kind: 'revert', unresolved: 2 } },
+    ]);
+    // After an action the host reloads; the bar is cleared when the operation is gone.
+    operation = undefined;
+    await panel.reload();
+    await flush();
+    expect(fake.posted.filter((m) => m.type === 'operation').at(-1)).toEqual({
+      type: 'operation',
+      operation: undefined,
+    });
+  });
+});
+
 describe('filter and view options (SPEC F9, F10)', () => {
   function viewPanel(options: {
     view?: ViewOptions;

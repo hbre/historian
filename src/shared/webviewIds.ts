@@ -21,6 +21,7 @@ export const WEBVIEW_IDS = {
   refresh: 'refresh',
   fetch: 'fetch',
   status: 'status',
+  operationBar: 'operation-bar',
   error: 'error',
   empty: 'empty',
   list: 'list',
