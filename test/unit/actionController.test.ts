@@ -525,6 +525,31 @@ describe('ActionController', () => {
       expect(fake.infos).toEqual(['Historian: The cherry-pick was aborted.']);
     });
 
+    it('names the commits made so far and the resolved files when asking to abort', async () => {
+      git(repos.repo, 'switch', '-q', '-c', 'side');
+      const a = commit(repos.repo, 'a.txt', 'a\n', 'A');
+      const s = commit(repos.repo, 'file.txt', 'side\n', 'S');
+      git(repos.repo, 'switch', '-q', 'main');
+      commit(repos.repo, 'file.txt', 'main\n', 'M');
+      const before = head();
+      const fake = setup([], [a, s]);
+      fake.answers = ['Commit'];
+      await fake.send({ type: 'commitAction', action: 'cherryPick', hashes: [s, a] });
+      expect(inProgress()).toBe(true);
+      // The conflict is resolved and staged: no unresolved file is left, but the work is.
+      write(repos.repo, 'file.txt', 'both\n');
+      git(repos.repo, 'add', 'file.txt');
+
+      fake.answers = ['Abort Cherry-pick'];
+      await fake.send({ type: 'operationAction', action: 'abort' });
+      const detail = fake.dialogs.at(-1)?.labels[0] ?? '';
+      expect(fake.dialogs.at(-1)?.title).toBe('Abort the cherry-pick?');
+      expect(detail).toContain('1 commit that the cherry-pick has made');
+      expect(detail).toContain('file.txt');
+      expect(head()).toBe(before);
+      expect(inProgress()).toBe(false);
+    });
+
     it('keeps the operation if Abort is refused and continues once resolved', async () => {
       const s = conflicting();
       const fake = setup([], [s]);
@@ -694,6 +719,21 @@ describe('ActionController', () => {
       expect(status()).toBe('');
       expect(git(repos.repo, 'stash', 'list').split('\n')).toHaveLength(1);
       expect(fake.infos[0]).toContain('Your changes are kept in the stash');
+    });
+
+    it('says that the stash of a mixed reset takes the working tree changes too', async () => {
+      const first = head();
+      write(repos.repo, 'file.txt', 'staged\n');
+      git(repos.repo, 'add', 'file.txt');
+      write(repos.repo, 'file.txt', 'changed again\n');
+      const fake = setup([], [first]);
+      fake.answers = ['Mixed'];
+      await fake.send(commitAction('reset', first));
+      const [detail, ...buttons] = fake.dialogs[1]?.labels ?? [];
+      expect(detail).toContain('1 file will lose its staged contents:\nfile.txt');
+      expect(detail).toContain('the working tree then does not keep these changes');
+      expect(buttons).toEqual(['Reset', 'Stash, then Reset']);
+      expect(read(repos.repo, 'file.txt')).toBe('changed again\n');
     });
 
     it('offers no stash if only ignored files would be lost', async () => {

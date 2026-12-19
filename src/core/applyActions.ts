@@ -13,6 +13,7 @@
 // - A cherry-pick or revert that stops in commit mode (conflict, empty result) stays in progress
 //   for "Continue", "Skip" or "Abort"; the error says so.
 
+import { readFileSync } from 'node:fs';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import {
   ActionError,
@@ -30,6 +31,7 @@ import {
 import { assertHash } from './gitActions';
 import {
   commitParents,
+  countRevisions,
   headRef,
   isAncestor,
   revParseCommit,
@@ -41,6 +43,7 @@ import {
 import * as writes from './gitWriteArgs';
 import {
   assertNoOperation,
+  gitDirPaths,
   readOperationState,
   splitNul,
   type OperationState,
@@ -91,6 +94,24 @@ export interface ApplyResult {
   head: string;
   /** Without committing: the changes were in the tree already, nothing differs from HEAD. */
   unchanged?: boolean;
+}
+
+/** What "Abort" discards (F16.2). */
+export interface AbortLoss {
+  operation: ApplyOperation;
+  /** Commits the operation has made so far; they are no longer on the branch afterwards. */
+  commits: number;
+  /** Files whose staged changes are dropped: the changes applied so far and the resolutions. */
+  files: string[];
+}
+
+/** The trimmed content of a file, `undefined` if it cannot be read. */
+function readTrimmed(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8').trim();
+  } catch {
+    return undefined;
+  }
 }
 
 /** After "Continue", "Skip" or "Abort": what is still in progress (`undefined`: nothing). */
@@ -175,6 +196,35 @@ export class ApplyActions {
   async abortOperation(): Promise<StepResult> {
     const state = await this.stoppedOperation();
     return this.step(state.kind, 'abort');
+  }
+
+  /**
+   * What "Abort" discards, for its confirmation (F16.2): the commits the operation has made so
+   * far (Git rewinds to `sequencer/head` only while HEAD is still at `sequencer/abort-safety`) and
+   * the files whose index differs from HEAD, which holds the conflict resolutions (`reset
+   * --merge`). Unstaged changes to other files survive.
+   *
+   * @throws ActionError if no cherry-pick or revert is in progress
+   */
+  async abortLoss(): Promise<AbortLoss> {
+    const state = await this.stoppedOperation();
+    const [staged, commits] = await Promise.all([this.stagedFiles(), this.sequencerCommits()]);
+    const files = [...new Set([...staged, ...state.unresolved])];
+    return { operation: state.kind, commits, files };
+  }
+
+  /** Commits a multi-commit run has made since it started; 0 if Git would not rewind. */
+  private async sequencerCommits(): Promise<number> {
+    const [headFile, safetyFile] = await gitDirPaths(this.runner, this.root, [
+      'sequencer/head',
+      'sequencer/abort-safety',
+    ]);
+    const start = readTrimmed(headFile ?? '');
+    const safety = readTrimmed(safetyFile ?? '');
+    const head = await this.tip('HEAD');
+    if (start === undefined || head === undefined || safety !== head || start === head) return 0;
+    const count = await this.read(countRevisions(), { input: `${head}\n^${start}\n` });
+    return Number.parseInt(count.trim(), 10) || 0;
   }
 
   /**

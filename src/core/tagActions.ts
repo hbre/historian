@@ -17,6 +17,7 @@ import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exe
 import { assertHash } from './gitActions';
 import { checkTagName, remoteNames, revParseCommit, tagObject, tagOnlyCommits } from './gitArgs';
 import * as writes from './gitWriteArgs';
+import { defaultRemote } from '../shared/remotes';
 
 /** The local tag, as the dialogs show it. */
 export interface LocalTag {
@@ -188,8 +189,8 @@ export class TagActions {
       onlyReachableByTag: local === undefined ? 0 : await this.onlyReachableByTag(name),
     };
     if (local !== undefined) plan.local = local;
-    const defaultRemote = all.includes('origin') ? 'origin' : all.length === 1 ? all[0] : undefined;
-    if (defaultRemote !== undefined) plan.defaultRemote = defaultRemote;
+    const proposed = defaultRemote(all);
+    if (proposed !== undefined) plan.defaultRemote = proposed;
     return plan;
   }
 

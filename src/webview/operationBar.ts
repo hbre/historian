@@ -63,8 +63,12 @@ export function operationBarModel(
     disabled: !canWrite,
     title: `${title}${reason}`,
   });
+  // A disabled button's tooltip is not reachable by keyboard or screen reader: the text says why.
+  const restricted = canWrite
+    ? ''
+    : ' Continue, Skip and Abort are not available in Restricted Mode.';
   return {
-    text: `A ${name} is in progress.${conflicts}`,
+    text: `A ${name} is in progress.${conflicts}${restricted}`,
     buttons: [
       scm,
       button(

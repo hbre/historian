@@ -463,8 +463,11 @@ export function parseToHost(raw: unknown): ToHost | undefined {
       if (!hashes.every((hash) => typeof hash === 'string' && HASH.test(hash))) {
         return undefined;
       }
-      // Reset and a new tag are about one commit.
-      if (hashes.length === 2 && (action === 'reset' || action === 'newTag')) {
+      // Reset and a new tag are about one commit; two selected commits are two different ones.
+      if (
+        hashes.length === 2 &&
+        (action === 'reset' || action === 'newTag' || hashes[0] === hashes[1])
+      ) {
         return undefined;
       }
       return hashes.length === 1

@@ -1,7 +1,10 @@
 // Menu entries of the writing actions (SPEC F6 to F8) for a commit or one of its ref badges.
 // Pure: no DOM, so they are testable with Vitest.
 import type { CommitAction, RefAction, TagAction, ToHost } from '../shared/protocol';
+import { defaultRemote } from '../shared/remotes';
 import type { Ref } from '../shared/types';
+
+export { defaultRemote } from '../shared/remotes';
 
 /** `tag:` entries are the actions of a tag badge (`tagAction`), the rest are `refAction`s. */
 export type MenuAction = RefAction | `commit:${CommitAction}` | `tag:${TagAction}`;
@@ -66,14 +69,6 @@ export function operationEntries(context: ActionMenuContext, count = 1): ActionM
     },
     { label: 'New tag here…', action: 'commit:newTag', disabled: disabled || many },
   ];
-}
-
-/** The remote that "Push tag" proposes: `origin`, else the only one; `undefined` if the user chooses. */
-export function defaultRemote(remotes: readonly string[]): string | undefined {
-  if (remotes.includes('origin')) {
-    return 'origin';
-  }
-  return remotes.length === 1 ? remotes[0] : undefined;
 }
 
 /** The message that a menu entry sends; `hashes` are the selected commits, `hash` the clicked one. */

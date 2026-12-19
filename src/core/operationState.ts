@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { OperationInProgress, type OperationKind } from './actionErrors';
 import type { Runner, RunOptions } from './exec';
-import { gitPath, unmergedFiles } from './gitArgs';
+import { gitPaths, unmergedFiles } from './gitArgs';
 
 export type { OperationKind } from './actionErrors';
 
@@ -63,11 +63,12 @@ export async function readOperationState(
 ): Promise<OperationState | undefined> {
   const run = async (args: string[]): Promise<string> =>
     (await runner.run(args, { ...options, cwd: root })).toString('utf8');
-  const files = await Promise.all(
-    [...MARKERS.map(([file]) => file), 'sequencer'].map(async (file) => {
-      const path = (await run(gitPath(file))).replace(/\r?\n$/, '');
-      return resolve(root, path);
-    }),
+  // One process for all marker paths: this runs with every list load.
+  const files = await gitDirPaths(
+    runner,
+    root,
+    [...MARKERS.map(([file]) => file), 'sequencer'],
+    options,
   );
   const kind =
     MARKERS.find((_, i) => existsSync(files[i] ?? ''))?.[1] ??
@@ -76,6 +77,24 @@ export async function readOperationState(
     return undefined;
   }
   return { kind, unresolved: splitNul(await run(unmergedFiles())) };
+}
+
+/**
+ * Absolute paths of files inside the Git directory of the worktree at `root` (`rev-parse
+ * --git-path`, which knows linked worktrees and `GIT_DIR`), in the order of `names`.
+ */
+export async function gitDirPaths(
+  runner: Runner,
+  root: string,
+  names: readonly string[],
+  options: RunOptions = {},
+): Promise<string[]> {
+  const output = (await runner.run(gitPaths(names), { ...options, cwd: root })).toString('utf8');
+  const lines = output.split(/\r?\n/).slice(0, names.length);
+  if (lines.length !== names.length) {
+    throw new Error(`git rev-parse --git-path returned ${String(lines.length)} paths`);
+  }
+  return lines.map((path) => resolve(root, path));
 }
 
 function readSequencerKind(todoPath: string): 'cherry-pick' | 'revert' | undefined {
