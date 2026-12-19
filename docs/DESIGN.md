@@ -89,6 +89,7 @@ test/
   unit/                      Vitest, *.test.ts
   fixtures/                  recorded git output + script to create test repos
   integration/               @vscode/test-electron
+  ui/                        real VS Code over the DevTools Protocol (T36)
   perf/                      synthetic big repo and measurement scripts (T13, not part of npm test)
 docs/
 ```
@@ -389,6 +390,7 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 Implementation (T12):
 
 - `npm run test:integration` builds, compiles `test/integration/` with `tsconfig.integration.json` to `out/` and runs Mocha in VS Code (`.vscode-test.mjs`). `VSCODE_PATH` names the executable of an installed VS Code (macOS: `/Applications/Visual Studio Code.app/Contents/MacOS/Code`); without it the stable version is downloaded. CI runs the tests in `build-test` (ubuntu with `xvfb-run`, macos).
+- `npm run test:ui` runs `test/ui/` with the test runner of Node: a real VS Code with a fresh profile, driven with mouse and keyboard events over the Chrome DevTools Protocol (`test/ui/driver.mjs`, no extra dependency). Unlike the integration tests, the real menus, pickers, modal dialogs and notifications are used, because VS Code does not run in `ExtensionMode.Test`. Dialogs and menus are set to the ones in the page (`window.dialogStyle`, `window.menuStyle`); native ones are not covered. Local only, not in CI yet. A failed test writes a screenshot to `out/ui/`.
 - Isolation: the config creates a directory in `/tmp` (short, because of the socket path limit) with two fixture repos (workspace and one outside of it), `HOME`, user data, extensions and shared data directory; installed extensions and Workspace Trust are disabled. It is removed afterwards.
 - Test API (addition to the design): in `ExtensionMode.Test` only, `activate` returns `TestApi` (`src/vscode/testApi.ts`): the URI handler, and per panel the messages received from the real webview and posted to it, plus `send` to handle a message as if the webview had sent it (a test cannot click in a webview). `saveDialog` stands in for the "Save as" dialog of the file list (T28): the next dialog returns `saveDialog.target`, or nothing (cancelled). In all other modes `activate` returns `undefined`, nothing is recorded and the real dialog is used.
 - Proof that the webview runs: with `historian.pageSize = 3` its script has to send `ready`, render the delivered commits and then request the further blocks by itself.

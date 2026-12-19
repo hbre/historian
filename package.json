@@ -243,6 +243,7 @@
     "test:coverage": "vitest run --coverage",
     "compile:integration": "node -e \"fs.rmSync('out',{recursive:true,force:true})\" && tsc -p tsconfig.integration.json",
     "test:integration": "npm run build && npm run compile:integration && vscode-test",
+    "test:ui": "npm run build && node --test --test-concurrency=1 \"test/ui/**/*.test.mjs\"",
     "package": "vsce package",
     "install:prerelease": "node scripts/install-prerelease.mjs",
     "install:marketplace": "node scripts/install-marketplace.mjs",

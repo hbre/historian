@@ -223,3 +223,35 @@ SPEC F13: parent links, history, "Go to…", paste, "contained in", copy.
 Integration tests for the message flow, measurement with the large repository (filtered lists, "Go to…", working tree row), ACCEPTANCE.md for iteration 3, README.
 
 **Review R8** final acceptance.
+
+______________________________________________________________________
+
+## Wave 12: Automated acceptance
+
+The open items of ACCEPTANCE.md, sorted in [ACCEPTANCE-COVERAGE.md](ACCEPTANCE-COVERAGE.md). Order: T36 first, then T37 to T41 in any order.
+
+### [x] T36 Coverage list and UI driver
+
+Sort the open acceptance items; `test/ui/driver.mjs` with a first test, `npm run test:ui`.
+
+### [ ] T37 UI tests: keyboard, splitter, search, entry points
+
+Package 1 of the coverage list, with screenshots of the themes for a look by hand.
+
+### [ ] T38 UI tests: filters, view options, navigation, working tree
+
+Package 2.
+
+### [ ] T39 UI tests: menus and dialogs of the actions
+
+Package 3.
+
+### [ ] T40 UI tests: Restricted Mode and error cases
+
+Package 4.
+
+### [ ] T41 Large repository
+
+Package 5: extend `test/perf/`. Local only.
+
+**Review R14** after T37 to T41. Every new test must have been seen failing with a fault in the code.

@@ -1,6 +1,6 @@
 # Acceptance checklist (T14)
 
-Manual run of what the automated tests do not prove (SPEC acceptance criteria and F1 to F5). Ordered by importance. Tick an item if the expected result is what you see.
+Manual run of what the automated tests do not prove (SPEC acceptance criteria and F1 to F5). Ordered by importance. Tick an item if the expected result is what you see, or if automated tests assert all of it; which test proves what, and what is planned for the open items, is in [ACCEPTANCE-COVERAGE.md](ACCEPTANCE-COVERAGE.md).
 
 The unit and integration tests already cover the Git calls, parsers, graph layout, URI and pending-request logic, message routing, trust decisions, `git difftool` with a fake tool, and in a real VS Code: activation, `showLog` and the file log, the internal diff and the URI handler.
 
@@ -97,8 +97,8 @@ Without commit-graph (`rm -f /tmp/hist-big/.git/objects/info/commit-graph; rm -r
 
 - [ ] `Cmd+Alt+L` in a folder without repository, and in a fresh `git init` folder: an understandable message, no empty or broken view.
 - [ ] **Git missing:** start a second instance with a `PATH` without Git: `env PATH=/nonexistent VSCODE_CLI=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --user-data-dir /tmp/hist-nogit /tmp/hist-demo`. (`VSCODE_CLI` keeps VS Code from reading `PATH` from the login shell). `Cmd+Alt+L` says that Git was not found.
-- [ ] Locally: `VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:integration` passes.
-- [ ] After the push, the CI run is green, including the integration tests on ubuntu, macos and windows.
+- [x] Locally: `VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:integration` passes. (2026-12-19 on Windows with the downloaded VS Code: 50 passing.)
+- [x] After the push, the CI run is green, including the integration tests on ubuntu, macos and windows. (2026-12-19, commit `bcdad4d`.)
 
 Not tested: Linux and Windows by hand, and a real clone of the Linux kernel.
 
