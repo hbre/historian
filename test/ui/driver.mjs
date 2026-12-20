@@ -121,8 +121,11 @@ async function connect(url) {
   const pending = new Map();
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
-    pending.get(message.id)?.(message);
-    pending.delete(message.id);
+    const settle = typeof message.id === 'number' ? pending.get(message.id) : undefined;
+    if (typeof settle === 'function') {
+      pending.delete(message.id);
+      settle(message);
+    }
   };
   socket.onclose = () => {
     for (const settle of pending.values()) settle({ error: { message: 'target closed' } });
