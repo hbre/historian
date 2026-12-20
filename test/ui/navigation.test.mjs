@@ -301,7 +301,7 @@ describe('Alt+Left and Alt+Right', () => {
           await app.press('Mod+P');
         }
       } else if (shown !== text) {
-        await app.press('Mod+A');
+        await app.selectAll();
         await app.type(text);
       } else if (Date.now() - sent > 2_000) {
         sent = Date.now();

@@ -96,7 +96,7 @@ async function acceptPath(target, done) {
       const { value } = await app.inputState();
       if (value === undefined || value === null) return false;
       if (normal(value) !== normal(target)) {
-        await app.press('Mod+A');
+        await app.selectAll();
         await app.type(target);
       } else if (Date.now() - accepted > 2_000) {
         accepted = Date.now();

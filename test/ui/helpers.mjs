@@ -92,11 +92,7 @@ export async function checkActionMenus(app, log, repo, { enabled }) {
     {
       name: 'commit',
       open: () => log.openCommitMenu(commitOf(repo, 'Extend app.txt')),
-      actions: [
-        'Check out (detached)',
-        'New branch here…',
-        'New worktree here…',
-      ],
+      actions: ['Check out (detached)', 'New branch here…', 'New worktree here…'],
       reading: [
         'Compare with working tree',
         'Copy hash',
@@ -196,7 +192,7 @@ export async function openLogOfFile(app, file, title) {
         );
         if (value === undefined || value === null) return false;
         if (value.replace(/\\/g, '/') !== wanted) {
-          await app.press('Mod+A');
+          await app.selectAll();
           await app.type(wanted);
         } else if (Date.now() - accepted > 2_000) {
           accepted = Date.now();

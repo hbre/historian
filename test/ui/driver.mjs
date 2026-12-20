@@ -363,6 +363,14 @@ class App {
     await this.session.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
   }
 
+  /**
+   * Selects all text of the focused input of the workbench. A synthetic Cmd+A selects nothing on
+   * macOS, so the selection is made through the DOM.
+   */
+  async selectAll() {
+    await this.workbench.run((doc) => doc.activeElement?.select?.());
+  }
+
   /** Types into the focused element. */
   type(text) {
     return this.session.send('Input.insertText', { text });
@@ -528,7 +536,7 @@ class App {
     // The box may not have the focus yet when its title shows, and then "Enter" would be lost.
     await this.workbench.click('.quick-input-widget .quick-input-box input');
     if (text !== '') {
-      await this.press('Mod+A');
+      await this.selectAll();
       await this.type(text);
     }
     await this.press('Enter');
@@ -584,7 +592,7 @@ class App {
    */
   async typeInput(text, expectMessage = () => true) {
     await this.workbench.click('.quick-input-widget .quick-input-box input');
-    await this.press('Mod+A');
+    await this.selectAll();
     await this.type(text);
     return until(`the input to show "${text}"`, async () => {
       const state = await this.inputState();
