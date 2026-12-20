@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Fixed: a log that was open when the window lost its trust ("Don't Trust") stopped working, and the shortcut opened a second one. It is replaced by a working log in Restricted Mode.
 - Filter bar: branches, remote branches and tags ("Select…"), the ranges `A..B` and `A...B`, a date range, and search by message, author or committer with several words, quoted terms, regular expressions and "Match case". "Show log of <ref>" in the context menu of a ref badge.
