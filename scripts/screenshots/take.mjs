@@ -74,6 +74,10 @@ try {
   await shoot('diff');
 
   await layout('compare');
+  // The comparison is shot without the diff: close its tab, then show the log again.
+  await app.workbench.click('.tab', /^README\.md/);
+  await app.press('Mod+W');
+  await until('the diff to close', async () => (await app.workbench.texts('.tab')).length === 1);
   await app.workbench.click('.tab', /^Log: /);
   await log.clickCommit(top);
   await log.clickCommit(older, { modifiers: ['Mod'] });
