@@ -104,7 +104,8 @@ export function filterBarState(log) {
 export async function typeSearch(log, text) {
   await watchEchoes(log);
   await log.click('#search');
-  await log.app.press('Mod+A');
+  // Select the old text through the DOM: on macOS a synthetic Cmd+A does not select all.
+  await log.run((doc) => doc.getElementById('search').select());
   if (text === '') await log.app.press('Backspace');
   else await log.app.type(text);
   await until(
