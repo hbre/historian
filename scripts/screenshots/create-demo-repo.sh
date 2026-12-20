@@ -1,6 +1,6 @@
 #!/bin/sh
 # Creates the placeholder demo repository "weather-station" that the README
-# screenshots (images/*.png) are taken from.
+# screenshots (images/*.webp) are taken from; scripts/screenshots/take.mjs takes them.
 #
 # Usage: scripts/screenshots/create-demo-repo.sh <target-directory>
 #
