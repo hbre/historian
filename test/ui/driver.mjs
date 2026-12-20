@@ -837,7 +837,11 @@ class App {
  * Starts VS Code on `folder`. `settings` are added to the user settings; with `trusted: false`
  * the window is in Restricted Mode.
  */
-export async function launch(sandbox, folder, { settings = {}, trusted = true, env = {} } = {}) {
+export async function launch(
+  sandbox,
+  folder,
+  { settings = {}, trusted = true, env = {}, args = [] } = {},
+) {
   const executable = process.env.VSCODE_PATH || (await downloadAndUnzipVSCode('stable'));
   const profile = mkdtempSync(join(sandbox.root, 'vscode-'));
   const home = join(profile, 'home');
@@ -880,6 +884,7 @@ export async function launch(sandbox, folder, { settings = {}, trusted = true, e
       '--disable-crash-reporter',
       '--use-inmemory-secretstorage',
       '--skip-welcome',
+      ...args,
       '--skip-release-notes',
       // The window may be covered by another one.
       '--disable-renderer-backgrounding',
