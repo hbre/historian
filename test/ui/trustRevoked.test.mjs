@@ -175,6 +175,54 @@ describe('the log of the workspace is open when trust is revoked', () => {
   );
 });
 
+describe('a cherry-pick is stopped when trust is revoked', () => {
+  after(() => app?.stop());
+
+  test(
+    'the bar says so; "Continue", "Skip" and "Abort" are disabled, "Open Source Control" works',
+    ui(async () => {
+      const repo = sandbox.repo('stopped');
+      git(repo, 'switch', '-q', '-c', 'work', 'v0.1');
+      assert.throws(() => git(repo, 'cherry-pick', commitOf(repo, 'Feature: extended')));
+      let log = await trustedLog(repo);
+      const bar = () =>
+        until('the bar', () =>
+          log.run((doc) => {
+            const element = doc.getElementById('operation-bar');
+            return (
+              !element.hidden && {
+                text: element.firstElementChild.textContent,
+                buttons: [...element.querySelectorAll('button')].map((button) => [
+                  button.textContent,
+                  button.disabled,
+                ]),
+              }
+            );
+          }),
+        );
+      assert.ok((await bar()).buttons.every(([, disabled]) => !disabled));
+
+      const old = await webviews();
+      await app.manageTrust("Don't Trust");
+      log = await replacement(old);
+      const { text, buttons } = await bar();
+      assert.match(text, /Continue, Skip and Abort are not available in Restricted Mode\./);
+      assert.deepEqual(buttons, [
+        ['Open Source Control', false],
+        ['Continue', true],
+        ['Skip', true],
+        ['Abort', true],
+      ]);
+      await log.click('#operation-bar button', 'Open Source Control');
+      await until('the Source Control view', async () =>
+        (await app.workbench.texts('.sidebar .composite.title .title-label')).some((title) =>
+          /source control/i.test(title),
+        ),
+      );
+    }),
+  );
+});
+
 describe('two logs are open when trust is revoked', () => {
   after(() => app?.stop());
 
