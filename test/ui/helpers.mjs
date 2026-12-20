@@ -59,9 +59,17 @@ export async function fileMenu(log, path) {
   return log.menu();
 }
 
-/** Selects the commit and waits for its files. */
+/**
+ * Selects the commit and waits for its files. A reload in between (e.g. the "Working tree
+ * changes" row that appears after a file was edited) shifts the rows under the pointer, so the
+ * click can land on a neighbour; the click is repeated until exactly this commit is selected.
+ */
 export async function selectCommit(log, hash) {
-  await log.clickCommit(hash);
+  await until(`the commit ${hash.slice(0, 7)} to be selected`, async () => {
+    await log.clickCommit(hash);
+    const selected = await log.selected();
+    return selected.length === 1 && selected[0] === hash;
+  });
   await until('the files of the commit', async () => (await log.texts('.file-row')).length > 0);
 }
 
