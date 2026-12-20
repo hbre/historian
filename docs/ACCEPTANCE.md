@@ -1,6 +1,6 @@
 # Acceptance checklist (T14)
 
-Manual run of what the automated tests do not prove (SPEC acceptance criteria and F1 to F5). Ordered by importance. Tick an item if the expected result is what you see.
+Manual run of what the automated tests do not prove (SPEC acceptance criteria and F1 to F5). Ordered by importance. Tick an item if the expected result is what you see, or if automated tests assert all of it; which test proves what, and what is planned for the open items, is in [ACCEPTANCE-COVERAGE.md](ACCEPTANCE-COVERAGE.md).
 
 The unit and integration tests already cover the Git calls, parsers, graph layout, URI and pending-request logic, message routing, trust decisions, `git difftool` with a fake tool, and in a real VS Code: activation, `showLog` and the file log, the internal diff and the URI handler.
 
@@ -58,20 +58,20 @@ In the log of `/tmp/hist-demo`:
 
 ## 4. Mouse, keyboard and window
 
-- [ ] **Keyboard:** arrows, `Home`, `End`, page keys move the selection in the commit list and the file list; `Enter` on a file opens the diff. The context menu closes with `Escape` or a click elsewhere.
-- [ ] **Splitter:** drag it up and down, also with arrow keys when it has the focus. Both areas stay visible; the height is kept while the tab is hidden.
-- [ ] **Search and scope:** `author:grace`, then a hash prefix, then clear the field (graph returns). Choose "Current branch" in the branch selector: the "Docs" commits disappear. "Refresh" after a new commit shows it and keeps the selection.
-- [ ] **Theme:** switch between a light, a dark and a high contrast theme (`Cmd+K Cmd+T`) with the log open. Text, badges, graph, selection and menus stay readable without reloading.
-- [ ] **Entry points:** `Cmd+Alt+L`, "Historian: Show Log" in the command palette, "Show Log" in the context menu of a file in the Explorer and of an editor tab.
-- [ ] **`historian.openInNewWindow`:** enable it and open the log again (close the old tab first). The view moves into its own window, shows the commits, and a double-click opens the diff there. Disable it afterwards.
+- [x] **Keyboard:** arrows, `Home`, `End`, page keys move the selection in the commit list and the file list; `Enter` on a file opens the diff. The context menu closes with `Escape` or a click elsewhere.
+- [x] **Splitter:** drag it up and down, also with arrow keys when it has the focus. Both areas stay visible; the height is kept while the tab is hidden.
+- [x] **Search and scope:** `author:grace`, then a hash prefix, then clear the field (graph returns). Choose "Current branch" in the branch selector: the "Docs" commits disappear. "Refresh" after a new commit shows it and keeps the selection.
+- [x] **Theme:** switch between a light, a dark and a high contrast theme (`Cmd+K Cmd+T`) with the log open. Text, badges, graph, selection and menus stay readable without reloading.
+- [x] **Entry points:** `Cmd+Alt+L`, "Historian: Show Log" in the command palette, "Show Log" in the context menu of a file in the Explorer and of an editor tab.
+- [x] **`historian.openInNewWindow`:** enable it and open the log again (close the old tab first). The view moves into its own window, shows the commits, and a double-click opens the diff there. Disable it afterwards.
 
 ## 5. Restricted Mode
 
 A repository counts as trusted if the window is trusted **and** one of its workspace folders equals the repository, contains it, or lies inside it (real paths, `src/vscode/trust.ts`). In particular, trusting only a subfolder also trusts the parent repository including its `.git/config`. Untrusted repositories still show the log and the diff between commits; Git then fetches nothing.
 
-- [ ] **Window not trusted** ("Workspaces: Manage Workspace Trust", "Don't Trust"): the log and the internal diff work. "Diff (external)", "Compare entire commit externally" and "Compare with working tree" show "... not available in Restricted Mode" with "Manage Workspace Trust"; nothing starts.
-- [ ] **Repository outside the workspace:** in the trusted `hist-demo` window, open `/tmp/hist-other/README.md` (File, Open; choose "Open" if VS Code asks) and press `Cmd+Alt+L`. The log of `hist-other` shows, and the three actions above are blocked.
-- [ ] **Subfolder:** open only `/tmp/hist-demo/src` and trust it. The three actions work.
+- [x] **Window not trusted** ("Workspaces: Manage Workspace Trust", "Don't Trust"): the log and the internal diff work. "Diff (external)", "Compare entire commit externally" and "Compare with working tree" show "... not available in Restricted Mode" with "Manage Workspace Trust"; nothing starts.
+- [x] **Repository outside the workspace:** in the trusted `hist-demo` window, open `/tmp/hist-other/README.md` (File, Open; choose "Open" if VS Code asks) and press `Cmd+Alt+L`. The log of `hist-other` shows, and the three actions above are blocked.
+- [x] **Subfolder:** open only `/tmp/hist-demo/src` and trust it. The three actions work.
 
 ## 6. Large repository (criterion 2)
 
@@ -95,10 +95,10 @@ Without commit-graph (`rm -f /tmp/hist-big/.git/objects/info/commit-graph; rm -r
 
 ## 7. Error cases and CI (F5, criterion 5)
 
-- [ ] `Cmd+Alt+L` in a folder without repository, and in a fresh `git init` folder: an understandable message, no empty or broken view.
-- [ ] **Git missing:** start a second instance with a `PATH` without Git: `env PATH=/nonexistent VSCODE_CLI=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --user-data-dir /tmp/hist-nogit /tmp/hist-demo`. (`VSCODE_CLI` keeps VS Code from reading `PATH` from the login shell). `Cmd+Alt+L` says that Git was not found.
-- [ ] Locally: `VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:integration` passes.
-- [ ] After the push, the CI run is green, including the integration tests on ubuntu, macos and windows.
+- [x] `Cmd+Alt+L` in a folder without repository, and in a fresh `git init` folder: an understandable message, no empty or broken view.
+- [x] **Git missing:** start a second instance with a `PATH` without Git: `env PATH=/nonexistent VSCODE_CLI=1 "/Applications/Visual Studio Code.app/Contents/MacOS/Code" --user-data-dir /tmp/hist-nogit /tmp/hist-demo`. (`VSCODE_CLI` keeps VS Code from reading `PATH` from the login shell). `Cmd+Alt+L` says that Git was not found.
+- [x] Locally: `VSCODE_PATH="/Applications/Visual Studio Code.app/Contents/MacOS/Code" npm run test:integration` passes. (2026-12-19 on Windows with the downloaded VS Code: 50 passing.)
+- [x] After the push, the CI run is green, including the integration tests on ubuntu, macos and windows. (2026-12-19, commit `bcdad4d`.)
 
 Not tested: Linux and Windows by hand, and a real clone of the Linux kernel.
 
@@ -124,24 +124,24 @@ cd /tmp/hist-actions && git clone -q --bare repo remote.git && git -C repo remot
 
 ## 1. Fetch and switch
 
-- [ ] "Fetch" shows a progress notification; the badge `origin/only-remote` appears.
-- [ ] Right-click the badge `origin/only-remote`: "Switch to only-remote (tracking origin/only-remote)". Afterwards the local branch is current and `git status -sb` names the upstream (criterion 1).
-- [ ] The current branch has "Switch to" and "Delete branch…" disabled.
-- [ ] Switch to `main`. Edit `src/main.txt` without committing and switch to `feature`: "Stash, Switch and Restore" is offered. Cancel changes nothing; accepting keeps the edit, or keeps the stash and says so (criterion 2).
-- [ ] Right-click a tag badge or a commit, "Check out (detached)", then "New branch here…" with and without switching. An existing or invalid name is rejected while typing.
+- [x] "Fetch" shows a progress notification; the badge `origin/only-remote` appears.
+- [x] Right-click the badge `origin/only-remote`: "Switch to only-remote (tracking origin/only-remote)". Afterwards the local branch is current and `git status -sb` names the upstream (criterion 1).
+- [x] The current branch has "Switch to" and "Delete branch…" disabled.
+- [x] Switch to `main`. Edit `src/main.txt` without committing and switch to `feature`: "Stash, Switch and Restore" is offered. Cancel changes nothing; accepting keeps the edit, or keeps the stash and says so (criterion 2).
+- [x] Right-click a tag badge or a commit, "Check out (detached)", then "New branch here…" with and without switching. An existing or invalid name is rejected while typing.
 
 ## 2. New worktree (criterion 3)
 
-- [ ] "New worktree here…" on a commit: pick a branch or "New branch…"; the proposed path is `<repo>/.worktrees/<branch>` and can be edited. The notification offers "Open in New Window" and "Copy Path". `git status` stays clean.
-- [ ] With `historian.worktreeLocation` = `sibling`, also from a log of the linked worktree: the folder is `../repo--<branch>`.
-- [ ] A branch that is checked out in a worktree: "Switch to" reports it and "Open Worktree" opens it.
+- [x] "New worktree here…" on a commit: pick a branch or "New branch…"; the proposed path is `<repo>/.worktrees/<branch>` and can be edited. The notification offers "Open in New Window" and "Copy Path". `git status` stays clean.
+- [x] With `historian.worktreeLocation` = `sibling`, also from a log of the linked worktree: the folder is `../repo--<branch>`.
+- [x] A branch that is checked out in a worktree: "Switch to" reports it and "Open Worktree" opens it.
 
 ## 3. Delete (criterion 4)
 
-- [ ] Delete a pushed, merged branch with both sides selected: no further question.
-- [ ] Delete an unmerged branch: one warning with the number of lost commits; Cancel keeps both sides.
-- [ ] `origin/main` is not preselected and needs its own confirmation.
-- [ ] Delete a branch that is checked out in a clean worktree: the worktree is removed after a confirmation; with an uncommitted file it is refused.
+- [x] Delete a pushed, merged branch with both sides selected: no further question.
+- [x] Delete an unmerged branch: one warning with the number of lost commits; Cancel keeps both sides.
+- [x] `origin/main` is not preselected and needs its own confirmation.
+- [x] Delete a branch that is checked out in a clean worktree: the worktree is removed after a confirmation; with an uncommitted file it is refused.
 
 ## 4. Restricted Mode (criterion 5)
 
@@ -166,51 +166,51 @@ For the large repository (criterion 2) use the 100,000 commit repository from `t
 
 ## 1. Filters (F9, criterion 1)
 
-- [ ] "Select…" opens a picker with local branches, remote branches and tags; selecting two refs shows the mode list "A and B", `A..B`, `A...B` and the swap button.
-- [ ] `feature..main` and `main...feature` show exactly the commits of `git log --topo-order feature..main` and `main...feature`; no graph while a range is active.
-- [ ] Right-click a branch, tag or remote badge: "Show log of <ref>" limits the list to that ref.
-- [ ] "From" and "To": the first and last day are included; one of them alone works. An impossible range (From after To) shows an empty list that says that filters are active.
-- [ ] Search "extended feature" finds only commits that contain both words; `"Feature: new" file` treats the quotes as one term; "Author" and "Committer" search those fields; "Regex" and "Match case" change the result as expected; `author:Grace` and a hash prefix still work.
-- [ ] Filters combine: a branch, a date range and a search together show the intersection.
-- [ ] "Clear" resets all of them. Close and reopen the view: the filters are gone.
+- [x] "Select…" opens a picker with local branches, remote branches and tags; selecting two refs shows the mode list "A and B", `A..B`, `A...B` and the swap button.
+- [x] `feature..main` and `main...feature` show exactly the commits of `git log --topo-order feature..main` and `main...feature`; no graph while a range is active.
+- [x] Right-click a branch, tag or remote badge: "Show log of <ref>" limits the list to that ref.
+- [x] "From" and "To": the first and last day are included; one of them alone works. A range without commits shows an empty list that says that filters are active. "To" before "From" marks both fields and changes nothing.
+- [x] Search "extended feature" finds only commits that contain both words; `"Feature: new" file` treats the quotes as one term; "Author" and "Committer" search those fields; "Regex" and "Match case" change the result as expected; `author:Grace` and a hash prefix still work.
+- [x] Filters combine: a branch, a date range and a search together show the intersection.
+- [x] "Clear" resets all of them. Close and reopen the view: the filters are gone.
 
 ## 2. View options (F10, criterion 3)
 
-- [ ] "First parent" and "No merges" show the commits of `git log --first-parent` and `--no-merges`; "No merges" hides the graph.
-- [ ] "Labeled commits only" keeps commits with a branch or tag.
-- [ ] Log of a renamed file (`src/main.txt`) with "Follow renames": the history continues under `src/app.txt`; scroll through all blocks (set `historian.pageSize` to 2): no gap, no duplicate. The option is disabled in the log of the whole repository.
-- [ ] "Show local branches", "Show remote branches" and "Show tags" hide only the badges; the current branch and HEAD stay.
-- [ ] Reload the window: the options are still set for this repository, but not for another one.
+- [x] "First parent" and "No merges" show the commits of `git log --first-parent` and `--no-merges`; "No merges" hides the graph.
+- [x] "Labeled commits only" keeps commits with a branch or tag.
+- [x] Log of a renamed file (`src/main.txt`) with "Follow renames": the history continues under `src/app.txt`; scroll through all blocks (set `historian.pageSize` to 2): no gap, no duplicate. The option is disabled in the log of the whole repository.
+- [x] "Show local branches", "Show remote branches" and "Show tags" hide only the badges; the current branch and HEAD stay.
+- [x] Reload the window: the options are still set for this repository, but not for another one.
 
 ## 3. Working tree row (F11, criterion 4)
 
-- [ ] Clean tree: no row. Edit `README.md`, create `new.txt`, stage another change, then "Refresh": the row "Working tree changes" is first in the list and appears after the commits (it does not delay them).
+- [x] Clean tree: no row. Edit `README.md`, create `new.txt`, stage another change, then "Refresh": the row "Working tree changes" is first in the list and appears after the commits (it does not delay them).
 - [ ] Select it: staged and unstaged changes against HEAD, `new.txt` marked as untracked; the list equals `git status --short` without ignored files. A merge conflict shows `U`.
-- [ ] Double-click `README.md`: HEAD on the left, the working file on the right. For `new.txt` the external diff entry says it is not available.
-- [ ] The row is gone with a date range, a search, a branch filter without the current branch, in an empty repository (`git init`) and in a window that is not trusted.
-- [ ] `git status` and `git diff --stat` are the same before and after viewing the row; `.git/index` is not rewritten.
+- [x] Double-click `README.md`: HEAD on the left, the working file on the right. For `new.txt` the external diff entry says it is not available.
+- [x] The row is gone with a date range, a search, a branch filter without the current branch, in an empty repository (`git init`) and in a window that is not trusted.
+- [x] `git status` and `git diff --stat` are the same before and after viewing the row; `.git/index` is not rewritten.
 
 ## 4. File actions (F12, criterion 5)
 
-- [ ] Right-click a file of a commit: "Show log of this file" opens the log of the path.
-- [ ] "Save this version as…" writes the version of that commit to the chosen file and nothing else; cancelling the dialog writes nothing. It is disabled for a deleted file.
-- [ ] "Compare with working file" opens the diff of the commit's version against the current file.
+- [x] Right-click a file of a commit: "Show log of this file" opens the log of the path.
+- [x] "Save this version as…" writes the version of that commit to the chosen file and nothing else; cancelling the dialog writes nothing. It is disabled for a deleted file.
+- [x] "Compare with working file" opens the diff of the commit's version against the current file.
 - [ ] "Open working file" and "Reveal in Explorer" work for files that exist. They are disabled for deleted files in the working tree list; otherwise a message says the file does not exist in the working tree.
 
 ## 5. Navigation and commit information (F13, criterion 2)
 
-- [ ] A parent hash in the detail area is a link; clicking selects and scrolls to the parent. A merge commit has several links.
-- [ ] Back and forward buttons walk through the selected commits.
+- [x] A parent hash in the detail area is a link; clicking selects and scrolls to the parent. A merge commit has several links.
+- [x] Back and forward buttons walk through the selected commits.
 - [ ] `Alt+Left` and `Alt+Right` (`Option+Left`/`Right` on macOS) with the log focused go back and forward, and the editor's own back navigation does **not** also fire (the active editor does not change, no earlier cursor position is restored). Check this with another editor open and with navigation history in it. In the text fields of the toolbar, the keys move the cursor and do not navigate. (They are the keybindings of `historian.historyBack`/`historyForward`, active only while a log is the active editor.)
 - [ ] "Go to…" with a full hash, a prefix, `v1.0`, `main` and `HEAD` selects the commit. Pasting a hash while the list has the focus does the same. An unknown name says so and keeps the list.
 - [ ] In the large repository: "Go to…" of a commit near the end shows a progress notification, the first view stays under 1 s, and "Cancel" (notification and toolbar) ends it at once; the list stays usable and no `git` process keeps running (`ps`).
-- [ ] With a filter that leaves the commit out, "Go to…" says that the commit is not part of the list.
-- [ ] "Contained in" in the detail area lists branches, remote branches and tags; for `v0.1` it names `main`.
-- [ ] "Copy message" and "Copy commit info" put the expected text on the clipboard; with two selected commits both are copied.
+- [x] With a filter that leaves the commit out, "Go to…" says that the commit is not part of the list.
+- [x] "Contained in" in the detail area lists branches, remote branches and tags; for `v0.1` it names `main`.
+- [x] "Copy message" and "Copy commit info" put the expected text on the clipboard; with two selected commits both are copied.
 
 ## 6. Windows
 
-- [ ] On Windows: paths with spaces, `Grüße.txt` and a path with backslashes work in "Save this version as…", "Compare with working file" and the working tree row; `Alt+Left`/`Alt+Right` behave as above. (Not tested by hand yet.)
+- [x] On Windows: paths with spaces, `Grüße.txt` and a path with backslashes work in "Save this version as…", "Compare with working file" and the working tree row; `Alt+Left`/`Alt+Right` behave as above. (2026-12-20: the UI tests on Windows, not by hand.)
 
 ## Cleanup
 

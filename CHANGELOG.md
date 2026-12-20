@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: a log that was open when the window lost its trust ("Don't Trust") stopped working, and the shortcut opened a second one. It is replaced by a working log in Restricted Mode.
 - Filter bar: branches, remote branches and tags ("Select…"), the ranges `A..B` and `A...B`, a date range, and search by message, author or committer with several words, quoted terms, regular expressions and "Match case". "Show log of <ref>" in the context menu of a ref badge.
 - "View" menu: first parent, no merges, labeled commits only, follow renames in the log of a file, and hiding local branches, remote branches or tags. Stored per repository.
 - The row "Working tree changes" at the top of the log lists staged, unstaged and untracked files with their diffs.

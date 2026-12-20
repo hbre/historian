@@ -65,6 +65,7 @@ src/
     uriHandler.ts
     launchService.ts         globalState, openFolder, request execution
     panelManager.ts          one panel per (repo, path)
+    orphanedLogs.ts          replaces log tabs that lost their extension host
     detailController.ts      detail area and context menu messages (T11)
     logPanel.ts              webview host, message routing
     diffService.ts           internal/external
@@ -89,6 +90,7 @@ test/
   unit/                      Vitest, *.test.ts
   fixtures/                  recorded git output + script to create test repos
   integration/               @vscode/test-electron
+  ui/                        real VS Code over the DevTools Protocol (T36)
   perf/                      synthetic big repo and measurement scripts (T13, not part of npm test)
 docs/
 ```
@@ -352,6 +354,13 @@ Implementation (T08):
 - On window focus, `checkPending` runs at once and again after 1 s, because the stored request may reach the other window's `globalState` after the focus event.
 - Panels use `retainContextWhenHidden`. Closing a panel aborts its running Git calls.
 
+Restart of the extension host (F-1): VS Code stops the host and starts a new one when Workspace Trust is revoked (also with "Restart Extension Host"). The webviews stay open, but their host is gone, and the API has no way to take over a webview that is already running (a `WebviewPanelSerializer` is only asked for tabs that were restored and not shown yet). `OrphanedLogs` (`src/vscode/orphanedLogs.ts`, no `vscode` import) therefore replaces them:
+
+- The open logs (repository, path) are stored in `workspaceState` (`historian.openLogs`) whenever one is opened or closed, not when the host closes them all.
+- A log tab (`TabInputWebview` of our view type) whose title no panel of this host has is orphaned. A visible one is replaced on activation; a hidden one when it is selected (`tabGroups.onDidChangeTabs`) or its log is opened, because a new panel always comes to the front of its group. The new panel opens in the same column, takes the focus only if the group had it, and is not moved by `historian.openInNewWindow`.
+- The API tells only the title of a webview tab. If it does not name exactly one stored log (two repositories of the same name), the tab is closed instead of showing a log that may be the wrong one.
+- View options are stored anyway; filter, selection and history of the old log are lost.
+
 Activity bar and Source Control (F1.5, F1.6): both call `historian.showRepositoryLog`, hidden in the command palette. It takes the URI of a tree entry or the `SourceControl` that VS Code passes to `scm/title` and `scm/sourceControl`; without an argument it behaves like `showLog`. The menu entries are limited to `scmProvider == git`. The view lists only repositories that contain a workspace folder (no nested repositories or submodules) and reloads when the folders change or the view becomes visible.
 
 Known risk: a URI call goes to the most recently focused window. If the repo is not open there, a new window is created; if the folder is already open in *another* window, VS Code focuses that window (openFolder with an existing window). The request is then not picked up automatically there, because the extension is already active. Solution: additionally check `takePending` on `vscode.window.onDidChangeWindowState` (focused). Implemented in T08 and tested manually in T14.
@@ -389,6 +398,7 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 Implementation (T12):
 
 - `npm run test:integration` builds, compiles `test/integration/` with `tsconfig.integration.json` to `out/` and runs Mocha in VS Code (`.vscode-test.mjs`). `VSCODE_PATH` names the executable of an installed VS Code (macOS: `/Applications/Visual Studio Code.app/Contents/MacOS/Code`); without it the stable version is downloaded. CI runs the tests in `build-test` (ubuntu with `xvfb-run`, macos).
+- `npm run test:ui` runs `test/ui/` with the test runner of Node: a real VS Code with a fresh profile, driven with mouse and keyboard events over the Chrome DevTools Protocol (`test/ui/driver.mjs`, no extra dependency). Unlike the integration tests, the real menus, pickers, modal dialogs and notifications are used, because VS Code does not run in `ExtensionMode.Test`. Dialogs and menus are set to the ones in the page (`window.dialogStyle`, `window.menuStyle`); native ones are not covered. Local only, not in CI yet. A failed test writes a screenshot to `out/ui/`.
 - Isolation: the config creates a directory in `/tmp` (short, because of the socket path limit) with two fixture repos (workspace and one outside of it), `HOME`, user data, extensions and shared data directory; installed extensions and Workspace Trust are disabled. It is removed afterwards.
 - Test API (addition to the design): in `ExtensionMode.Test` only, `activate` returns `TestApi` (`src/vscode/testApi.ts`): the URI handler, and per panel the messages received from the real webview and posted to it, plus `send` to handle a message as if the webview had sent it (a test cannot click in a webview). `saveDialog` stands in for the "Save as" dialog of the file list (T28): the next dialog returns `saveDialog.target`, or nothing (cancelled). In all other modes `activate` returns `undefined`, nothing is recorded and the real dialog is used.
 - Proof that the webview runs: with `historian.pageSize = 3` its script has to send `ready`, render the delivered commits and then request the further blocks by itself.
