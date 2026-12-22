@@ -18,7 +18,7 @@ export GIT_CEILING_DIRECTORIES="$work"
 
 # Bundle the real parser, so the round trip is checked against the extension code.
 "$project/node_modules/.bin/esbuild" "$project/src/core/launchRequest.ts" \
-  --format=esm --log-level=warning --outfile="$work/launchRequest.mjs"
+  --bundle --format=esm --log-level=warning --outfile="$work/launchRequest.mjs"
 
 # Decodes a URI like the extension does: one full decode (VS Code), then parseLaunchUri.
 cat >"$work/decode.mjs" <<'JS'
