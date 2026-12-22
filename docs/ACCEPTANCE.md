@@ -304,3 +304,32 @@ A conflict to resolve: `git -C /tmp/hist-iter4/repo switch -c work v0.1`. Cherry
 ## Cleanup
 
 `rm -rf /tmp/hist-iter4`.
+
+# Iteration 5: Columns and Gravatar (T45)
+
+SPEC F19 and F20. "UI" names a test of `test/ui/columns.test.mjs` (real VS Code, real mouse and keyboard; run `npm run test:ui`), "unit" the unit test file. Ticked is what a test proves.
+
+## 1. Acceptance criteria of the iteration
+
+- [x] After changing widths, hiding a column and closing the view, a new log looks the same, also of another repository. UI: 'a new log looks the same, also of another repository; another open log follows'.
+- [x] Header and rows line up at every width of the view, also with a visible scroll bar. UI: 'the header names the columns…', 'they stay in line at every width of the view…' (ten widths, sideways scrolling included), 'a search hides the graph in both…'.
+- [x] With "Gravatar images" off, the page contains no image element and requests nothing. UI: 'nothing is there and nothing is requested while they are off'.
+
+## 2. Columns (F19)
+
+- [x] Dragging a border: it follows the pointer, the message takes the difference and keeps its minimum. UI: 'a border follows the pointer…', 'the message keeps its minimum…'.
+- [x] A double-click restores the default width, a click changes nothing. UI: 'a click on a border stores nothing…'.
+- [x] `Tab` reaches the borders, the left and right arrow keys move them. UI: 'the arrow keys move the border that has the focus…'.
+- [x] Hide, show and "Reset columns" in the "View" menu and in the context menu of the header; the commits stay the same. UI: 'columns are hidden and shown…'.
+- [x] "Relative dates": tooltip with date and time, updated once per minute, detail area with date and time. UI: 'relative dates have the full date as tooltip…' (with a stand-in for the timer); texts and units: unit `displayModel.test.ts`.
+- [ ] The focus and the pointer on a border are easy to see in a light, a dark and a high contrast theme.
+- [ ] After "Developer: Reload Window" and after a restart of VS Code the columns are as before.
+- [ ] Two windows with an open log each: a change in the first one is in a new log of the second one, and a change there keeps it (with a shared store: unit `panelManager.test.ts`).
+- [ ] In the app: header, drag, both menus; the columns are as before after a restart of the app.
+
+## 3. Gravatar (F20)
+
+- [x] The image of the author in the list and in the detail area; each address is requested once, with its SHA-256 hash and without a referrer. UI: 'the image of the author is in the list…' (the test answers the requests itself).
+- [x] Without a connection the names stay, without an image or a message. UI: 'without a connection the names stay…'.
+- [ ] With the real Gravatar: known addresses show their image, unknown ones a generated pattern.
+- [ ] In the app: the images show.

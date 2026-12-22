@@ -1,9 +1,10 @@
 // Webview entry point (bundle dist/webview/main.js, iife). Knows only the message protocol
 // from src/shared/protocol.ts; no vscode import.
 import './styles.css';
+import { applyDisplayChange } from '../core/displayOptions';
 import { WORKTREE } from '../core/gitArgs';
 import type { ToHost, ToWebview } from '../shared/protocol';
-import type { FileChange, LogFilter, Ref, ViewOptions } from '../shared/types';
+import type { DisplayChange, FileChange, LogFilter, Ref, ViewOptions } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
 import {
   commitActions,
@@ -12,9 +13,12 @@ import {
   refActions,
   type ActionMenuEntry,
 } from './actionMenu';
+import { Avatars } from './avatar';
+import { ColumnHeader } from './columnHeader';
 import { CommitList } from './commitList';
 import { showContextMenu, type MenuItem } from './contextMenu';
 import { DetailView } from './detailView';
+import { displayMenuEntries } from './displayModel';
 import { externalDiffEntry, fileMenuEntries, WORKING_TREE_DIR_DIFF } from './detailModel';
 import { FilterBar } from './filterBar';
 import { parsePastedHash } from './goToModel';
@@ -34,6 +38,7 @@ import {
   requestMore,
   select,
   selectWorkingTree,
+  setDisplay,
   setFilter,
   setLoading,
   setView,
@@ -74,6 +79,7 @@ const elements = {
   operationBar: byId<HTMLElement>(ids.operationBar),
   error: byId<HTMLElement>(ids.error),
   empty: byId<HTMLElement>(ids.empty),
+  listHeader: byId<HTMLElement>(ids.listHeader),
   list: byId<HTMLElement>(ids.list),
   splitter: byId<HTMLElement>(ids.splitter),
   detail: byId<HTMLElement>(ids.detail),
@@ -104,6 +110,7 @@ const filterBar = new FilterBar(
     onFilter: changeFilter,
     onPickRefs: () => post({ type: 'pickRefs' }),
     onView: changeView,
+    displayItems,
   },
 );
 
@@ -111,7 +118,9 @@ const operationBar = new OperationBar(elements.operationBar, (action) =>
   post({ type: 'operationAction', action }),
 );
 
-const list = new CommitList(elements.list, {
+const avatars = new Avatars(document);
+
+const list = new CommitList(elements.list, avatars, {
   onSelect: (hashes) => requestDetail(select(state, hashes)),
   onSelectWorkingTree: () => requestDetail(selectWorkingTree(state)),
   onActivate: () => requestDetail(state),
@@ -120,7 +129,17 @@ const list = new CommitList(elements.list, {
   onWindowChanged: (lastVisibleIndex) => requestMoreIfNeeded(lastVisibleIndex),
 });
 
-const detailView = new DetailView(elements.commitInfo, elements.fileList, {
+const columnHeader = new ColumnHeader(elements.listHeader, elements.list, {
+  onWidth: (column, width) => changeDisplay({ widths: { [column]: width ?? null } }),
+  onContextMenu: (x, y) => {
+    const [first, ...others] = displayItems();
+    if (first !== undefined) {
+      showContextMenu(document, x, y, [{ ...first, separated: false }, ...others]);
+    }
+  },
+});
+
+const detailView = new DetailView(elements.commitInfo, elements.fileList, avatars, {
   onOpen: openWithDefaultTool,
   onContextMenu: showFileMenu,
   onParent: goToCommit,
@@ -360,9 +379,32 @@ function changeView(view: ViewOptions): void {
   post({ type: 'setView', view });
 }
 
+/** Display options from a menu or the header; the host stores them for all repositories. */
+function changeDisplay(change: DisplayChange): void {
+  setState(setDisplay(state, applyDisplayChange(state.display, change)));
+  post({ type: 'setDisplay', change });
+}
+
+/** The display entries of the View menu and of the menu of the header (SPEC F19.3). */
+function displayItems(): MenuItem[] {
+  return displayMenuEntries(state.display).map((entry) => ({
+    label: entry.label,
+    checked: entry.checked,
+    separated: entry.separated,
+    run: () => changeDisplay(entry.change),
+  }));
+}
+
 function setState(next: ListState): void {
   const previous = state;
   state = next;
+  if (next.display !== previous.display) {
+    if (next.display.gravatar !== avatars.enabled) {
+      avatars.setEnabled(next.display.gravatar);
+      detailView.updateAvatar();
+    }
+    list.setDisplay(next.display);
+  }
   if (next.commits !== previous.commits) {
     // setCommits may call onWindowChanged, which reads the state set above.
     list.setCommits(next.commits, next.rows, next.selected);
@@ -379,6 +421,8 @@ function setState(next: ListState): void {
   ) {
     list.setWorkingTree(next.workingTree, next.workingSelected);
   }
+  // After the list, which knows the lanes of the graph.
+  columnHeader.update(next.display, list.laneCount);
   renderChrome();
 }
 
@@ -463,6 +507,9 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
       navigate(message.direction);
     }
     return;
+  }
+  if (message.type === 'commits' && message.skip === 0 && message.preliminary !== true) {
+    avatars.retryFailed();
   }
   setState(applyMessage(state, message));
   runPendingDirDiff();

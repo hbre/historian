@@ -233,15 +233,88 @@ body {
 }
 
 .cell {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.cell-graph {
+/*
+ * Header of the list (SPEC F19.1). It is laid out like a row; the scroll bar, which only the list
+ * has, is part of its right padding (columnHeader.ts). It scrolls sideways with the list.
+ */
+.list-header {
+  display: flex;
   flex: 0 0 auto;
+  gap: 8px;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 calc(8px + var(--scroll-bar, 0px)) 0 8px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-foreground);
+  line-height: 23px;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+/* The border of a column lies outside of its cell, in the gap. */
+.list-header .cell {
+  position: relative;
+  overflow: visible;
+  color: inherit;
+}
+
+/* The cell has the font of the rows, which counts for its width; the title has that of the view. */
+.column-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--vscode-font-family);
+}
+
+.column-border {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -8px;
+  width: 8px;
+  outline: none;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.cell-graph > .column-border {
+  left: auto;
+  right: -8px;
+}
+
+.column-border::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 3px;
+  width: 1px;
+  background: var(--vscode-panel-border);
+}
+
+.column-border:hover::after,
+.column-border:active::after,
+.column-border:focus-visible::after {
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 4px;
+  background: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder));
+}
+
+.cell-graph {
+  /* `auto` is the width of all lanes, set by the script. */
+  flex: 0 1 var(--col-graph, auto);
   align-self: stretch;
-  /* Many lanes must not push the message out of the row. */
-  max-width: 40%;
+  /* Many lanes must not push the message out of the row, unless the user wants it that wide. */
+  max-width: var(--col-graph, 40%);
   overflow: hidden;
 }
 
@@ -308,7 +381,10 @@ body {
 
 /*
  * Every row is its own flex line, so the columns align only if no width depends on the content:
- * the message takes what is left (basis 0), author and date have fixed bases.
+ * the message takes what is left (basis 0), the others have fixed bases, which the user can change
+ * (`--col-*`, set on the body by columnHeader.ts). In a narrow view the columns give way one after
+ * the other: author, date, hash, graph. The shrink factors are that far apart because the space is
+ * taken in proportion to them; so all but one column have either their full width or none.
  */
 .cell-message {
   flex: 1 1 0;
@@ -316,18 +392,18 @@ body {
 }
 
 .cell-author {
-  flex: 0 1 12em;
-  min-width: 0;
+  flex: 0 1000000000 var(--col-author, 12em);
 }
 
 .cell-date {
-  flex: 0 0 10.5em;
+  flex: 0 1000000 var(--col-date, 10.5em);
   font-variant-numeric: tabular-nums;
   color: var(--vscode-descriptionForeground);
 }
 
 .cell-hash {
-  flex: 0 0 auto;
+  /* Seven characters of the editor font and a little room for rounding. */
+  flex: 0 1000 var(--col-hash, 7.5ch);
   font-family: var(--vscode-editor-font-family);
   color: var(--vscode-descriptionForeground);
 }
@@ -335,6 +411,27 @@ body {
 .commit-row.selected .cell-date,
 .commit-row.selected .cell-hash {
   color: inherit;
+}
+
+/* Image of the author (SPEC F20): the place is there before the image, so that nothing moves. */
+.avatar {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+/* As high as the row, so that a name next to an image sits at the same height as the other cells. */
+.commit-row .cell-author {
+  line-height: 24px;
+}
+
+.avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
 }
 
 /* Ref badges (SPEC F3 / US3): one badge per ref, kind selects the look. */
@@ -553,6 +650,10 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 14em;
+  /* The View menu can be higher than a small view. */
+  max-height: 100vh;
+  box-sizing: border-box;
+  overflow-y: auto;
   padding: 4px 0;
   color: var(--vscode-menu-foreground, var(--vscode-foreground));
   background: var(--vscode-menu-background, var(--vscode-editor-background));
@@ -582,8 +683,12 @@ body {
 }
 
 .context-menu button.checkable {
-  padding-left: 24px;
   position: relative;
+}
+
+/* All entries of a menu with check marks start in one line, also those without a check box. */
+.context-menu:has(.checkable) button {
+  padding-left: 24px;
 }
 
 .context-menu button.checkable[aria-checked='true']::before {

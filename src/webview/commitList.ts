@@ -2,8 +2,11 @@
 // with a fixed row height. Keyboard: ArrowUp/ArrowDown/Home/End/PageUp/PageDown move the
 // selection, Enter activates it. The list is DOM only; the index math lives in listModel.ts.
 import { laneCount } from '../core/graphLayout';
+import { DEFAULT_DISPLAY_OPTIONS } from '../core/displayOptions';
 import { DEFAULT_VIEW_OPTIONS, visibleRefs } from '../core/logFilter';
-import type { Commit, GraphRow, Ref, ViewOptions } from '../shared/types';
+import type { ColumnId, Commit, DisplayOptions, GraphRow, Ref, ViewOptions } from '../shared/types';
+import type { Avatars } from './avatar';
+import { relativeTimeFormatter } from './displayModel';
 import { createGraphSvg, graphWidth, isHeadCommit } from './graphRenderer';
 import {
   ROW_HEIGHT,
@@ -32,6 +35,11 @@ export interface CommitListCallbacks {
 
 const PAGE_ROWS = 10;
 
+/** How often the relative dates are brought up to date. */
+const DATE_UPDATE_MS = 60_000;
+
+const relativeTime = relativeTimeFormatter();
+
 /** Formats a Unix timestamp in seconds for the date column. */
 export function formatDate(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toLocaleString(undefined, {
@@ -53,6 +61,10 @@ export class CommitList {
   private workingSelected = false;
   /** Which ref badges are shown (SPEC F10.5). */
   private view: ViewOptions = DEFAULT_VIEW_OPTIONS;
+  /** Which columns are shown, and how the dates look (SPEC F19). */
+  private display: DisplayOptions = DEFAULT_DISPLAY_OPTIONS;
+  /** Runs only while relative dates are shown. */
+  private dateTimer: ReturnType<typeof setInterval> | undefined;
   private frameRequested = false;
   private readonly content: HTMLElement;
   private readonly onScroll = (): void => this.scheduleRender();
@@ -63,6 +75,7 @@ export class CommitList {
 
   constructor(
     private readonly viewport: HTMLElement,
+    private readonly avatars: Avatars,
     private readonly callbacks: CommitListCallbacks,
   ) {
     this.content = viewport.ownerDocument.createElement('div');
@@ -130,6 +143,34 @@ export class CommitList {
     }
   }
 
+  /** Lanes of the graph column; 0 while there is no graph. */
+  get laneCount(): number {
+    return this.lanes;
+  }
+
+  /** Hidden columns, relative dates and avatars; the widths are up to the header. */
+  setDisplay(display: DisplayOptions): void {
+    const { hiddenColumns, relativeDates, gravatar } = this.display;
+    const changed =
+      display.hiddenColumns.join() !== hiddenColumns.join() ||
+      display.relativeDates !== relativeDates ||
+      display.gravatar !== gravatar;
+    this.display = display;
+    if (!changed) {
+      return;
+    }
+    clearInterval(this.dateTimer);
+    this.dateTimer =
+      display.relativeDates && this.shows('date')
+        ? setInterval(() => this.updateDates(), DATE_UPDATE_MS)
+        : undefined;
+    this.render();
+  }
+
+  private shows(column: ColumnId): boolean {
+    return !this.display.hiddenColumns.includes(column);
+  }
+
   /** Scrolls the row at this position (the working tree row counts) into view. */
   ensureVisible(index: number): void {
     const top = index * ROW_HEIGHT;
@@ -159,6 +200,7 @@ export class CommitList {
   }
 
   dispose(): void {
+    clearInterval(this.dateTimer);
     this.viewport.removeEventListener('scroll', this.onScroll);
     this.viewport.removeEventListener('keydown', this.onKeyDown);
     this.viewport.removeEventListener('click', this.onClick);
@@ -215,16 +257,15 @@ export class CommitList {
     }
     row.style.transform = 'translateY(0px)';
     row.style.height = `${ROW_HEIGHT}px`;
-    if (this.lanes > 0) {
-      const graph = doc.createElement('span');
-      graph.className = 'cell cell-graph';
-      graph.style.width = `${graphWidth(this.lanes)}px`;
-      row.appendChild(graph);
+    if (this.showsGraph()) {
+      row.appendChild(this.graphCell(doc));
     }
     row.appendChild(this.textCell(doc, 'cell cell-message', 'Working tree changes'));
-    row.appendChild(this.textCell(doc, 'cell cell-author', ''));
-    row.appendChild(this.textCell(doc, 'cell cell-date', ''));
-    row.appendChild(this.textCell(doc, 'cell cell-hash', ''));
+    for (const column of ['author', 'date', 'hash'] as const) {
+      if (this.shows(column)) {
+        row.appendChild(this.textCell(doc, `cell cell-${column}`, ''));
+      }
+    }
     return row;
   }
 
@@ -244,10 +285,8 @@ export class CommitList {
     row.style.transform = `translateY(${position * ROW_HEIGHT}px)`;
     row.style.height = `${ROW_HEIGHT}px`;
 
-    if (this.lanes > 0) {
-      const graph = doc.createElement('span');
-      graph.className = 'cell cell-graph';
-      graph.style.width = `${graphWidth(this.lanes)}px`;
+    if (this.showsGraph()) {
+      const graph = this.graphCell(doc);
       const graphRow = this.graphRows[index];
       if (graphRow !== undefined) {
         graph.appendChild(createGraphSvg(doc, graphRow, this.lanes, isHeadCommit(commit)));
@@ -272,10 +311,56 @@ export class CommitList {
     message.appendChild(doc.createTextNode(commit.subject));
     row.appendChild(message);
 
-    row.appendChild(this.textCell(doc, 'cell cell-author', commit.author));
-    row.appendChild(this.textCell(doc, 'cell cell-date', formatDate(commit.authorDate)));
-    row.appendChild(this.textCell(doc, 'cell cell-hash', commit.hash.slice(0, 7)));
+    if (this.shows('author')) {
+      const author = this.textCell(doc, 'cell cell-author', commit.author);
+      if (this.avatars.enabled) {
+        author.prepend(this.avatars.createSlot(commit.authorEmail));
+      }
+      row.appendChild(author);
+    }
+    if (this.shows('date')) {
+      const { relativeDates } = this.display;
+      const full = formatDate(commit.authorDate);
+      const text = relativeDates ? relativeTime(commit.authorDate, Date.now()) : full;
+      const date = this.textCell(doc, 'cell cell-date', text);
+      if (relativeDates) {
+        date.title = full;
+      }
+      row.appendChild(date);
+    }
+    if (this.shows('hash')) {
+      row.appendChild(this.textCell(doc, 'cell cell-hash', commit.hash.slice(0, 7)));
+    }
     return row;
+  }
+
+  /** Brings the relative dates up to date in place, so that nothing else of the rows changes. */
+  private updateDates(): void {
+    const now = Date.now();
+    for (const row of this.content.children) {
+      const position = row instanceof HTMLElement ? Number(row.dataset.index) : NaN;
+      const commit = this.isWorkingRow(position)
+        ? undefined
+        : this.commits[position - this.offset()];
+      const cell = row.querySelector('.cell-date');
+      if (commit !== undefined && cell !== null) {
+        const text = relativeTime(commit.authorDate, now);
+        if (cell.textContent !== text) {
+          cell.textContent = text;
+        }
+      }
+    }
+  }
+
+  private showsGraph(): boolean {
+    return this.lanes > 0 && this.shows('graph');
+  }
+
+  /** An empty graph cell; its automatic width counts until the user sets one (styles.css). */
+  private graphCell(doc: Document): HTMLElement {
+    const cell = this.textCell(doc, 'cell cell-graph', '');
+    cell.style.width = `${graphWidth(this.lanes)}px`;
+    return cell;
   }
 
   private textCell(doc: Document, className: string, text: string): HTMLElement {

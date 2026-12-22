@@ -2,7 +2,7 @@
 // filterModel.ts; this file reads and writes the controls only.
 import { DEFAULT_FILTER, swapRefs } from '../core/logFilter';
 import type { LogFilter, SearchField, ViewOptions } from '../shared/types';
-import { showContextMenu } from './contextMenu';
+import { showContextMenu, type MenuItem } from './contextMenu';
 import {
   canClear,
   fieldsOf,
@@ -44,6 +44,8 @@ export interface FilterBarCallbacks {
   onPickRefs(): void;
   /** An entry of the View menu was toggled. */
   onView(view: ViewOptions): void;
+  /** The entries for columns, dates and avatars, which follow those of the view options. */
+  displayItems(): MenuItem[];
 }
 
 function pressed(button: HTMLButtonElement): boolean {
@@ -195,17 +197,16 @@ export class FilterBar {
   private showViewMenu(): void {
     const { view, path } = this.callbacks.current();
     const box = this.el.view.getBoundingClientRect();
-    showContextMenu(
-      this.el.view.ownerDocument,
-      box.left,
-      box.bottom,
-      viewMenuEntries(view, path).map((entry) => ({
-        label: entry.label,
-        checked: entry.checked,
-        disabled: entry.disabled,
-        separated: entry.separated,
-        run: () => this.callbacks.onView(entry.toggle(this.callbacks.current().view)),
-      })),
-    );
+    const items = viewMenuEntries(view, path).map((entry) => ({
+      label: entry.label,
+      checked: entry.checked,
+      disabled: entry.disabled,
+      separated: entry.separated,
+      run: () => this.callbacks.onView(entry.toggle(this.callbacks.current().view)),
+    }));
+    showContextMenu(this.el.view.ownerDocument, box.left, box.bottom, [
+      ...items,
+      ...this.callbacks.displayItems(),
+    ]);
   }
 }
