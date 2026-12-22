@@ -873,7 +873,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - Messages leave each page one after the other; Tauri commands can overtake each other.
 - `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code. The script is also in the bundle (`Contents/Resources/historian`) and then starts the app it belongs to.
 - The menu "View" zooms the pages (`Cmd++`, `Cmd+-`, `Cmd+0`; 50 to 200 %). `src-tauri/src/zoom.rs` applies one level to all windows and stores it in `zoom.json` next to `trust.json`. No page takes part, so the views get no new permission.
-- `.github/workflows/publish-app.yml` builds a universal `.dmg` for tags `app-v<version>`. The version of the app (`tauri.conf.json`, `Cargo.toml`) is independent of the extension. `minimumSystemVersion` is 14.5: the pages need Safari 17.5 (`light-dark()`).
+- `.github/workflows/publish-app.yml` builds a universal `.dmg` and a Windows installer for tags `app-v<version>`. The version of the app (`tauri.conf.json`, `Cargo.toml`) is independent of the extension. `minimumSystemVersion` is 14.5: the pages need Safari 17.5 (`light-dark()`).
 - The app ends with its last window, and also after a start that opened none (its message was closed, or no folder was chosen). At the end Rust stops the Git processes that still run (`Processes::stop_all`), but not an external diff tool. A second start hands its arguments to the running app.
 - `view_open` runs one at a time: Tauri knows a window only after it was created, and two calls for one label would create two.
 - `src/app/host/diffWindow.ts`: the newest request wins, also if an older one takes longer to read. The page gets its content after its `ready`, so it is there again after a reload.
@@ -897,6 +897,17 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - External diff tools (`src/core/diffTools.ts`, `src/app/host/diffTools.ts`): the window offers the known tools that are installed (in `PATH` or as an app) and those that the Git configuration defines. The choice is a setting of the app; the Git configuration is not changed. `git difftool` gets the path of the tool with `-c`, so that a tool without a command in `PATH` works too. The command for an editor first removes the variables that Git sets for the tool; it would keep them, with the network off (`protocol.allow=never`). If the Git configuration defines the chosen tool, nothing is passed.
 - A double-click in a repository without trust shows the internal diff, whatever the default is.
 
+### Windows
+
+- Paths have `/` in the pages, as on the other systems. `src-tauri/src/paths.rs` converts them and removes the prefix `\\?\` of real paths; `src/app/shims/path.ts` knows drives and shares (`C:/`, `//server/share`).
+- Git is `git.exe` from an absolute folder in `PATH`, as in the extension (`git_program.rs`). Each call runs in a job object (`process_group.rs`), because `cmd\git.exe` is only a wrapper: ending it alone would leave Git and its shells running. The process starts suspended, so that no child is missing in the job. The job does not end what is left when a call is done (the file system monitor of Git).
+- WebView2 has its own process for the keyboard, so the menu does not see its keys while a page has the focus. `shortcuts.rs` gets them from WebView2 and runs the menu item on the main thread. A new menu item with a key has to be added there.
+- Diff tools: an `.exe`, or a shell script such as `code` of VS Code. Never a `.cmd`: `cmd.exe` would interpret the names of the compared files. The macOS paths of the tool table are skipped: `/Applications` would be a folder in the root of a drive, which every user can create.
+- After the start, the app leaves the folder it was started in, because Windows locks the current folder of a process.
+- A driver that cannot tell the real path of a file (some RAM disks) gets the full path instead.
+- `src-tauri/tauri.windows.conf.json`: NSIS installer for the current user, without administrator rights. It installs WebView2 if it is missing or older than 123 (`light-dark()`).
+- `hist.exe` (`src-tauri/src/bin/hist.rs`, feature `hist`, only in the Windows bundle) starts the app from cmd, PowerShell and Git Bash. Not a `.cmd`: `cmd.exe` interprets `&` in file names and looks for `git` in the repository first. Not a `.ps1`: Windows PowerShell does not run scripts by default. The installer does not change `PATH`.
+
 ### Security
 
 - Only the window `settings` can change settings, and it never shows content of a repository. It chooses a tool by name; paths and commands come from the table in `diffTools.ts` or from the Git configuration.
@@ -917,11 +928,11 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - Writing actions (their file access has to become asynchronous).
 - Text input and confirmations of the writing actions.
 - Started from Finder, the app has the short `PATH` of macOS; it adds the folders of Homebrew at the end, for diff tools. Git is the one found first.
-- Built and tested on macOS only. Not notarized: the app has an ad-hoc signature until the Apple secrets exist (PUBLISHING.md).
+- Built and tested on macOS and Windows (x64), not on Linux. Not notarized: the app has an ad-hoc signature until the Apple secrets exist (PUBLISHING.md). The Windows installer is not signed.
 
 ### Tests
 
-- Vitest: `test/unit/app.test.ts`, `test/unit/appQuestions.test.ts`, `test/unit/appSettings.test.ts`, `test/unit/appFiles.test.ts`. Rust: `cargo test` in `src-tauri/`.
+- Vitest: `test/unit/app.test.ts`, `test/unit/appPath.test.ts`, `test/unit/appQuestions.test.ts`, `test/unit/appSettings.test.ts`, `test/unit/appFiles.test.ts`. Rust: `cargo test` in `src-tauri/`.
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
 - `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`). Their windows must stay visible: WebKit draws nothing in a covered window, so do not run them next to the VS Code tests.
 - `settings.test.mjs` starts without a diff tool, chooses one (a fake) and other settings, and starts again with stored ones. The menu item is not covered: a page cannot use the menu.

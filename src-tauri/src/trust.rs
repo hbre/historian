@@ -11,6 +11,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::files::replace_file;
+use crate::paths;
 
 /// The answers by real repository root; a repository without an entry was never asked about.
 pub struct TrustStore {
@@ -32,7 +33,7 @@ impl TrustStore {
     }
 
     pub fn answer(&self, repo: &Path) -> Option<bool> {
-        let repo = repo.canonicalize().ok()?;
+        let repo = paths::real(repo).ok()?;
         self.answers.lock().unwrap().get(&repo).copied()
     }
 
@@ -43,7 +44,7 @@ impl TrustStore {
 
     /// If the file cannot be written, a "no" still counts until the app ends, a "yes" does not.
     fn set(&self, repo: &Path, trusted: bool) -> io::Result<()> {
-        let repo = repo.canonicalize()?;
+        let repo = paths::real(repo)?;
         let mut answers = self.answers.lock().unwrap();
         let mut changed = answers.clone();
         changed.insert(repo.clone(), trusted);
@@ -82,7 +83,8 @@ fn ask(app: &AppHandle, repo: &Path) -> bool {
              folder.\n\nWithout trust you can \
              still see the log and the diffs between commits, but not the changes in the working \
              tree or the external diff.",
-            printable(repo)
+            // Spelled as the system does; the page uses `/`.
+            printable(&paths::real(repo).unwrap_or_else(|_| repo.to_owned()))
         ))
         .title("Do you trust this repository?")
         .kind(MessageDialogKind::Warning)

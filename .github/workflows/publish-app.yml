@@ -1,8 +1,8 @@
 name: Publish app
 
-# Pushing a tag app-v<version> builds the standalone app for macOS and creates a
-# GitHub release with the .dmg. The extension has its own tags (publish.yml).
-# Started by hand, it only builds; the .dmg is then an artifact of the run.
+# Pushing a tag app-v<version> builds the standalone app for macOS and Windows and
+# creates a GitHub release with the .dmg and the installer. The extension has its own tags (publish.yml).
+# Started by hand, it only builds; the files are then artifacts of the run.
 on:
   push:
     tags:
@@ -94,9 +94,49 @@ jobs:
           path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: npm ci
+
+      # The Tauri build script needs dist-app/
+      - run: node esbuild.app.mjs --production
+
+      - run: cargo test --locked --features hist --manifest-path src-tauri/Cargo.toml
+
+      - run: npm run app:build
+
+      - name: Check the installed app
+        shell: pwsh
+        run: |-
+          $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          Start-Process -Wait $setup -ArgumentList /S
+          $app = "$env:LOCALAPPDATA\Historian"
+          if (-not (Test-Path "$app\historian.exe")) { throw 'historian.exe is missing' }
+          & "$app\hist.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw 'hist.exe failed' }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: historian-windows
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs:
+      - build
+      - windows
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -104,7 +144,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
-          name: historian-dmg
+          pattern: historian-*
+          merge-multiple: true
 
       # "Latest" stays with the extension
       - name: Create the GitHub release
@@ -114,9 +155,9 @@ jobs:
           SIGNED: ${{ needs.build.outputs.signed }}
         run: |-
           {
-            echo "Historian as a standalone app for macOS 14.5 or newer (Apple silicon and Intel)."
+            echo "Historian as a standalone app for macOS 14.5 or newer (Apple silicon and Intel) and Windows 10 or 11 (x64)."
             echo
-            echo "Open the \`.dmg\` and drag Historian to Applications."
+            echo "macOS: open the \`.dmg\` and drag Historian to Applications."
             if [ "$SIGNED" != true ]; then
               echo
               echo "The app is not notarized by Apple, so macOS blocks it at the first start. To allow it, choose \"Open Anyway\" in System Settings > Privacy & Security, or run:"
@@ -126,7 +167,13 @@ jobs:
               echo '```'
             fi
             echo
-            echo "SHA-256: \`$(sha256sum ./*.dmg | cut -d ' ' -f 1)\`"
+            echo "Windows: run the \`-setup.exe\`. It is not signed, so SmartScreen warns: choose \"More info\", then \"Run anyway\"."
+            echo
+            echo "SHA-256:"
+            echo
+            echo '```'
+            sha256sum -- *.dmg *.exe
+            echo '```'
           } >notes.md
-          gh release create "$GITHUB_REF_NAME" ./*.dmg --verify-tag --latest=false \
+          gh release create "$GITHUB_REF_NAME" ./*.dmg ./*.exe --verify-tag --latest=false \
             --title "Historian app ${GITHUB_REF_NAME#app-v}" --notes-file notes.md
