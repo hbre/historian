@@ -47,13 +47,15 @@ The Marketplace requires a unique display name and a unique extension name acros
 
 ## Standalone app
 
-`.github/workflows/publish-app.yml` builds a `.dmg` for Apple silicon and Intel and an installer for Windows (x64), and creates a GitHub release with both when a tag `app-v<version>` is pushed. The release is not marked as "Latest"; that stays with the extension. Started by hand (Actions → Publish app), the workflow only builds, and the files are artifacts of the run.
+`.github/workflows/publish-app.yml` builds a `.dmg` for Apple silicon and Intel, an installer for Windows (x64), a `.deb` and an AppImage for Linux (x86_64), and creates a GitHub release with them when a tag `app-v<version>` is pushed. The release is not marked as "Latest"; that stays with the extension. Started by hand (Actions → Publish app), the workflow only builds, and the files are artifacts of the run.
 
 1. Once: allow tags `app-v*` in the environment `release` (Settings → Environments → release → Deployment branches and tags). The rule `v*` does not cover them.
 2. Set the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, run `cargo check --manifest-path src-tauri/Cargo.toml` to update `Cargo.lock`, merge to `main`.
 3. Tag `app-v<version>` on `main` and push the tag, then approve the deployment.
 
 `npm run app:dmg` builds the same `.dmg` locally (needs `rustup target add x86_64-apple-darwin`). On Windows, `npm run app:build` builds the installer in `src-tauri/target/release/bundle/nsis/`; it needs Rust and the "Desktop development with C++" of the Visual Studio Build Tools.
+
+On Linux, `npm run app:build` builds the `.deb` and the AppImage (`src-tauri/target/release/bundle/`), and `sh test/app/package.sh <package>` checks each of them without installing it. The first AppImage build downloads its tools from GitHub. The packages need the glibc of the system they were built on or a newer one, so releases are built on Ubuntu 24.04.
 
 ### Signature
 

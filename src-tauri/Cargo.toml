@@ -49,6 +49,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
 
+# The version that Tauri uses: for the keys that its menus cannot express (zoom.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+
 [profile.release]
 codegen-units = 1
 lto = true

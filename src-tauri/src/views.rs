@@ -130,6 +130,17 @@ fn window(app: &AppHandle, label: &str, page: &str) -> tauri::Result<WebviewWind
         builder = builder.initialization_script(std::fs::read_to_string(script)?);
     }
     let window = builder.build()?;
+    #[cfg(target_os = "linux")]
+    {
+        crate::settings::keep_theme(app, None);
+        let handle = app.clone();
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::ThemeChanged(theme) = event {
+                crate::settings::keep_theme(&handle, Some(*theme));
+            }
+        });
+        crate::zoom::connect_keys(&window)?;
+    }
     app.state::<Zoom>().apply(&window)?;
     #[cfg(windows)]
     crate::shortcuts::listen(&window)?;

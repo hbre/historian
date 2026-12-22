@@ -91,6 +91,26 @@ unset HISTORIAN_APP
 check 'script in the app' "cwd=$repo" "$(started "$repo")"
 export HISTORIAN_APP="$saved_app"
 
+# Linux: a program or an AppImage; in the package the script is next to the program
+stub="$HISTORIAN_APP/Contents/MacOS/historian"
+mkdir "$work/usr" "$work/path"
+cp "$project/bin/historian" "$work/usr/historian"
+cp "$stub" "$work/My App.AppImage"
+HISTORIAN_APP="$work/My App.AppImage"
+hist=$work/usr/historian
+check 'program as HISTORIAN_APP' "cwd=$repo" "$(started "$repo")"
+check 'program in the current folder' "cwd=$work
+arg=$repo" "$(HISTORIAN_APP='My App.AppImage' started "$work" "$repo")"
+if [ "$(uname -s)" != Darwin ]; then
+  unset HISTORIAN_APP
+  cp "$stub" "$work/path/historian-app"
+  check 'program in PATH' "cwd=$repo" "$(PATH="$work/path:$PATH" started "$repo")"
+  check 'no program' 1 "$(refused "$repo")"
+  cp "$stub" "$work/usr/historian-app"
+  check 'program next to the script' "cwd=$repo" "$(started "$repo")"
+  export HISTORIAN_APP
+fi
+
 HISTORIAN_APP="$work/none.app"
 check 'missing app' 1 "$(refused "$repo")"
 

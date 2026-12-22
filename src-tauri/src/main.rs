@@ -2,6 +2,8 @@
 //! the TypeScript code that the VS Code extension uses too; it runs in an invisible window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod appimage;
 mod files;
 mod git;
 mod git_program;
@@ -93,6 +95,15 @@ fn on_menu_item(app: &AppHandle, item: &str) {
             app.state::<Views>()
                 .notify_host(HostEvent::ChangeTrust { label });
         }
+        // Only Linux has these two; elsewhere the items of the system do it.
+        menu::CLOSE_WINDOW => {
+            let window = views::focused(app).and_then(|label| app.get_webview_window(&label));
+            if let Some(window) = window {
+                // Fails only if the window is gone.
+                let _ = window.close();
+            }
+        }
+        menu::QUIT => app.exit(0),
         _ => zoom::on_menu_item(app, item),
     }
 }
@@ -143,6 +154,8 @@ fn main() {
     // Before any thread is started.
     #[cfg(target_os = "macos")]
     extend_path();
+    #[cfg(target_os = "linux")]
+    appimage::prepare();
     let builder = tauri::Builder::default();
     // Must be the first plugin: a second start hands its arguments over and ends. A test build
     // must not end up in the app that the user has open.
@@ -203,6 +216,8 @@ fn main() {
             app.manage(Arc::new(git::Processes::new(Arc::clone(&trust))));
             app.manage(trust);
             let cwd = std::env::current_dir().unwrap_or_default();
+            #[cfg(target_os = "linux")]
+            appimage::enter();
             // A test build is always an instance of its own, so it opens the second log itself.
             #[cfg(feature = "probe")]
             if let Ok(second) = std::env::var("HISTORIAN_PROBE_SECOND") {

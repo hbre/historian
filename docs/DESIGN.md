@@ -964,7 +964,7 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 
 - `test/unit/l10n.test.ts`: for every entry of `LANGUAGES` all keys, the same placeholders and exactly the plural forms of the language; `package.nls*.json` against `package.json`; the `enum` against `LANGUAGES`; choice of language and dates; hostile values. The types are checked with `@ts-expect-error` (`npm run typecheck`).
 - `test/ui/language.test.mjs` starts VS Code with `historian.language: de`: texts of the page, menus, operation bar, a pick list and two confirmations, also that nothing is cut off at 1065 and 560 px, except the title of the author at 560 px, as that column gives way first. On Linux the system is German, so that `auto` shows English texts with German dates. It changes the setting while two logs are open, and while a question is open (`app.changeSettings` of the driver). All other tests run in English: a fresh VS Code has no language pack.
-- App: `test/unit/appPages.test.ts` builds the pages in all languages (no text of their own in the templates, no placeholder left) and compares the keys and placeholders in `src-tauri/src/` with the catalog. `test/app/language.test.mjs` starts the real app: language of the system, a chosen one in every window, and a change while a log, a diff and the settings are open. A test build prints the menu bar and the question about trust (`HISTORIAN_PROBE_NATIVE`), which no page can read. `driver.mjs` sets the language of the system for each start (`-AppleLanguages`), so the other tests are in English on every computer.
+- App: `test/unit/appPages.test.ts` builds the pages in all languages (no text of their own in the templates, no placeholder left) and compares the keys and placeholders in `src-tauri/src/` with the catalog. `test/app/language.test.mjs` starts the real app: language of the system, a chosen one in every window, and a change while a log, a diff and the settings are open. A test build prints the menu bar and the question about trust (`HISTORIAN_PROBE_NATIVE`), which no page can read. `driver.mjs` sets the language of the system for each start (`-AppleLanguages`; on Linux the locale, which must be installed for another language than English), so the other tests are in English on every computer.
 
 ## Standalone app (prototype)
 
@@ -989,7 +989,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - Messages leave each page one after the other; Tauri commands can overtake each other.
 - `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code. The script is also in the bundle (`Contents/Resources/historian`) and then starts the app it belongs to.
 - The menu "View" zooms the pages (`Cmd++`, `Cmd+-`, `Cmd+0`; 50 to 200 %). `src-tauri/src/zoom.rs` applies one level to all windows and stores it in `zoom.json` next to `trust.json`. No page takes part, so the views get no new permission.
-- `.github/workflows/publish-app.yml` builds a universal `.dmg` and a Windows installer for tags `app-v<version>`. The version of the app (`tauri.conf.json`, `Cargo.toml`) is independent of the extension. `minimumSystemVersion` is 14.5: the pages need Safari 17.5 (`light-dark()`).
+- `.github/workflows/publish-app.yml` builds a universal `.dmg`, a Windows installer, a `.deb` and an AppImage for tags `app-v<version>`. The version of the app (`tauri.conf.json`, `Cargo.toml`) is independent of the extension. `minimumSystemVersion` is 14.5: the pages need Safari 17.5 (`light-dark()`).
 - The app ends with its last window, and also after a start that opened none (its message was closed, or no folder was chosen). At the end Rust stops the Git processes that still run (`Processes::stop_all`), but not an external diff tool. A second start hands its arguments to the running app.
 - `view_open` runs one at a time: Tauri knows a window only after it was created, and two calls for one label would create two.
 - `src/app/host/diffWindow.ts`: the newest request wins, also if an older one takes longer to read. The page gets its content after its `ready`, so it is there again after a reload.
@@ -1025,6 +1025,17 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - `src-tauri/tauri.windows.conf.json`: NSIS installer for the current user, without administrator rights. It installs WebView2 if it is missing or older than 123 (`light-dark()`).
 - `hist.exe` (`src-tauri/src/bin/hist.rs`, feature `hist`, only in the Windows bundle) starts the app from cmd, PowerShell and Git Bash. Not a `.cmd`: `cmd.exe` interprets `&` in file names and looks for `git` in the repository first. Not a `.ps1`: Windows PowerShell does not run scripts by default. The installer does not change `PATH`.
 
+### Linux
+
+- `src-tauri/tauri.linux.conf.json` is merged into `tauri.conf.json`. The program is called `historian-app`, so that `/usr/bin/historian` can be the script `bin/historian`. The `.deb` needs WebKitGTK 2.44 (`light-dark()`).
+- Tauri has no function for "Minimize", "Maximize", "Close Window" and "Quit" with GTK 3; the items would always be disabled. There is no menu "Window", and "File" has its own "Close Window" (`Ctrl+W`) and "Quit" (`Ctrl+Q`).
+- A menu item has one key, named by its place on a US keyboard. `zoom.rs` therefore reads the zoom keys from the GTK window: `+`, `=` and `-` of any keyboard layout and the number pad.
+- GTK has one color theme for the whole app, and every new window without a theme sets it back to that of the system. `settings::keep_theme` sets the chosen one again, also after a change of the system.
+- AppImage (`src-tauri/src/appimage.rs`): it starts the app in its mounted folder, with variables that lead to its libraries.
+  - The app goes to the folder of the user (`OWD`, or `PWD` if it was unpacked because there is no FUSE) until the start is read or handed to the running app, then back: the WebKit inside finds its other programs only from there.
+  - Git and the diff tools get an environment without the paths of the AppImage. With its `LD_LIBRARY_PATH` or `PYTHONHOME`, a tool such as Meld would not start.
+  - `GTK_THEME`, which the AppImage sets, is removed; it would win over the settings. `APPIMAGE_GTK_THEME` still counts.
+
 ### Security
 
 - Only the window `settings` can change settings, and it never shows content of a repository. It chooses a tool by name; paths and commands come from the table in `diffTools.ts` or from the Git configuration.
@@ -1045,13 +1056,15 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - Writing actions (their file access has to become asynchronous).
 - Text input and confirmations of the writing actions.
 - Started from Finder, the app has the short `PATH` of macOS; it adds the folders of Homebrew at the end, for diff tools. Git is the one found first.
-- Built and tested on macOS and Windows (x64), not on Linux. Not notarized: the app has an ad-hoc signature until the Apple secrets exist (PUBLISHING.md). The Windows installer is not signed.
+- Built and tested on macOS, Windows (x64) and Linux (x86_64, X11); not with Wayland and not on ARM Linux. Not notarized: the app has an ad-hoc signature until the Apple secrets exist (PUBLISHING.md). The Windows installer is not signed.
 
 ### Tests
 
 - Vitest: `test/unit/app.test.ts`, `test/unit/appPath.test.ts`, `test/unit/appQuestions.test.ts`, `test/unit/appSettings.test.ts`, `test/unit/appFiles.test.ts`, `test/unit/appPages.test.ts`. Rust: `cargo test` in `src-tauri/`, after `node esbuild.app.mjs`.
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
-- `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`). Their windows must stay visible: WebKit draws nothing in a covered window, so do not run them next to the VS Code tests.
+- `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`). On macOS their windows must stay visible: WebKit draws nothing in a covered window, so do not run them next to the VS Code tests. On Linux every start has a virtual display of its own (`xvfb-run`), so they run at the same time and do not disturb the desktop.
 - `settings.test.mjs` starts without a diff tool, chooses one (a fake) and other settings, and starts again with stored ones. The menu item is not covered: a page cannot use the menu.
 - `zoom.test.mjs` opens a window with a stored zoom. The menu items are not covered: a page cannot use the menu.
+- `keys.test.mjs` (Linux only) presses real keys on a German keyboard and uses the menu (`keys.sh`, `xdotool`).
+- `package.sh <package>` (Linux only) starts a finished `.deb` or AppImage with `bin/historian`: folder of the start, environment of Git, second start.
 - `dialogs.test.mjs` uses the quick picks with two windows of one repository. `trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust. `windows.test.mjs` covers a start that fails, the one diff window and the end of the running Git processes.

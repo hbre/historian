@@ -385,3 +385,25 @@ Paths with drives and shares, Git with its children in a job object, no console 
 ### [x] T47 Installer and terminal commands for Windows
 
 NSIS installer in the GitHub release next to the `.dmg`, `hist` for cmd, PowerShell and Git Bash (PUBLISHING.md).
+
+### [x] T48 The app on Linux
+
+Menu, zoom keys, color theme and the environment of the AppImage (DESIGN "Standalone app", "Linux"). `npm run app:build` builds a `.deb` and an AppImage; `scripts/install-linux-deps.sh` installs what the build and the tests need. The tests of the app run in virtual displays, a new one presses real keys.
+
+### [x] T49 Packages and terminal command for Linux
+
+`.deb` and AppImage in the GitHub release (`publish-app.yml`), a check of the finished packages, the tests of the app in `ci.yml`. `bin/historian` finds the installed program, the build of the repository or an AppImage (PUBLISHING.md).
+
+### [ ] T50 Wayland
+
+The app has only run with X11 so far. GTK and WebKitGTK support Wayland, so first find out what really differs:
+
+- Run the page tests (`test/app/*.test.mjs`) in a compositor without a screen (for example `weston` or `sway`). `keys.sh` and `package.sh` use `xdotool`, which needs X11; the key test needs another tool, for example `wtype`.
+- Check by hand with GNOME and KDE:
+  - Bringing a window to the front: a second start with a path, and a new diff in the open diff window. Wayland may only mark the window in the task bar; then the activation token of the second start has to reach the running app, which the single-instance plugin does not pass on.
+  - Copying a hash and a path, also with a compositor without the data control protocol.
+  - The icon in the task bar: the app ID of the windows has to match the name of the `.desktop` file (`Historian.desktop`, program `historian-app`).
+  - Fractional scaling, and NVIDIA drivers (empty windows of WebKitGTK).
+- Until then, `GDK_BACKEND=x11 historian` should start the app with XWayland; check it and add it to the README.
+
+Done when the page tests also pass with Wayland, and the differences are fixed or recorded in DESIGN "Standalone app", "Linux".

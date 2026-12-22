@@ -81,3 +81,26 @@ jobs:
       # Packaging must not break unnoticed; nothing is published
       - if: runner.os == 'Linux'
         run: npm run package
+
+  # The standalone app; on macOS its windows need a real screen, so its tests run only here
+  app-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: sh scripts/install-linux-deps.sh
+
+      # For the test with a German system
+      - run: sudo locale-gen de_AT.UTF-8
+
+      - run: npm ci
+
+      # The Tauri build script needs dist-app/
+      - run: node esbuild.app.mjs --production
+
+      - run: npm run app:test

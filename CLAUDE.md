@@ -30,7 +30,7 @@ pre-commit install
 pre-commit run --all-files
 ```
 
-Standalone app (prototype, needs Rust): `npm run app:build` (bundle in `src-tauri/target/release/bundle/`; an app on macOS, an installer on Windows), `npm run app:test` (Rust tests and the test build for `test/app/probe.js`).
+Standalone app (prototype, needs Rust): `npm run app:build` (bundle in `src-tauri/target/release/bundle/`; an app on macOS, an installer on Windows, a `.deb` and an AppImage on Linux), `npm run app:test` (Rust tests, then the tests in `test/app/` with a test build). On Linux run `sh scripts/install-linux-deps.sh` once.
 
 UI tests: `node scripts/ui-remote.mjs [name ...]` runs them on a Linux host, without windows on this computer. The hosts `LX_REMOTE_PRIO` and `LX_REMOTE_FALLBACK` are in `.env`, which is not in Git; never write their names into the repository.
 

@@ -1,6 +1,7 @@
 // The language of the real app: that of the system, a chosen one, and a change while windows are
 // open. A test build prints the menu bar and the question about trust, which no page can read.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
@@ -25,10 +26,18 @@ beforeEach(() => {
 });
 after(remove);
 
-// The language of the system can only be set there, and the menu bar is that of macOS.
+const LINUX = process.platform === 'linux';
+// The language of the system can only be set there. On Linux its locale has to be installed.
 const MACOS = { skip: process.platform !== 'darwin' };
+const GERMAN_SYSTEM = {
+  skip: LINUX
+    ? !/^de_AT\.utf-?8$/im.test(execFileSync('locale', ['-a'], { encoding: 'utf8' }))
+    : MACOS.skip,
+};
+// The menu bars below are those of macOS and Linux.
+const NOT_WINDOWS = { skip: process.platform === 'win32' };
 
-const ENGLISH_MENU = [
+const ENGLISH_MACOS = [
   'Historian',
   'Historian > About Historian',
   'Historian > Settings…',
@@ -58,7 +67,7 @@ const ENGLISH_MENU = [
   'Repository',
   'Repository > Change Trust…',
 ];
-const GERMAN_MENU = [
+const GERMAN_MACOS = [
   'Historian',
   'Historian > Über Historian',
   'Historian > Einstellungen…',
@@ -88,8 +97,52 @@ const GERMAN_MENU = [
   'Repository',
   'Repository > Vertrauen ändern…',
 ];
+const ENGLISH_LINUX = [
+  'File',
+  'File > Close Window',
+  'File > Quit Historian',
+  'Edit',
+  'Edit > Undo',
+  'Edit > Redo',
+  'Edit > Cut',
+  'Edit > Copy',
+  'Edit > Paste',
+  'Edit > Select All',
+  'View',
+  'View > Actual Size',
+  'View > Zoom In',
+  'View > Zoom Out',
+  'Repository',
+  'Repository > Change Trust…',
+  'Repository > Settings…',
+  'Help',
+  'Help > About Historian',
+];
+const GERMAN_LINUX = [
+  'Ablage',
+  'Ablage > Fenster schließen',
+  'Ablage > Historian beenden',
+  'Bearbeiten',
+  'Bearbeiten > Widerrufen',
+  'Bearbeiten > Wiederholen',
+  'Bearbeiten > Ausschneiden',
+  'Bearbeiten > Kopieren',
+  'Bearbeiten > Einsetzen',
+  'Bearbeiten > Alles auswählen',
+  'Darstellung',
+  'Darstellung > Originalgröße',
+  'Darstellung > Vergrößern',
+  'Darstellung > Verkleinern',
+  'Repository',
+  'Repository > Vertrauen ändern…',
+  'Repository > Einstellungen…',
+  'Hilfe',
+  'Hilfe > Über Historian',
+];
+const ENGLISH_MENU = LINUX ? ENGLISH_LINUX : ENGLISH_MACOS;
+const GERMAN_MENU = LINUX ? GERMAN_LINUX : GERMAN_MACOS;
 
-test('without a choice the app has the language of the system', MACOS, async () => {
+test('without a choice the app has the language of the system', GERMAN_SYSTEM, async () => {
   const german = await start({ script: 'languageStartProbe.js', system: 'de-AT' });
   assert.equal(german.language, 'de');
   assert.equal(german.refresh, 'Aktualisieren');
@@ -109,7 +162,7 @@ test('a system in a language without texts gets English, with its own dates', MA
 
 test(
   'with a chosen language every window, the menu bar and the dialogs have it',
-  MACOS,
+  NOT_WINDOWS,
   async () => {
     writeFileSync(settingsFile, JSON.stringify({ language: 'de' }));
     const result = await start({ script: 'languageProbe.js' });
@@ -184,7 +237,7 @@ test('an error before the first window is in the chosen language', async () => {
 
 test(
   'a change counts at once in all windows, the menu bar and the stored settings',
-  MACOS,
+  NOT_WINDOWS,
   async () => {
     const result = await start({ script: 'languageChangeProbe.js' });
     assert.deepEqual(result['menu.en'], ENGLISH_MENU);

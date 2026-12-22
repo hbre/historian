@@ -1,7 +1,8 @@
 name: Publish app
 
-# Pushing a tag app-v<version> builds the standalone app for macOS and Windows and
-# creates a GitHub release with the .dmg and the installer. The extension has its own tags (publish.yml).
+# Pushing a tag app-v<version> builds the standalone app for macOS, Windows and Linux
+# and creates a GitHub release with the .dmg, the installer, the .deb and the AppImage. The extension
+# has its own tags (publish.yml).
 # Started by hand, it only builds; the files are then artifacts of the run.
 on:
   push:
@@ -132,11 +133,48 @@ jobs:
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
 
+  linux:
+    # The oldest system that the packages support: they need its glibc or a newer one
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - run: sh scripts/install-linux-deps.sh
+
+      - run: npm ci
+
+      - run: npm run app:build
+
+      - name: Check the packages
+        run: |-
+          for package in src-tauri/target/release/bundle/deb/*.deb \
+            src-tauri/target/release/bundle/appimage/*.AppImage; do
+            sh test/app/package.sh "$package"
+          done
+
+      # The artifact would keep the folders of the two packages
+      - run: |-
+          mkdir packages
+          cp src-tauri/target/release/bundle/deb/*.deb \
+            src-tauri/target/release/bundle/appimage/*.AppImage packages/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: historian-linux
+          path: packages/*
+          if-no-files-found: error
+
   release:
     if: github.ref_type == 'tag'
     needs:
       - build
       - windows
+      - linux
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -155,7 +193,7 @@ jobs:
           SIGNED: ${{ needs.build.outputs.signed }}
         run: |-
           {
-            echo "Historian as a standalone app for macOS 14.5 or newer (Apple silicon and Intel) and Windows 10 or 11 (x64)."
+            echo "Historian as a standalone app for macOS 14.5 or newer (Apple silicon and Intel), Windows 10 or 11 (x64) and Linux (x86_64, Ubuntu 24.04 or newer and similar)."
             echo
             echo "macOS: open the \`.dmg\` and drag Historian to Applications."
             if [ "$SIGNED" != true ]; then
@@ -169,11 +207,13 @@ jobs:
             echo
             echo "Windows: run the \`-setup.exe\`. It is not signed, so SmartScreen warns: choose \"More info\", then \"Run anyway\"."
             echo
+            echo "Linux: install the \`.deb\` with \`sudo apt install ./Historian_*.deb\`, or make the AppImage executable and start it."
+            echo
             echo "SHA-256:"
             echo
             echo '```'
-            sha256sum -- *.dmg *.exe
+            sha256sum -- *.dmg *.exe *.deb *.AppImage
             echo '```'
           } >notes.md
-          gh release create "$GITHUB_REF_NAME" ./*.dmg ./*.exe --verify-tag --latest=false \
+          gh release create "$GITHUB_REF_NAME" ./*.dmg ./*.exe ./*.deb ./*.AppImage --verify-tag --latest=false \
             --title "Historian app ${GITHUB_REF_NAME#app-v}" --notes-file notes.md

@@ -51,6 +51,8 @@ pub enum GitError {
 /// `git <args>` without the inherited variables that would redirect it to another repository.
 fn git_command(args: &[String], cwd: &str) -> Command {
     let mut command = Command::new(git_program());
+    #[cfg(target_os = "linux")]
+    crate::appimage::clean_environment(&mut command);
     command
         .args(args)
         .current_dir(cwd)
