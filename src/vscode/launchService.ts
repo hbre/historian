@@ -11,6 +11,7 @@ import {
   type PendingLaunch,
 } from '../core/launchRequest';
 import { describeError, locateTarget, realPath, resolveRequest } from '../core/repository';
+import { t } from '../shared/l10n';
 
 /** What the service needs from the editor. */
 export interface LaunchHost {
@@ -44,7 +45,7 @@ export class LaunchService {
       ...this.host.workspaceFolders(),
     ];
     if (candidates.length === 0) {
-      this.host.showError('Open a folder or file of a Git repository to show its log.');
+      this.host.showError(t('open.noFolder'));
       return;
     }
     for (const [index, candidate] of candidates.entries()) {
@@ -64,7 +65,7 @@ export class LaunchService {
   /** `historian.showFileLog`: the history of one file or folder. */
   async showFileLog(target: string | undefined): Promise<void> {
     if (target === undefined) {
-      this.host.showError('Select a local file or folder to show its log.');
+      this.host.showError(t('open.noFile'));
       return;
     }
     try {
@@ -83,7 +84,7 @@ export class LaunchService {
    */
   async handleUri(uriPath: string, query: string): Promise<void> {
     if (uriPath !== '/log') {
-      this.host.showError(`Historian does not know the link "${uriPath}".`);
+      this.host.showError(t('link.unknown', { link: uriPath }));
       return;
     }
     const parsed = parseLaunchUri(query);

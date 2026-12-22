@@ -1,24 +1,44 @@
-// The language of the log view (ACCEPTANCE iteration 6, SPEC F21). All other tests run in English,
+// The language of the interface (ACCEPTANCE iteration 6, SPEC F21). All other tests run in English,
 // the language of VS Code without a language pack.
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { after, before, describe, test } from 'node:test';
-import { chooseOption, chooseView, viewState } from './controls.mjs';
-import { createSandbox, launch, until, withScreenshot } from './driver.mjs';
-import { openLogOfFile } from './helpers.mjs';
+import { after, afterEach, before, describe, test } from 'node:test';
+import { chooseOption, chooseView, openViewMenu, viewState } from './controls.mjs';
+import { createSandbox, git, gitFails, launch, until, withScreenshot } from './driver.mjs';
+import {
+  commitOf,
+  fileMenu,
+  openLogOfFile,
+  operationBar,
+  operationInGit,
+  reloadLog,
+  selectCommit,
+  waitForBar,
+} from './helpers.mjs';
 
 const sandbox = createSandbox();
 let app;
+let repo;
 let log;
 /** The log of another repository, open next to the first one. */
 let other;
 const ui = (body) => withScreenshot(() => app, body);
 
 before(async () => {
-  const repo = sandbox.repo();
-  app = await launch(sandbox, repo, { settings: { 'historian.language': 'de' } });
+  repo = sandbox.repo();
+  // Without the side bars, so that the width of the window is nearly the width of the log.
+  app = await launch(sandbox, repo, {
+    settings: {
+      'historian.language': 'de',
+      'chat.disableAIFeatures': true,
+      'workbench.secondarySideBar.defaultVisibility': 'hidden',
+    },
+  });
   log = await app.openLog(/^repo$/);
   other = await openLogOfFile(app, join(sandbox.repo('other'), 'README.md'), /^other$/);
+  await app.clearNotifications();
+  await app.press('Mod+B');
 });
 
 after(async () => {
@@ -61,6 +81,36 @@ async function pageIs(view, expected) {
   assert.deepEqual(await page(view), expected);
 }
 
+/** Sets the size of the window in CSS pixels, without one back to its own size. */
+function resize(width, height) {
+  return width === undefined
+    ? app.session.send('Emulation.clearDeviceMetricsOverride')
+    : app.session.send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor: 0,
+        mobile: false,
+      });
+}
+
+/** Texts of the page that do not fit into their element, or that reach out of the window. */
+function cutOff(view) {
+  return view.run((doc) => {
+    const { clientWidth } = doc.documentElement;
+    const shown = [
+      ...doc.querySelectorAll(
+        'button, select, label, #status, .column-label, .detail-label, .operation-text',
+      ),
+    ].filter((element) => element.getBoundingClientRect().width > 0);
+    return shown
+      .filter((element) => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0)
+      .concat(shown.filter((element) => element.getBoundingClientRect().right > clientWidth))
+      .map((element) => element.id || element.textContent);
+  });
+}
+
+const names = (entries) => entries.map((entry) => entry.label);
+
 const GERMAN = {
   lang: 'de',
   refresh: 'Aktualisieren',
@@ -71,6 +121,11 @@ const GERMAN = {
 const ENGLISH = { lang: 'en', refresh: 'Refresh', hint: 'Reload the log', status: 'commits' };
 
 describe('language', () => {
+  afterEach(async () => {
+    await resize();
+    await app.dismiss(log);
+  });
+
   test(
     'the setting chooses the language of texts and dates',
     ui(async () => {
@@ -80,15 +135,164 @@ describe('language', () => {
   );
 
   test(
+    'menus, list header and detail area are German and fit into a narrow window',
+    ui(async () => {
+      await app.workbench.click('.tab', /^Log: repo$/);
+      assert.deepEqual(await log.texts('.column-label'), [
+        'Graph',
+        'Nachricht',
+        'Autor',
+        'Datum',
+        'Hash',
+      ]);
+      const hash = commitOf(repo, 'Extend app.txt');
+      await selectCommit(log, hash);
+      await until('the labels of the details', async () =>
+        (await log.texts('.detail-label')).includes('Enthalten in'),
+      );
+      assert.deepEqual((await log.texts('.detail-label')).slice(0, 4), [
+        'Commit',
+        'Eltern',
+        'Autor',
+        'Datum',
+      ]);
+      assert.deepEqual(await log.texts('.file-header'), ['1 geänderte Datei']);
+
+      for (const [width, height] of [
+        [1065, 700],
+        [560, 700],
+      ]) {
+        await resize(width, height);
+        await until('the new width', () =>
+          log.run((doc, wide) => {
+            const { innerWidth } = doc.defaultView;
+            return innerWidth < wide && innerWidth > wide - 100;
+          }, width),
+        );
+        assert.deepEqual(await cutOff(log), [], `at ${width} px`);
+
+        assert.deepEqual(names(await log.openCommitMenu(hash)), [
+          'Mit Arbeitsverzeichnis vergleichen',
+          'Hash kopieren',
+          'Nachricht kopieren',
+          'Commit-Infos kopieren',
+          'Ganzen Commit extern vergleichen',
+          'Auschecken (getrennt)',
+          'Neuer Branch hier…',
+          'Neuer Worktree hier…',
+          'Cherry-Pick auf main…',
+          'Revert…',
+          'Reset von main auf diesen Commit…',
+          'Neues Tag hier…',
+        ]);
+        assert.deepEqual(await cutOff(log), [], `the menu of a commit at ${width} px`);
+        await app.dismiss(log);
+
+        assert.deepEqual(names(await fileMenu(log, 'src/app.txt')), [
+          'Diff (intern)',
+          'Diff (extern)',
+          'Datei in dieser Version öffnen',
+          'Pfad kopieren',
+          'Log dieser Datei anzeigen',
+          'Diese Version speichern unter…',
+          'Mit Arbeitsdatei vergleichen',
+          'Arbeitsdatei öffnen',
+          'Im Explorer anzeigen',
+        ]);
+        assert.deepEqual(await cutOff(log), [], `the menu of a file at ${width} px`);
+        await app.dismiss(log);
+
+        assert.ok(names(await openViewMenu(log)).includes('Nur erster Eltern-Commit'));
+        assert.deepEqual(await cutOff(log), [], `the View menu at ${width} px`);
+        await app.dismiss(log);
+      }
+    }),
+  );
+
+  test(
+    'a stopped cherry-pick and its confirmation are German',
+    ui(async () => {
+      git(repo, 'switch', '-q', '-c', 'work', 'v0.1');
+      gitFails(repo, 'cherry-pick', commitOf(repo, 'Feature: extended'));
+      await reloadLog(log);
+      await waitForBar(log);
+      const bar = await operationBar(log);
+      assert.match(
+        bar.text,
+        /^Ein Cherry-Pick ist nicht abgeschlossen\. 1 Datei hat ungelöste Konflikte\./,
+      );
+      assert.deepEqual(names(bar.buttons), [
+        'Quellcodeverwaltung öffnen',
+        'Fortsetzen',
+        'Überspringen',
+        'Abbrechen',
+      ]);
+      assert.deepEqual(await cutOff(log), []);
+
+      await log.click('#operation-bar button', 'Abbrechen');
+      const dialog = await app.dialog();
+      assert.equal(dialog.message, 'Den Cherry-Pick abbrechen?');
+      assert.match(dialog.detail, /einschließlich der eigenen Konfliktlösungen:\nfeature\.txt$/);
+      // "Cancel" comes from VS Code, which runs in English here.
+      assert.deepEqual(dialog.buttons, ['Cherry-Pick abbrechen', 'Cancel']);
+      await app.answerDialog('Cherry-Pick abbrechen');
+      await app.notification(/^Historian: Der Cherry-Pick wurde abgebrochen\.$/);
+      await waitForBar(log, false);
+      assert.ok(!operationInGit(repo, 'CHERRY_PICK_HEAD'));
+      assert.equal(git(repo, 'status', '--porcelain'), '');
+      git(repo, 'switch', '-q', 'main');
+      await reloadLog(log);
+    }),
+  );
+
+  test(
+    'the answer to a question counts although the language changed while it was open',
+    ui(async () => {
+      const target = git(repo, 'rev-parse', 'main~1');
+      const readme = join(repo, 'README.md');
+      writeFileSync(readme, 'my edit\n');
+      await until('the menu for main', async () => {
+        const entries = names(await log.openCommitMenu(target));
+        if (entries.includes('Reset von main auf diesen Commit…')) return true;
+        await app.dismiss(log);
+        return false;
+      });
+      await log.chooseMenu('Reset von main auf diesen Commit…');
+      await app.quickInput(/^Reset von main auf /);
+      assert.deepEqual(await app.quickPickLabels(), ['Mixed', 'Soft', 'Hard']);
+      await app.choose(/^Reset von main auf /, 'Hard');
+      const dialog = await app.dialog();
+      assert.equal(
+        dialog.message,
+        `Reset von main auf ${target.slice(0, 8)} (hard) ausführen? Dabei gehen Daten verloren.`,
+      );
+      assert.match(dialog.detail, /1 Datei verliert ihren Inhalt:\nREADME\.md/);
+      assert.deepEqual(dialog.buttons, ['Reset', 'Stash, dann Reset', 'Cancel']);
+
+      app.changeSettings({ 'historian.language': 'en' });
+      await until('the page in English', async () => (await page(log)).lang === 'en');
+      await app.answerDialog('Stash, dann Reset');
+
+      await app.notification(/^Historian: Reset main \(hard\) from /);
+      assert.equal(git(repo, 'rev-parse', 'main'), target);
+      assert.equal(readFileSync(readme, 'utf8').trim(), git(repo, 'show', 'main:README.md'));
+      assert.match(git(repo, 'stash', 'show', '-p', 'stash@{0}'), /^\+my edit$/m);
+
+      app.changeSettings({ 'historian.language': 'de' });
+      await until('the page in German', async () => (await page(log)).lang === 'de');
+      await log.loaded();
+    }),
+  );
+
+  test(
     'a change counts in all open logs and keeps the filter and the view options',
     ui(async () => {
       await app.workbench.click('.tab', /^Log: repo$/);
       await chooseOption(log, 'scope', 'Aktueller', 'current');
       await log.loaded();
-      const before = await viewState(log);
-      await chooseView(log, 'No merges');
+      assert.equal((await viewState(log))['Keine Merges'], false);
+      await chooseView(log, 'Keine Merges');
       await log.loaded();
-      assert.equal(before['No merges'], false);
 
       app.changeSettings({ 'historian.language': 'en' });
 

@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { captureFailure, git, until } from './driver.mjs';
 
-/** The warning of every refused action ends in this text (src/vscode/trust.ts). */
+/** The warning of every refused action ends in this text (`restricted.*` in the catalog). */
 export const RESTRICTED = 'in Restricted Mode (the workspace is not trusted, or the repository';
 export const EXTERNAL_REFUSED = new RegExp(
   `^Historian: The external diff tool is not available ${escape(RESTRICTED)}`,

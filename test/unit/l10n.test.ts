@@ -161,6 +161,10 @@ describe('texts of all languages', () => {
       for (const names of text === undefined ? [] : forms(text)) {
         expect(names, key).toEqual(expected);
       }
+      // The form for many shows the number wherever the English one does.
+      if (typeof english !== 'string' && typeof text === 'object') {
+        expect(placeholders(text.other), key).toEqual(placeholders(english.other));
+      }
     }
   });
 
@@ -169,7 +173,6 @@ describe('texts of all languages', () => {
     for (const [key, text] of Object.entries<Text>(LANGUAGES[tag].texts)) {
       if (typeof text !== 'string') {
         expect(Object.keys(text).sort(), key).toEqual(categories);
-        expect(placeholders(text.other), key).toContain('count');
       }
     }
   });

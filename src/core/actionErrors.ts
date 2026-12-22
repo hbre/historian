@@ -1,6 +1,8 @@
 // Typed errors of the writing actions. `message` is meant for the user; `gitMessage` keeps what
 // Git said (SPEC G3).
 
+import { t } from '../shared/l10n';
+
 export class ActionError extends Error {
   constructor(
     message: string,
@@ -27,7 +29,7 @@ export class IgnoredInTheWay extends ActionError {
     readonly files: readonly string[],
     gitMessage: string,
   ) {
-    super(`Ignored files would be overwritten: ${files.join(', ')}`, gitMessage);
+    super(t('action.ignoredInTheWay', { files: files.join(', ') }), gitMessage);
   }
 }
 
@@ -38,7 +40,7 @@ export class CheckedOutElsewhere extends ActionError {
     readonly worktree: string,
     gitMessage = '',
   ) {
-    super(`"${branch}" is checked out in the worktree "${worktree}".`, gitMessage);
+    super(t('branch.checkedOutElsewhere', { branch, path: worktree }), gitMessage);
   }
 }
 
@@ -48,7 +50,7 @@ export class NotMerged extends ActionError {
     readonly branch: string,
     gitMessage = '',
   ) {
-    super(`"${branch}" is not fully merged.`, gitMessage);
+    super(t('branch.unmerged', { branch }), gitMessage);
   }
 }
 
@@ -59,10 +61,7 @@ export class LeaseRejected extends ActionError {
     readonly branch: string,
     gitMessage: string,
   ) {
-    super(
-      `"${branch}" on "${remote}" has moved since the last fetch. Fetch and try again.`,
-      gitMessage,
-    );
+    super(t('branch.delete.leaseRejected', { branch, remote }), gitMessage);
   }
 }
 
@@ -72,14 +71,14 @@ export type OperationKind = 'cherry-pick' | 'revert' | 'merge' | 'rebase';
 /** A merge, rebase, cherry-pick or revert is in progress; the action is refused (SPEC F16.4). */
 export class OperationInProgress extends ActionError {
   constructor(readonly operation: OperationKind) {
-    super(`A ${operation} is in progress. Finish or abort it first.`);
+    super(`${t(`operation.inProgress.${operation}`)} ${t('operation.finishFirst')}`);
   }
 }
 
 /** The working tree or index has changes to tracked files; "apply without committing" needs none. */
 export class DirtyWorkingTree extends ActionError {
   constructor(readonly files: readonly string[]) {
-    super('The working tree or index has changes to tracked files. Commit or stash them first.');
+    super(t('action.dirty'));
   }
 }
 
@@ -100,12 +99,7 @@ export class ApplyConflict extends ActionError {
      */
     readonly changed: readonly string[] = files,
   ) {
-    super(
-      stopped
-        ? `The ${operation} stopped because of conflicts.`
-        : `The ${operation} has conflicts. Nothing is left to continue or abort; undo it instead.`,
-      gitMessage,
-    );
+    super(t(stopped ? `apply.conflict.${operation}` : `undo.conflict.${operation}`), gitMessage);
   }
 }
 
@@ -115,7 +109,7 @@ export class EmptyResult extends ActionError {
     readonly operation: 'cherry-pick' | 'revert',
     gitMessage: string,
   ) {
-    super(`The ${operation} would change nothing.`, gitMessage);
+    super(t(`apply.empty.${operation}`), gitMessage);
   }
 }
 
@@ -125,18 +119,14 @@ export class UnresolvedFiles extends ActionError {
     readonly files: readonly string[],
     gitMessage = '',
   ) {
-    super(`${String(files.length)} file(s) still have unresolved conflicts.`, gitMessage);
+    super(t('apply.unresolved', { count: files.length }), gitMessage);
   }
 }
 
 /** Every given commit is part of the current branch already; nothing is applied (SPEC F14.4). */
 export class AlreadyOnBranch extends ActionError {
   constructor(readonly hashes: readonly string[]) {
-    super(
-      hashes.length === 1
-        ? 'The commit is already part of the current branch.'
-        : 'The commits are already part of the current branch.',
-    );
+    super(t('apply.alreadyOnBranch', { count: hashes.length }));
   }
 }
 
@@ -150,9 +140,11 @@ export class ConfirmationRequired extends ActionError {
     readonly hashes: readonly string[],
   ) {
     super(
-      confirmation === 'mergeCommit'
-        ? 'A merge commit is applied relative to its first parent. Confirm to continue.'
-        : 'The commit is not part of the current branch. Confirm to continue.',
+      t(
+        confirmation === 'mergeCommit'
+          ? 'apply.merge.unconfirmed'
+          : 'apply.notOnBranch.unconfirmed',
+      ),
     );
   }
 }
@@ -166,10 +158,7 @@ export class ResetConfirmationRequired extends ActionError {
     readonly commits: number,
     readonly files: readonly string[],
   ) {
-    super(
-      `The reset would lose ${String(commits)} commit(s) and ${String(files.length)} file(s). ` +
-        'Confirm to continue.',
-    );
+    super(t('reset.unconfirmed', { commits, files: files.length }));
   }
 }
 
@@ -179,7 +168,7 @@ export class HeadMoved extends ActionError {
     readonly expected: string,
     readonly actual: string,
   ) {
-    super('The current branch has moved in the meantime. Try again.');
+    super(t('action.headMoved'));
   }
 }
 
@@ -189,7 +178,7 @@ export class TagExists extends ActionError {
     readonly tag: string,
     gitMessage = '',
   ) {
-    super(`The tag "${tag}" exists already.`, gitMessage);
+    super(t('tag.exists', { tag }), gitMessage);
   }
 }
 
@@ -200,7 +189,7 @@ export class RemoteTagDiffers extends ActionError {
     readonly tag: string,
     gitMessage = '',
   ) {
-    super(`"${tag}" on "${remote}" points to another object and is not overwritten.`, gitMessage);
+    super(t('tag.remoteDiffers', { tag, remote }), gitMessage);
   }
 }
 
@@ -211,18 +200,14 @@ export class RemoteTagMoved extends ActionError {
     readonly tag: string,
     gitMessage: string,
   ) {
-    super(`"${tag}" on "${remote}" has changed since it was looked up. Try again.`, gitMessage);
+    super(t('tag.remoteChanged', { tag, remote }), gitMessage);
   }
 }
 
 /** The repository has no remote of that name, or none at all (SPEC F18.2). */
 export class NoRemote extends ActionError {
   constructor(readonly remote?: string) {
-    super(
-      remote === undefined
-        ? 'This repository has no remote.'
-        : `This repository has no remote named "${remote}".`,
-    );
+    super(remote === undefined ? t('remote.none') : t('remote.unknown', { remote }));
   }
 }
 

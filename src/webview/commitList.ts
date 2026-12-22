@@ -4,6 +4,7 @@
 import { laneCount } from '../core/graphLayout';
 import { DEFAULT_DISPLAY_OPTIONS } from '../core/displayOptions';
 import { DEFAULT_VIEW_OPTIONS, visibleRefs } from '../core/logFilter';
+import { t } from '../shared/l10n';
 import type { ColumnId, Commit, DisplayOptions, GraphRow, Ref, ViewOptions } from '../shared/types';
 import type { Avatars } from './avatar';
 import { formatDate, relativeTime } from './dates';
@@ -73,7 +74,7 @@ export class CommitList {
     viewport.appendChild(this.content);
     viewport.tabIndex = 0;
     viewport.setAttribute('role', 'listbox');
-    viewport.setAttribute('aria-label', 'Commits');
+    viewport.setAttribute('aria-label', t('list.commits'));
     viewport.addEventListener('scroll', this.onScroll);
     viewport.addEventListener('keydown', this.onKeyDown);
     viewport.addEventListener('click', this.onClick);
@@ -250,7 +251,7 @@ export class CommitList {
     if (this.showsGraph()) {
       row.appendChild(this.graphCell(doc));
     }
-    row.appendChild(this.textCell(doc, 'cell cell-message', 'Working tree changes'));
+    row.appendChild(this.textCell(doc, 'cell cell-message', t('list.workingTree')));
     for (const column of ['author', 'date', 'hash'] as const) {
       if (this.shows(column)) {
         row.appendChild(this.textCell(doc, `cell cell-${column}`, ''));

@@ -16,6 +16,7 @@ import {
   realpathSync,
 } from 'node:fs';
 import { isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
+import { t } from '../shared/l10n';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import {
   ActionError,
@@ -23,6 +24,7 @@ import {
   IgnoredInTheWay,
   LeaseRejected,
   NotMerged,
+  OperationInProgress,
   WouldOverwrite,
 } from './actionErrors';
 import {
@@ -133,7 +135,7 @@ const FULL_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 export function assertHash(sha: string): string {
   if (!FULL_HASH.test(sha)) {
-    throw new ActionError(`"${sha}" is not a full commit hash.`);
+    throw new ActionError(t('commit.notFull', { commit: sha }));
   }
   return sha;
 }
@@ -200,10 +202,10 @@ export function assertFree(path: string): void {
     entries = readdirSync(path);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    throw new ActionError(`"${path}" cannot be used as a worktree folder.`, messageOf(error));
+    throw new ActionError(t('worktree.unusable', { path }), messageOf(error));
   }
   if (entries.length > 0) {
-    throw new ActionError(`The folder "${path}" is not empty.`);
+    throw new ActionError(t('worktree.notEmpty', { path }));
   }
 }
 
@@ -219,7 +221,7 @@ function trackingIn(
     .filter((name) => remoteBranch.startsWith(`${name}/`))
     .sort((a, b) => b.length - a.length)[0];
   if (remote === undefined || remote.symref !== undefined || prefix === undefined) {
-    throw new ActionError(`"${remoteBranch}" is not a remote branch.`);
+    throw new ActionError(t('branch.notRemote', { branch: remoteBranch }));
   }
   const localName = remoteBranch.slice(prefix.length + 1);
   const local = refs.find((ref) => ref.kind === 'local' && ref.name === localName);
@@ -284,7 +286,7 @@ export class GitActions {
    * Rejects what Git would not accept as a new branch name, and what it would expand (`@{-1}`).
    */
   async assertNewBranchName(name: string): Promise<void> {
-    const invalid = new ActionError(`"${name}" is not a valid branch name.`);
+    const invalid = new ActionError(t('branch.invalid', { branch: name }));
     if (name === '' || name.startsWith('-') || name.includes('@{') || name === 'HEAD') {
       throw invalid;
     }
@@ -296,15 +298,12 @@ export class GitActions {
     }
     const branches = (await this.refs()).filter((ref) => ref.kind === 'local');
     if (branches.some((ref) => ref.name === name)) {
-      throw new ActionError(`A branch named "${name}" already exists.`);
+      throw new ActionError(t('branch.exists', { branch: name }));
     }
     // On a case-insensitive file system both would share one ref file.
     const other = branches.find((ref) => collidesInCase(ref.name, name));
     if (other !== undefined && (await this.ignoresCase())) {
-      throw new ActionError(
-        `"${name}" differs only in case from the branch "${other.name}", which this file ` +
-          'system cannot tell apart.',
-      );
+      throw new ActionError(t('branch.differsInCase', { branch: name, other: other.name }));
     }
   }
 
@@ -357,10 +356,7 @@ export class GitActions {
         const target = refspec.startsWith('^') ? '' : (refspec.split(':')[1] ?? '');
         if (target === '' || target.startsWith('refs/remotes/')) continue;
         if (writesBranchesOrTags(target)) {
-          throw new ActionError(
-            `Fetch is not run: the refspec "${refspec}" of "${remote}" overwrites local ` +
-              'branches or tags. Fetch in a terminal if that is intended.',
-          );
+          throw new ActionError(t('fetch.refspec', { refspec, remote }));
         }
         // Pruning would delete local refs of that namespace, e.g. notes.
         prune = false;
@@ -413,7 +409,7 @@ export class GitActions {
    */
   async addWorktree(path: string, source: WorktreeSource): Promise<{ branch: string }> {
     if (!isAbsolute(path)) {
-      throw new ActionError(`The worktree path must be absolute: "${path}"`);
+      throw new ActionError(t('worktree.relativePath', { path }));
     }
     assertFree(path);
     const { args, branch } = await this.prepareWorktree(path, source);
@@ -432,7 +428,7 @@ export class GitActions {
   private async mainWorktree(): Promise<Worktree> {
     const [main] = await this.worktrees();
     if (main === undefined) {
-      throw new ActionError('Git lists no worktree.');
+      throw new ActionError(t('worktree.none'));
     }
     return main;
   }
@@ -465,7 +461,7 @@ export class GitActions {
         const { branch } = source;
         const refs = await this.refs();
         if (!refs.some((ref) => ref.kind === 'local' && ref.name === branch)) {
-          throw new ActionError(`There is no local branch "${branch}".`);
+          throw new ActionError(t('branch.missing', { branch }));
         }
         const tree = (await this.worktrees()).find((t) => t.branch === branch);
         if (tree !== undefined) {
@@ -512,10 +508,10 @@ export class GitActions {
     if (badge.kind === 'branch') {
       local = locals.find((ref) => ref.name === badge.name);
       if (local === undefined) {
-        throw new ActionError(`There is no local branch "${badge.name}".`);
+        throw new ActionError(t('branch.missing', { branch: badge.name }));
       }
       if (trees.some((t) => t.branch === badge.name && samePath(t.path, this.root))) {
-        throw new ActionError(`"${badge.name}" is the current branch.`);
+        throw new ActionError(t('branch.delete.current', { branch: badge.name }));
       }
       const { upstream, upstreamRemote } = local;
       if (upstreamRemote !== '.') {
@@ -524,7 +520,7 @@ export class GitActions {
     } else {
       tracking = refs.find((ref) => ref.kind === 'remote' && ref.name === badge.name);
       if (tracking === undefined || tracking.symref !== undefined) {
-        throw new ActionError(`"${badge.name}" is not a remote branch.`);
+        throw new ActionError(t('branch.notRemote', { branch: badge.name }));
       }
       const { refName } = tracking;
       const followers = locals.filter((ref) => ref.upstream === refName);
@@ -560,7 +556,7 @@ export class GitActions {
       candidates.remote = { ...remote, preselected };
     }
     if (candidates.local === undefined && candidates.remote === undefined) {
-      throw new ActionError(candidates.localBlocked ?? 'There is nothing to delete.');
+      throw new ActionError(candidates.localBlocked ?? t('branch.delete.nothing'));
     }
     return candidates;
   }
@@ -581,7 +577,7 @@ export class GitActions {
         (ref) => ref.kind === 'remote' && ref.name === selection.remote && !ref.symref,
       );
       if (tracking === undefined) {
-        throw new ActionError(`There is no remote branch "${selection.remote}".`);
+        throw new ActionError(t('branch.missingRemote', { branch: selection.remote }));
       }
       remote = await this.remoteBranch(tracking, refs);
       deleted.add(tracking.refName);
@@ -591,7 +587,7 @@ export class GitActions {
     if (selection.local !== undefined) {
       local = refs.find((ref) => ref.kind === 'local' && ref.name === selection.local);
       if (local === undefined) {
-        throw new ActionError(`There is no local branch "${selection.local}".`);
+        throw new ActionError(t('branch.missing', { branch: selection.local }));
       }
       const blocked = this.localBlocked(local.name, trees, await this.bareHead(trees));
       if (blocked !== undefined) {
@@ -604,7 +600,7 @@ export class GitActions {
       }
     }
     if (deleted.size === 0) {
-      throw new ActionError('Nothing is selected.');
+      throw new ActionError(t('branch.delete.nothingSelected'));
     }
 
     const head = await this.tip('HEAD');
@@ -668,26 +664,23 @@ export class GitActions {
       now.worktree?.ignored.some((file) => !plan.worktree?.ignored.includes(file)) === true ||
       now.lostCommits > plan.lostCommits
     ) {
-      throw new ActionError('The branches have changed in the meantime. Try again.');
+      throw new ActionError(t('branch.delete.changed'));
     }
     const name = now.local?.branch ?? now.remote?.name ?? '';
     if (isUnmerged(now) && confirmed.unmerged !== true) {
       throw new NotMerged(name);
     }
     if (now.remote?.isDefault === true && confirmed.defaultBranch !== true) {
-      throw new ActionError(
-        `"${now.remote.name}" is the default branch of "${now.remote.remote}".`,
-      );
+      const { name: branch, remote } = now.remote;
+      throw new ActionError(t('branch.default', { branch, remote }));
     }
     if (now.worktree !== undefined) {
       if (confirmed.worktree !== true) {
-        throw new ActionError(`"${name}" is checked out in "${now.worktree.path}".`);
+        throw new ActionError(t('worktree.inUse', { branch: name, path: now.worktree.path }));
       }
       if (now.worktree.changed.length > 0) {
-        throw new ActionError(
-          `The worktree "${now.worktree.path}" has changes and is not removed:\n` +
-            now.worktree.changed.join('\n'),
-        );
+        const { path, changed } = now.worktree;
+        throw new ActionError([t('worktree.remove.hasChanges', { path }), ...changed].join('\n'));
       }
     }
 
@@ -701,15 +694,15 @@ export class GitActions {
       }
       // Once more right before: `-D` would take new commits with it.
       if ((await this.tip(`refs/heads/${now.local.branch}`)) !== now.local.sha) {
-        throw new ActionError(`"${now.local.branch}" has changed in the meantime.`);
+        throw new ActionError(t('branch.delete.localChanged', { branch: now.local.branch }));
       }
       await this.write(writes.deleteBranch(now.local.branch, !now.local.merged));
     } catch (error) {
       const typed = typedError(error, now.local.branch);
       if (now.remote === undefined) throw typed;
+      const names = { remoteBranch: now.remote.name, branch: now.local.branch };
       throw new ActionError(
-        `"${now.remote.name}" was deleted on the remote, but the local branch ` +
-          `"${now.local.branch}" was not:\n${messageOf(typed)}`,
+        `${t('branch.delete.remoteOnly', names)}\n${messageOf(typed)}`,
         messageOf(error),
       );
     }
@@ -723,18 +716,16 @@ export class GitActions {
   ): string | undefined {
     const holding = trees.filter((tree) => tree.branch === branch);
     if (holding.some((tree) => samePath(tree.path, this.root))) {
-      return `"${branch}" is the current branch.`;
+      return t('branch.delete.current', { branch });
     }
     if (branch === bareHead) {
-      return `"${branch}" is the HEAD branch of the bare repository.`;
+      return t('branch.delete.bareHead', { branch });
     }
     const [main] = trees;
     if (main !== undefined && holding.includes(main)) {
-      return `"${branch}" is checked out in the main worktree "${main.path}".`;
+      return t('branch.delete.mainWorktree', { branch, path: main.path });
     }
-    return holding.length > 1
-      ? `"${branch}" is checked out in several worktrees. Remove them first.`
-      : undefined;
+    return holding.length > 1 ? t('branch.delete.severalWorktrees', { branch }) : undefined;
   }
 
   /** The HEAD branch of a bare main repository, which `worktree list` does not tell. */
@@ -755,7 +746,7 @@ export class GitActions {
     trees: readonly Worktree[],
   ): Promise<WorktreeToRemove> {
     if (tree.locked !== undefined) {
-      throw new ActionError(`The worktree "${tree.path}" is locked. ${tree.locked}`.trim());
+      throw new ActionError(`${t('worktree.locked', { path: tree.path })} ${tree.locked}`.trim());
     }
     // Removing the folder would take a worktree inside it along.
     const nested = trees.find((other) => {
@@ -763,7 +754,7 @@ export class GitActions {
       return inside !== '' && !inside.startsWith(`..`) && !isAbsolute(inside);
     });
     if (nested !== undefined) {
-      throw new ActionError(`The worktree "${tree.path}" contains another one: "${nested.path}".`);
+      throw new ActionError(t('worktree.contains', { path: tree.path, inner: nested.path }));
     }
     if (!existsSync(tree.path)) {
       return { path: tree.path, changed: [], ignored: [] };
@@ -790,7 +781,7 @@ export class GitActions {
     }
     const [match] = matches;
     if (match === undefined || matches.length > 1) {
-      throw new ActionError(`Cannot tell which remote branch "${tracking.name}" stands for.`);
+      throw new ActionError(t('branch.delete.ambiguous', { branch: tracking.name }));
     }
     const head = refs.find((ref) => ref.name === `${match.remote}/HEAD`);
     // Without `<remote>/HEAD` the default branch is unknown; assume the usual names.
@@ -854,7 +845,7 @@ export class GitActions {
         const { branch } = target;
         const refs = await this.refs();
         if (!refs.some((ref) => ref.kind === 'local' && ref.name === branch)) {
-          throw new ActionError(`There is no local branch "${branch}".`);
+          throw new ActionError(t('branch.missing', { branch }));
         }
         const other = (await this.worktrees()).find(
           (tree) => tree.branch === branch && !samePath(tree.path, this.root),
@@ -894,7 +885,7 @@ export class GitActions {
       const partial = await own();
       if (partial === undefined) throw error;
       throw new ActionError(
-        `Stashing failed. What was stashed is kept in the stash (${partial.sha.slice(0, 8)}).`,
+        `${t('stash.failed')} ${t('stash.kept', { commit: partial.sha.slice(0, 8) })}`,
         messageOf(error),
       );
     }
@@ -910,8 +901,7 @@ export class GitActions {
       const reason = await this.restoreStash(sha);
       if (reason === undefined) throw error;
       throw new ActionError(
-        `${messageOf(error)}\n\nYour changes were not completely restored; they are kept in the stash ` +
-          `(${sha.slice(0, 8)}).`,
+        `${messageOf(error)}\n\n${t('switch.failedStashKept', { commit: sha.slice(0, 8) })}`,
         reason,
       );
     }
@@ -932,12 +922,10 @@ export class GitActions {
         if (!(error instanceof GitFailed && /conflicts in index/i.test(error.stderr))) throw error;
         await this.write(writes.stashApply(sha, false));
         // What was only staged exists nowhere else, so the entry stays.
-        return 'The files are restored, but not what was staged.';
+        return t('stash.withoutIndex');
       }
     } catch (error) {
-      return error instanceof GitFailed && error.stderr !== ''
-        ? error.stderr
-        : 'The stashed changes conflict with the files in the working tree.';
+      return error instanceof GitFailed && error.stderr !== '' ? error.stderr : t('stash.conflict');
     }
     await this.dropStash(sha).catch(() => undefined);
     return undefined;
@@ -962,7 +950,7 @@ export class GitActions {
     for (const [file, operation] of OPERATION_FILES) {
       const path = (await this.read(gitPath(file))).replace(/\n$/, '');
       if (existsSync(resolve(this.root, path))) {
-        throw new ActionError(`A ${operation} is in progress. Finish or abort it first.`);
+        throw new OperationInProgress(operation);
       }
     }
   }

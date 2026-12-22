@@ -884,10 +884,11 @@ t('status.commits', { count: commits.length });
 
 - **Keys** are flat strings `<area>.<what>` in camelCase. `<area>` is the place in the interface (`toolbar`, `status`, `reset`), not the file. A tooltip has the key of its control with `.hint`. A variant is a third part named after the value it stands for, so that the key can be built: `` t(`operation.stopped.${kind}`) `` is checked by the compiler like any other key. A table with keys instead of texts has the type `PlainKey` (texts without placeholders).
 - **Placeholders** are `{name}`. Their names and the need to pass them come from the English text at compile time; a missing or misspelled one does not compile. Values are inserted in one pass: `{path}` or `$&` in a file name stays what it is.
-- **Plurals**: an object with one text per plural form of the language (`Intl.PluralRules`), chosen by the value `count`. `other` always exists. A text with two numbers becomes two sentences or a text without a plural.
+- **Plurals**: an object with one text per plural form of the language (`Intl.PluralRules`), chosen by the value `count`. `other` always exists. It has `{count}` where the English one does; `one` may leave the number out ("The commit …"). A text with two numbers becomes two sentences or a text without a plural.
 - **Whole sentences.** Never insert a translated word or join fragments: other languages have another order and other endings. Two buttons or operations with different names get two texts. Whole sentences may follow each other. Lists of names use `listOf(names)` (`Intl.ListFormat`).
 - **`t` returns plain text.** In the pages it goes into `textContent`, `title` or `aria-label`; where HTML is written (`buildHtml`) it is escaped. No text contains HTML.
-- **Never call `t` while a module loads**: the language is not known yet. A constant with texts becomes a function. A button that is compared after the answer is read once into a variable (`const reset = t('reset.button')`), because the language can change while a question is open.
+- **Never call `t` while a module loads**: the language is not known yet. A constant with texts becomes a function.
+- **Buttons are compared by identity, never by their text.** A question with several buttons takes `Button { label, value }` and answers with the `value` (`ActionHost.confirmWith`, `showError`, `showInfo`); `extension.ts` gives VS Code `MessageItem` objects and gets the chosen one back. So the language may change while a question is open, and two buttons may have the same label.
 - A missing text of a translation is taken from English, with the plural rules of English.
 
 ### Choice of the language
@@ -934,28 +935,30 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 | Assertions (`gitArgs.ts`, parsers), console          | For developers; the interface never leads there                               |
 | `bin/tgit`, `bin/historian`                          | Shell scripts without access to the catalog, used next to Git in the terminal |
 | Date fields (`<input type="date">`)                  | Drawn by the browser; the page cannot choose their language                   |
+| "Cancel" in a question, "OK" of a pick list          | Added by VS Code, in its display language                                     |
+| Messages of a stash (`historian: switch to …`)       | Content of the repository, the same for everybody who works in it             |
 
 ### Where the texts are
 
-- `package.json`; `src/extension.ts` (buttons, "Go to…").
+- `package.json` (manifest); `src/extension.ts` (dialogs, messages when a log is opened).
 - `src/vscode/`: `actionController.ts`, `operationFlows.ts`, `detailController.ts`, `diffService.ts`, `launchService.ts`, `logPanel.ts`, `refPicker.ts`, `trust.ts`, `gitContentProvider.ts`, `repositoryView.ts`.
 - `src/core/` (errors that reach the user): `actionErrors.ts`, `gitActions.ts`, `applyActions.ts`, `resetActions.ts`, `tagActions.ts`, `repository.ts`, `launchRequest.ts`, `exec.ts`, `externalGit.ts`, `gitService.ts`, `logFilter.ts` (`dateRange`).
-- `src/webview/`: `main.ts`, `actionMenu.ts`, `operationBar.ts`, `filterBar.ts`, `filterModel.ts`, `displayModel.ts`, `columnHeader.ts`, `detailView.ts`, `detailModel.ts`, `commitList.ts`.
-- `src/app/`: `host/main.ts`, `host/questions.ts`, `host/launch.ts`, `host/diffTools.ts`, `host/gitRunner.ts`, `host/settingsWindow.ts`, `settingsPage/`, `diff/`, `view/quickPick.ts`; `esbuild.app.mjs` (reason for the disabled buttons).
+- `src/webview/`: `main.ts`, `actionMenu.ts`, `operationBar.ts`, `filterModel.ts`, `displayModel.ts`, `columnHeader.ts`, `detailView.ts`, `detailModel.ts`, `commitList.ts`.
+- `src/app/`: `host/main.ts`, `host/questions.ts`, `host/launch.ts`, `host/diffTools.ts`, `host/gitRunner.ts`, `host/settingsWindow.ts`, `settingsPage/`, `diff/`, `view/quickPick.ts`. `esbuild.app.mjs` only names the reason for the disabled buttons (`data-unavailable="app"`); its sentences are in the catalog (`operation.unavailable.app`), like the refusal of the working tree in the app (`restricted.workingTree.app`).
 - `src-tauri/src/`: `main.rs` (menu), `zoom.rs`, `trust.rs`, `files.rs`, `settings.rs`, `git.rs`.
 
 ### German
 
-- "Sie", but preferably without address. Buttons and menu entries in the infinitive.
-- Terms of Git keep their name and get an article: der Commit, der Branch, das Tag, das Remote, der Worktree, der Merge, der Stash, der Index. Compounds with a hyphen: "Remote-Branch", "Commit-Nachricht". Actions too: the button is "Fetch", not "Abrufen", and "Reset" is not "Zurücksetzen". Where a sentence needs a verb: "Fetch ausführen", "Reset durchführen".
-- Working tree: Arbeitsverzeichnis. Staged: vorgemerkt. Parent: Eltern-Commit. Author: Autor. Check out: auschecken. Switch to X: zu X wechseln. Discard: verwerfen.
-- Names in VS Code as in its German language pack: Eingeschränkter Modus, Quellcodeverwaltung, Einstellungen.
+- Without address, neither "Sie" nor "du": "Die Konflikte lösen und dann fortsetzen". Buttons and menu entries in the infinitive.
+- Terms of Git keep their name and get an article: der Commit, der Branch, das Tag, das Remote, der Worktree, der Merge, der Stash, der Index. Compounds with a hyphen: "Remote-Branch", "Commit-Nachricht". Actions too: the button is "Fetch", not "Abrufen", and "Reset" is not "Zurücksetzen". Where a sentence needs a verb: "Fetch ausführen", "Reset ausführen".
+- Working tree: Arbeitsverzeichnis. Staged: gestaget ("gestagete Änderungen", as in VS Code). Untracked: nicht nachverfolgt. Detached: getrennt. Parent: Eltern-Commit. Author: Autor. Check out: auschecken. Switch to X: zu X wechseln. Discard: verwerfen. Undo: rückgängig machen. Diff tool: Diff-Tool.
+- Names in VS Code as in its German language pack: eingeschränkter Modus, Arbeitsbereichsvertrauensstellung, Quellcodeverwaltung, Einstellungen.
 - Quotation marks „…“.
 
 ### Tests
 
 - `test/unit/l10n.test.ts`: for every entry of `LANGUAGES` all keys, the same placeholders and exactly the plural forms of the language; `package.nls*.json` against `package.json`; the `enum` against `LANGUAGES`; choice of language and dates; hostile values. The types are checked with `@ts-expect-error` (`npm run typecheck`).
-- `test/ui/language.test.mjs` starts VS Code with `historian.language: de` and changes the setting while two logs are open (`app.changeSettings` of the driver). All other tests run in English: a fresh VS Code has no language pack.
+- `test/ui/language.test.mjs` starts VS Code with `historian.language: de`: texts of the page, menus, operation bar, a pick list and two confirmations, also that nothing is cut off at 1065 and 560 px. It changes the setting while two logs are open, and while a question is open (`app.changeSettings` of the driver). All other tests run in English: a fresh VS Code has no language pack.
 
 ## Standalone app (prototype)
 

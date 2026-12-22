@@ -332,7 +332,7 @@ Order: T46, T47, T48. The rules for every text are in DESIGN "Localization", the
 
 `src/shared/l10n/`: list of languages, choice of the language, typed catalog, `t`; setting `historian.language`; the way of the language into the log page and the reload of open logs after a change (SPEC F21.2 to F21.5). The manifest with `package.nls.json` and `package.nls.de.json` (F21.6). First texts as a pattern: the markup and the status of the log page, `repository.ts`. Tests: completeness of every translation and of the manifest, compile-time checks, one UI test in German.
 
-### [ ] T47 Texts of the extension and the log view
+### [x] T47 Texts of the extension and the log view
 
 Every other text of `src/core/`, `src/vscode/`, `src/extension.ts` and `src/webview/` into the catalog, with the German translation. Constants with texts become functions, sentences made of fragments become whole ones. UI tests in German for menus, a dialog and a confirmation; README, CHANGELOG, ACCEPTANCE.md for iteration 6.
 

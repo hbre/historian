@@ -21,7 +21,7 @@ import { showContextMenu, type MenuItem } from './contextMenu';
 import { setDateLocale } from './dates';
 import { DetailView } from './detailView';
 import { displayMenuEntries } from './displayModel';
-import { externalDiffEntry, fileMenuEntries, WORKING_TREE_DIR_DIFF } from './detailModel';
+import { externalDiffEntry, fileMenuEntries } from './detailModel';
 import { FilterBar } from './filterBar';
 import { parsePastedHash } from './goToModel';
 import { emptyHistory, stepBack, stepForward, visit, type History } from './history';
@@ -227,7 +227,7 @@ function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
     const next = ref === undefined ? undefined : showLogOf(state.filter, ref);
     if (ref !== undefined && next !== undefined && own.length > 0) {
       items.unshift({
-        label: `Show log of ${ref.name}`,
+        label: t('menu.showLogOf', { ref: ref.name }),
         run: () => changeFilter(next),
       });
     }
@@ -238,20 +238,20 @@ function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
   }
   const items: MenuItem[] = [
     {
-      label: 'Compare with working tree',
+      label: t('menu.compareWorkingTree'),
       run: () => requestDetail(compareWorktree(state, hash)),
     },
-    { label: 'Copy hash', run: () => post({ type: 'copy', text: hash }) },
+    { label: t('menu.copyHash'), run: () => post({ type: 'copy', text: hash }) },
     {
-      label: 'Copy message',
+      label: t('menu.copyMessage'),
       run: () => post({ type: 'copyCommitInfo', hashes: copyTargets(hash), what: 'message' }),
     },
     {
-      label: 'Copy commit info',
+      label: t('menu.copyCommitInfo'),
       run: () => post({ type: 'copyCommitInfo', hashes: copyTargets(hash), what: 'all' }),
     },
     {
-      label: 'Compare entire commit externally',
+      label: t('menu.compareCommit'),
       run: () => post({ type: 'compareCommit', hash }),
     },
   ];
@@ -259,7 +259,7 @@ function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
   if (state.selected.length === 2 && detail.status === 'ready') {
     const { left, right } = detail;
     items.push({
-      label: 'Compare selected commits externally',
+      label: t('menu.compareSelected'),
       run: () => post({ type: 'openDirDiff', left, right }),
     });
   }
@@ -296,7 +296,7 @@ function showWorkingTreeMenu(x: number, y: number): void {
   }
   showContextMenu(document, x, y, [
     {
-      label: WORKING_TREE_DIR_DIFF,
+      label: t('menu.compareWorkingTreeRow'),
       run: () => {
         dirDiffPending = true;
         runPendingDirDiff();
@@ -336,14 +336,14 @@ function showFileMenu(file: FileChange, x: number, y: number): void {
     run: () => post({ type: 'fileAction', action: entry.action, hash: right, path: file.path }),
   }));
   showContextMenu(document, x, y, [
-    { label: 'Diff (internal)', run: () => diff('internal') },
+    { label: t('fileMenu.diffInternal'), run: () => diff('internal') },
     { ...external, run: () => diff('external') },
     {
-      label: right === WORKTREE ? 'Open file in the working tree' : 'Open file in this version',
+      label: t(right === WORKTREE ? 'fileMenu.open.workingTree' : 'fileMenu.open.commit'),
       disabled: file.status === 'D',
       run: () => post({ type: 'openFileAtRevision', hash: right, path: file.path }),
     },
-    { label: 'Copy path', run: () => post({ type: 'copy', text: file.path }) },
+    { label: t('fileMenu.copyPath'), run: () => post({ type: 'copy', text: file.path }) },
     ...actions,
   ]);
 }

@@ -17,6 +17,7 @@
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
+import { t } from '../shared/l10n';
 import { gitExecutable } from './gitExecutable';
 
 /** Output limit per Git call (DESIGN, T06). */
@@ -27,7 +28,7 @@ export const DEFAULT_TIMEOUT_MS = 60_000;
 
 /** The `git` executable could not be started (not installed or not on PATH). */
 export class GitNotFound extends Error {
-  constructor(message = 'Git executable not found. Is Git installed and on the PATH?') {
+  constructor(message = t('git.noExecutable')) {
     super(message);
     this.name = 'GitNotFound';
   }
@@ -122,16 +123,24 @@ export function exitError(
     return new NotARepository(errText);
   }
   return new GitFailed(
-    errText.length > 0 ? errText : `Git failed with exit code ${String(exitCode)}`,
+    errText.length > 0 ? errText : t('git.exitCode', { code: String(exitCode) }),
     args,
     exitCode,
     errText,
   );
 }
 
+function commandOf(args: readonly string[]): string {
+  return `git ${args.join(' ')}`;
+}
+
+function timedOut(args: readonly string[], errText: string): GitFailed {
+  return new GitFailed(t('git.timeout', { command: commandOf(args) }), args, null, errText);
+}
+
 function missingDirectory(cwd: string | undefined): Error | undefined {
   return cwd !== undefined && !existsSync(cwd)
-    ? new Error(`Working directory does not exist: ${cwd}`)
+    ? new Error(t('git.noDirectory', { path: cwd }))
     : undefined;
 }
 
@@ -207,13 +216,13 @@ function streamRecords(
     });
     // A failing pipe would otherwise be an unhandled `error` event.
     const onPipeError = (error: Error): void =>
-      stop(new GitFailed(`Reading from Git failed: ${error.message}`, args, null, errText));
+      stop(new GitFailed(t('git.readFailed', { reason: error.message }), args, null, errText));
     child.stdout.on('error', onPipeError);
     child.stderr.on('error', onPipeError);
     child.on('error', (error: NodeJS.ErrnoException) => {
       finish(
         error.code === 'ENOENT'
-          ? new GitNotFound(`Git executable not found: ${gitPath}`)
+          ? new GitNotFound(t('git.noExecutable.path', { path: gitPath }))
           : new GitFailed(error.message, args, null, ''),
       );
     });
@@ -248,10 +257,7 @@ function streamRecords(
           return;
         }
         waiting = { count, settle };
-        timer = setTimeout(
-          () => stop(new GitFailed(`Git call timed out: git ${args.join(' ')}`, args, null, '')),
-          options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-        );
+        timer = setTimeout(() => stop(timedOut(args, '')), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
         child?.stdout.resume();
       });
     },
@@ -321,13 +327,13 @@ export function createExecRunner(options: ExecRunnerOptions = {}): Runner {
               return;
             }
             if (err.code === 'ENOENT') {
-              reject(new GitNotFound(`Git executable not found: ${gitPath}`));
+              reject(new GitNotFound(t('git.noExecutable.path', { path: gitPath })));
               return;
             }
             if (err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
               reject(
                 new GitFailed(
-                  `Git output exceeds ${MAX_BUFFER_BYTES} bytes: git ${args.join(' ')}`,
+                  t('git.tooMuchOutput', { bytes: MAX_BUFFER_BYTES, command: commandOf(args) }),
                   args,
                   null,
                   errText,
@@ -336,9 +342,7 @@ export function createExecRunner(options: ExecRunnerOptions = {}): Runner {
               return;
             }
             if (err.killed === true) {
-              reject(
-                new GitFailed(`Git call timed out: git ${args.join(' ')}`, args, null, errText),
-              );
+              reject(timedOut(args, errText));
               return;
             }
             reject(exitError(args, typeof err.code === 'number' ? err.code : null, errText));

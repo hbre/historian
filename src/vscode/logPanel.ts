@@ -547,11 +547,9 @@ function listKey(view: ViewOptions): string {
 /** Message for an unfiltered log without any commit (SPEC F5). */
 function emptyMessage(allBranches: boolean, path: string | undefined): string {
   if (path !== undefined) {
-    return `No commits found for "${path}".`;
+    return t('list.empty.path', { path });
   }
-  return allBranches
-    ? 'This repository has no commits yet.'
-    : 'The current branch has no commits yet.';
+  return t(allBranches ? 'list.empty.repository' : 'list.empty.branch');
 }
 
 /**
@@ -750,7 +748,7 @@ export class LogPanel {
           return;
         }
         if (hash === undefined) {
-          host.info(`"${text}" is not a commit of this repository.`);
+          host.info(t('commit.unknown', { commit: text }));
           return;
         }
         await this.loadUntil(host, hash, abort);
@@ -785,7 +783,8 @@ export class LogPanel {
       };
       abort.signal.addEventListener('abort', onAbort, { once: true });
       try {
-        await host.progress(`Loading the log up to ${hash.slice(0, 7)}…`, async (signal) => {
+        const title = t('goTo.progress', { commit: hash.slice(0, 7) });
+        await host.progress(title, async (signal) => {
           const stop = (): void => abort.abort();
           signal.addEventListener('abort', stop, { once: true });
           try {
@@ -814,9 +813,7 @@ export class LogPanel {
     if (this.delivered.has(hash)) {
       this.post({ type: 'reveal', hash });
     } else if (!this.hasMore) {
-      host.info(
-        `Commit ${hash.slice(0, 7)} is not part of the list with the current filter and view options.`,
-      );
+      host.info(t('goTo.notInList', { commit: hash.slice(0, 7) }));
     }
   }
 

@@ -3,6 +3,7 @@ import { basename, dirname } from 'node:path';
 import * as vscode from 'vscode';
 import type { Runner } from '../core/exec';
 import { describeError } from '../core/repository';
+import { t } from '../shared/l10n';
 import { listRepositories } from './repositoryList';
 
 const VIEW_ID = 'historian.repositories';
@@ -14,7 +15,7 @@ function item(repo: string): vscode.TreeItem {
   entry.iconPath = new vscode.ThemeIcon('repo');
   entry.command = {
     command: 'historian.showRepositoryLog',
-    title: 'Show Log',
+    title: t('open.showLog'),
     arguments: [vscode.Uri.file(repo)],
   };
   return entry;

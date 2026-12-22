@@ -4,6 +4,7 @@
 import { EMPTY_REF, parseContentUri } from '../core/contentUri';
 import type { GitService } from '../core/gitService';
 import { describeError } from '../core/repository';
+import { t } from '../shared/l10n';
 
 export class GitContentProvider {
   /**
@@ -18,13 +19,13 @@ export class GitContentProvider {
   async provideTextDocumentContent(uri: { path: string; query: string }): Promise<string> {
     const target = parseContentUri(uri.path, uri.query);
     if (target === undefined) {
-      throw new Error('Historian: invalid document address.');
+      throw new Error(t('file.badAddress'));
     }
     if (target.ref === EMPTY_REF) {
       return '';
     }
     if (!this.isAllowed(target.repo)) {
-      throw new Error(`Historian: open the log of "${target.repo}" to show this document.`);
+      throw new Error(t('file.noOpenLog', { repo: target.repo }));
     }
     try {
       const content = await this.createService(target.repo).showFile(target.ref, target.path);

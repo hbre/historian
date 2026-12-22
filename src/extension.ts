@@ -8,7 +8,12 @@ import { GitActions } from './core/gitActions';
 import { readOperationState } from './core/operationState';
 import type { Runner } from './core/exec';
 import { GitService } from './core/gitService';
-import { ActionController, type ActionHost, type Choice } from './vscode/actionController';
+import {
+  ActionController,
+  type ActionHost,
+  type Button,
+  type Choice,
+} from './vscode/actionController';
 import { readConfig } from './vscode/config';
 import { DetailController } from './vscode/detailController';
 import { DiffService, type DiffHost, type DiffSide } from './vscode/diffService';
@@ -17,7 +22,7 @@ import { LaunchService } from './vscode/launchService';
 import { OrphanedLogs, type LogTab, type Place } from './vscode/orphanedLogs';
 import { PanelManager, panelTitle, type PanelHandle } from './vscode/panelManager';
 import { goToItems, pickRefs, type GoToItem, type RefPickItem } from './vscode/refPicker';
-import { chooseLanguage, setLanguage } from './shared/l10n';
+import { chooseLanguage, setLanguage, t } from './shared/l10n';
 import type { ViewOptions } from './shared/types';
 import { registerRepositoryView } from './vscode/repositoryView';
 import {
@@ -114,12 +119,12 @@ const DIFF_OPTIONS: vscode.TextDocumentShowOptions = {
 
 /** Shows a message with one button that runs a command. */
 async function offerCommand(
-  shown: Thenable<string | undefined>,
-  button: string,
+  show: (button: vscode.MessageItem) => Thenable<vscode.MessageItem | undefined>,
+  title: string,
   command: string,
   ...args: unknown[]
 ): Promise<void> {
-  if ((await shown) === button) {
+  if ((await show({ title })) !== undefined) {
     await vscode.commands.executeCommand(command, ...args);
   }
 }
@@ -129,10 +134,9 @@ function showError(message: string): void {
 }
 
 function showRestricted(message: string): void {
-  const button = 'Manage Workspace Trust';
   void offerCommand(
-    vscode.window.showWarningMessage(`Historian: ${message}`, button),
-    button,
+    (button) => vscode.window.showWarningMessage(`Historian: ${message}`, button),
+    t('restricted.manageTrust'),
     'workbench.trust.manage',
   );
 }
@@ -173,13 +177,9 @@ function createDiffHost(): DiffHost {
     showError,
     showRestricted,
     showMissingTool: () => {
-      const button = 'Open Settings';
       void offerCommand(
-        vscode.window.showInformationMessage(
-          'Historian: No external diff tool is configured. Set "historian.externalDiffTool" or "diff.tool" in Git.',
-          button,
-        ),
-        button,
+        (button) => vscode.window.showInformationMessage(`Historian: ${t('diff.noTool')}`, button),
+        t('diff.noTool.settings'),
         'workbench.action.openSettings',
         'historian.externalDiffTool',
       );
@@ -195,6 +195,11 @@ function quickPickItems<T>(choices: Choice<T>[]) {
     picked,
     value,
   }));
+}
+
+/** Items of a message that keep the value of their button; VS Code returns the chosen item. */
+function messageItems<T extends string>(buttons: Button<T>[]): (vscode.MessageItem & Button<T>)[] {
+  return buttons.map((button) => ({ ...button, title: button.label }));
 }
 
 function createActionHost(config: ActionHost['config']): ActionHost {
@@ -221,15 +226,23 @@ function createActionHost(config: ActionHost['config']): ActionHost {
         validateInput: validate,
         ignoreFocusOut: true,
       }),
-    confirm: async ({ message, detail, button }) =>
-      (await vscode.window.showWarningMessage(message, { modal: true, detail }, button)) === button,
-    confirmWith: ({ message, detail, buttons }) =>
-      vscode.window.showWarningMessage(message, { modal: true, detail }, ...buttons),
+    confirm: async ({ message, detail, button }) => {
+      const item: vscode.MessageItem = { title: button };
+      const options = { modal: true, detail };
+      return (await vscode.window.showWarningMessage(message, options, item)) !== undefined;
+    },
+    confirmWith: async ({ message, detail, buttons }) => {
+      const options = { modal: true, detail };
+      const items = messageItems(buttons);
+      return (await vscode.window.showWarningMessage(message, options, ...items))?.value;
+    },
     copy: (text) => vscode.env.clipboard.writeText(text),
     withProgress: (title, run) =>
       vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, run),
-    showError: (message, ...buttons) => vscode.window.showErrorMessage(message, ...buttons),
-    showInfo: (message, ...buttons) => vscode.window.showInformationMessage(message, ...buttons),
+    showError: async (message, ...buttons) =>
+      (await vscode.window.showErrorMessage(message, ...messageItems(buttons)))?.value,
+    showInfo: async (message, ...buttons) =>
+      (await vscode.window.showInformationMessage(message, ...messageItems(buttons)))?.value,
     showRestricted,
     openSourceControl: () => vscode.commands.executeCommand('workbench.view.scm'),
     openFolderInNewWindow: (path) =>
@@ -275,8 +288,8 @@ async function askGoTo(repo: string, runner: Runner): Promise<string | undefined
           item,
         };
   const quick = vscode.window.createQuickPick<ReturnType<typeof toQuick>>();
-  quick.title = 'Go to a commit';
-  quick.placeholder = 'Hash, branch, tag or HEAD';
+  quick.title = t('goTo.title');
+  quick.placeholder = t('goTo.placeholder');
   quick.matchOnDescription = true;
   quick.items = goToItems(refs, '').map(toQuick);
   return new Promise<string | undefined>((resolve) => {
@@ -323,7 +336,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
       return (
         await vscode.window.showSaveDialog({
           defaultUri: vscode.Uri.file(join(homedir(), defaultName)),
-          saveLabel: 'Save',
+          saveLabel: t('file.save'),
         })
       )?.fsPath;
     },

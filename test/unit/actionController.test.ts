@@ -5,6 +5,7 @@ import { ApplyActions } from '../../src/core/applyActions';
 import { GitActions } from '../../src/core/gitActions';
 import { ResetActions } from '../../src/core/resetActions';
 import { TagActions } from '../../src/core/tagActions';
+import { setLanguage } from '../../src/shared/l10n';
 import type { ToHost } from '../../src/shared/protocol';
 import type { Ref } from '../../src/shared/types';
 import { ActionController, type ActionHost } from '../../src/vscode/actionController';
@@ -41,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setLanguage('en');
   repos.cleanup();
 });
 
@@ -97,22 +99,22 @@ function setup(refs: Ref[] = [], known: string[] = []): Fake {
       return fake.answers.shift() === button;
     },
     confirmWith: async ({ message, detail, buttons }) => {
-      fake.dialogs.push({ title: message, labels: [detail ?? '', ...buttons] });
+      fake.dialogs.push({ title: message, labels: [detail ?? '', ...buttons.map((b) => b.label)] });
       const answer = fake.answers.shift() as string | undefined;
-      return answer !== undefined && buttons.includes(answer) ? answer : undefined;
+      return buttons.find((button) => button.label === answer)?.value;
     },
     copy: async (text) => fake.copied.push(text),
     withProgress: async (title, run) => {
       fake.progress.push(title);
       return run();
     },
-    showError: async (message) => {
+    showError: async (message, ...buttons) => {
       fake.errors.push(message);
-      return fake.choice;
+      return buttons.find((button) => button.label === fake.choice)?.value;
     },
-    showInfo: async (message) => {
+    showInfo: async (message, ...buttons) => {
       fake.infos.push(message);
-      return fake.choice;
+      return buttons.find((button) => button.label === fake.choice)?.value;
     },
     showRestricted: (message) => fake.restricted.push(message),
     openSourceControl: async () => fake.scm++,
@@ -564,7 +566,7 @@ describe('ActionController', () => {
       fake.choice = 'Continue';
       await fake.send({ type: 'operationAction', action: 'continue' });
       expect(fake.errors).toHaveLength(1);
-      expect(fake.errors[0]).toContain('1 file(s) still have unresolved conflicts.');
+      expect(fake.errors[0]).toContain('1 file still has unresolved conflicts.');
       expect(inProgress()).toBe(true);
 
       write(repos.repo, 'file.txt', 'both\n');
@@ -721,6 +723,36 @@ describe('ActionController', () => {
       expect(fake.infos[0]).toContain('Your changes are kept in the stash');
     });
 
+    it('asks in German, and the answer counts although the language changes meanwhile', async () => {
+      const first = head();
+      commit(repos.repo, 'two.txt', 'two\n');
+      write(repos.repo, 'file.txt', 'changed\n');
+      const fake = setup([], [first]);
+      setLanguage('de');
+      fake.answers = ['Hard'];
+      const { confirmWith } = fake.host;
+      fake.host.confirmWith = (question) => {
+        setLanguage('en');
+        fake.answers = ['Stash, dann Reset'];
+        return confirmWith(question);
+      };
+      await fake.send(commitAction('reset', first));
+      expect(fake.dialogs[1]).toEqual({
+        title: `Reset von main auf ${short(first)} (hard) ausführen? Dabei gehen Daten verloren.`,
+        labels: [
+          '1 Commit ist danach über keinen Branch und kein Tag mehr erreichbar.\n\n' +
+            '1 Datei verliert ihren Inhalt:\nfile.txt\n\n' +
+            '„Stash, dann Reset“ stasht zuerst die Änderungen an nachverfolgten Dateien und die ' +
+            'nicht nachverfolgten Dateien und behält den Stash.',
+          'Reset',
+          'Stash, dann Reset',
+        ],
+      });
+      expect(head()).toBe(first);
+      expect(git(repos.repo, 'stash', 'list').split('\n')).toHaveLength(1);
+      expect(fake.infos[0]).toContain('Your changes are kept in the stash');
+    });
+
     it('says that the stash of a mixed reset takes the working tree changes too', async () => {
       const first = head();
       write(repos.repo, 'file.txt', 'staged\n');
@@ -760,11 +792,11 @@ describe('ActionController', () => {
       const fake = setup([], [first]);
       fake.answers = ['Hard'];
       const asked: string[] = [];
-      fake.host.confirmWith = async ({ message, detail }) => {
+      fake.host.confirmWith = async ({ message, detail, buttons }) => {
         asked.push(`${message}\n${detail ?? ''}`);
         // Between the confirmation and the reset, another file changes.
         if (asked.length === 1) write(repos.repo, 'two.txt', 'changed too\n');
-        return 'Reset';
+        return buttons.find((button) => button.label === 'Reset')?.value;
       };
       await fake.send(commitAction('reset', first));
       expect(asked).toHaveLength(2);

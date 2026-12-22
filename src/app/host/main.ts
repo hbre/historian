@@ -9,6 +9,7 @@ import { GitService } from '../../core/gitService';
 import { readOperationState } from '../../core/operationState';
 import { describeError } from '../../core/repository';
 import type { LaunchRequest } from '../../core/launchRequest';
+import { t } from '../../shared/l10n';
 import type { ToHost } from '../../shared/protocol';
 import type { ViewOptions } from '../../shared/types';
 import { readConfig } from '../../vscode/config';
@@ -152,8 +153,7 @@ const details = new DetailController(diffs, {
   copy: (text) => invoke('copy_text', { text }),
   showError,
   showRestricted,
-  restrictedReason:
-    'in a repository that you do not trust. Choose "Repository > Change Trust…" to enable this.',
+  workingTreeRestricted: () => t('restricted.workingTree.app'),
   showLog: (repo, path) => showLog({ repo, path }),
   pickSaveFile: async (defaultName) =>
     (await invoke<string | null>('pick_save_file', { defaultName })) ?? undefined,

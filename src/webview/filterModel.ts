@@ -6,6 +6,7 @@ import {
   isFilterActive,
   sameFilter,
 } from '../core/logFilter';
+import { listOf, t } from '../shared/l10n';
 import type {
   LabelKind,
   LogFilter,
@@ -68,9 +69,13 @@ export interface RangeOption {
 export function rangeOptions(a: string, b: string): RangeOption[] {
   const [x, y] = [shortRefName(a), shortRefName(b)];
   return [
-    { value: 'both', label: `${x} and ${y}`, title: 'Both histories' },
-    { value: 'exclude', label: `${x}..${y}`, title: `In ${y}, not in ${x}` },
-    { value: 'symmetric', label: `${x}...${y}`, title: 'In one of them, not in both' },
+    { value: 'both', label: listOf([x, y]), title: t('toolbar.range.both.hint') },
+    {
+      value: 'exclude',
+      label: `${x}..${y}`,
+      title: t('toolbar.range.exclude.hint', { a: x, b: y }),
+    },
+    { value: 'symmetric', label: `${x}...${y}`, title: t('toolbar.range.symmetric.hint') },
   ];
 }
 
@@ -168,31 +173,33 @@ export function activeFilters(filter: LogFilter, view: ViewOptions): string[] {
   const names: string[] = [];
   const scope = filter.scope;
   if (scope.kind === 'current') {
-    names.push('current branch');
+    names.push(t('list.filter.currentBranch'));
   } else if (scope.kind === 'refs') {
     const pair = twoRefs(scope);
     if (pair !== undefined && scope.range === 'exclude') {
-      names.push(`range ${shortRefName(pair[0])}..${shortRefName(pair[1])}`);
+      const range = `${shortRefName(pair[0])}..${shortRefName(pair[1])}`;
+      names.push(t('list.filter.range', { range }));
     } else if (pair !== undefined && scope.range === 'symmetric') {
-      names.push(`range ${shortRefName(pair[0])}...${shortRefName(pair[1])}`);
+      const range = `${shortRefName(pair[0])}...${shortRefName(pair[1])}`;
+      names.push(t('list.filter.range', { range }));
     } else {
-      names.push(`branches ${refsLabel(scope.refs)}`);
+      names.push(t('list.filter.refs', { refs: refsLabel(scope.refs) }));
     }
   }
   if (filter.since !== undefined || filter.until !== undefined) {
-    names.push('date range');
+    names.push(t('list.filter.dates'));
   }
   if (filter.search !== undefined && filter.search.text.trim() !== '') {
-    names.push(`search "${filter.search.text.trim()}"`);
+    names.push(t('list.filter.search', { text: filter.search.text.trim() }));
   }
   if (view.firstParent) {
-    names.push('first parent');
+    names.push(t('list.filter.firstParent'));
   }
   if (view.noMerges) {
-    names.push('no merges');
+    names.push(t('list.filter.noMerges'));
   }
   if (view.labeledOnly) {
-    names.push('labeled commits only');
+    names.push(t('list.filter.labeledOnly'));
   }
   return names;
 }
@@ -203,9 +210,8 @@ export function emptyListMessage(filter: LogFilter, view: ViewOptions): string |
   if (names.length === 0) {
     return undefined;
   }
-  return `No commits match the active filters: ${names.join(', ')}.${
-    canClear(filter) ? ' "Clear" removes the filters.' : ''
-  }`;
+  const text = t('list.empty.filtered', { filters: names.join(', ') });
+  return canClear(filter) ? `${text} ${t('list.empty.clear')}` : text;
 }
 
 /** One entry of the View menu. */
@@ -239,53 +245,53 @@ export function viewMenuEntries(
   view: ViewOptions = DEFAULT_VIEW_OPTIONS,
   path?: string,
 ): ViewMenuEntry[] {
-  const label = (kind: LabelKind) => !view.hiddenLabels.includes(kind);
+  const shown = (kind: LabelKind) => !view.hiddenLabels.includes(kind);
   return [
     {
-      label: 'First parent',
+      label: t('view.firstParent'),
       checked: view.firstParent,
       disabled: false,
       separated: false,
       toggle: toggleFlag('firstParent'),
     },
     {
-      label: 'No merges',
+      label: t('view.noMerges'),
       checked: view.noMerges,
       disabled: false,
       separated: false,
       toggle: toggleFlag('noMerges'),
     },
     {
-      label: 'Labeled commits only',
+      label: t('view.labeledOnly'),
       checked: view.labeledOnly,
       disabled: false,
       separated: false,
       toggle: toggleFlag('labeledOnly'),
     },
     {
-      label: 'Follow renames',
+      label: t('view.followRenames'),
       checked: view.followRenames,
       disabled: !canFollow(path),
       separated: false,
       toggle: toggleFlag('followRenames'),
     },
     {
-      label: 'Show local branches',
-      checked: label('branch'),
+      label: t('view.label.branch'),
+      checked: shown('branch'),
       disabled: false,
       separated: true,
       toggle: toggleLabel('branch'),
     },
     {
-      label: 'Show remote branches',
-      checked: label('remote'),
+      label: t('view.label.remote'),
+      checked: shown('remote'),
       disabled: false,
       separated: false,
       toggle: toggleLabel('remote'),
     },
     {
-      label: 'Show tags',
-      checked: label('tag'),
+      label: t('view.label.tag'),
+      checked: shown('tag'),
       disabled: false,
       separated: false,
       toggle: toggleLabel('tag'),

@@ -15,7 +15,7 @@ import {
   UnresolvedFiles,
   WouldOverwrite,
 } from '../../src/core/actionErrors';
-import { ApplyActions, NOT_RESTORED } from '../../src/core/applyActions';
+import { ApplyActions } from '../../src/core/applyActions';
 import { GitFailed, type Runner } from '../../src/core/exec';
 import { commit, git, makeRepos, read, runner, write, type Repos } from './actionRepo';
 
@@ -598,7 +598,7 @@ describe('apply without committing', () => {
       new ApplyActions(repo, failing).cherryPick([a, b], { mode: 'noCommit' }),
     );
     expect(error).toBeInstanceOf(ActionError);
-    expect(error.message).toContain(NOT_RESTORED);
+    expect(error.message).toContain('could not be removed and may still be staged');
     expect(read(repo, 'a.txt')).toBe('a\n');
   });
 

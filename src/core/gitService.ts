@@ -16,6 +16,7 @@
 //   walks from it (`--stdin`), so that new commits do not shift the blocks of an open view.
 // - `configuredDiffTool` returns the tool `git difftool` would start, `undefined` if none.
 
+import { t } from '../shared/l10n';
 import type { Commit, CommitDetails, FileChange, LogFilter } from '../shared/types';
 import { parseBinaryPaths, parseNameStatus } from './diffTreeParser';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
@@ -205,7 +206,7 @@ export class GitService {
     const hashes = await Promise.all(scope.refs.map((ref) => this.resolveCommit(ref, options)));
     const missing = scope.refs.filter((_, i) => hashes[i] === undefined);
     if (missing.length > 0) {
-      throw new Error(`Not a commit: ${missing.join(', ')}`);
+      throw new Error(t('commit.missing', { refs: missing.join(', ') }));
     }
     const refs = hashes as string[];
     let bases: string[] = [];

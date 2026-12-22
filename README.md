@@ -175,8 +175,11 @@ These actions change the repository. They are in the context menu of a commit (a
 | `historian.pageSize`                | `500`      | Commits loaded per block                                                     |
 | `historian.worktreeLocation`        | `inside`   | New worktree: `inside` (`.worktrees/<branch>`) or `sibling` folder           |
 | `historian.openWorktreeAfterCreate` | `ask`      | After creating a worktree: `ask`, `newWindow` or `never`                     |
+| `historian.language`                | `auto`     | Language of Historian: `auto` (that of VS Code), `en` or `de`                |
 
 For Beyond Compare set `historian.externalDiffTool` to `bc`, or configure Git with `git config --global diff.tool bc`.
+
+Historian speaks English and German. With `auto` it follows the display language of VS Code, and English if there is no translation; dates and relative times then stay in the language of your system. If you choose a language, it counts for both. The names of the commands and the texts of the settings always follow VS Code. Output of Git is shown as it is, in English.
 
 ## Restricted Mode
 

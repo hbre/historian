@@ -1,5 +1,6 @@
 // Menu entries of the writing actions (SPEC F6 to F8) for a commit or one of its ref badges.
 // Pure: no DOM, so they are testable with Vitest.
+import { t } from '../shared/l10n';
 import type { CommitAction, RefAction, TagAction, ToHost } from '../shared/protocol';
 import { defaultRemote } from '../shared/remotes';
 import type { Ref } from '../shared/types';
@@ -36,9 +37,9 @@ export function localNameOf(remoteBranch: string, remotes: readonly string[]): s
 export function commitActions(context: ActionMenuContext): ActionMenuEntry[] {
   const disabled = !context.canWrite;
   return [
-    { label: 'Check out (detached)', action: 'checkoutDetached', disabled },
-    { label: 'New branch here…', action: 'newBranch', disabled },
-    { label: 'New worktree here…', action: 'newWorktree', disabled },
+    { label: t('menu.checkoutDetached'), action: 'checkoutDetached', disabled },
+    { label: t('menu.newBranch'), action: 'newBranch', disabled },
+    { label: t('menu.newWorktree'), action: 'newWorktree', disabled },
   ];
 }
 
@@ -49,25 +50,25 @@ export function commitActions(context: ActionMenuContext): ActionMenuEntry[] {
  */
 export function operationEntries(context: ActionMenuContext, count = 1): ActionMenuEntry[] {
   const disabled = !context.canWrite;
-  const target = context.currentBranch ?? 'HEAD';
+  const branch = context.currentBranch ?? 'HEAD';
   const many = count > 1;
   return [
     {
-      label: `Cherry-pick ${many ? `${count} commits ` : ''}onto ${target}…`,
+      label: t('menu.cherryPick', { count, branch }),
       action: 'commit:cherryPick',
       disabled,
     },
     {
-      label: many ? `Revert ${count} commits…` : 'Revert…',
+      label: t('menu.revert', { count }),
       action: 'commit:revert',
       disabled,
     },
     {
-      label: `Reset ${target} to this…`,
+      label: t('menu.reset', { branch }),
       action: 'commit:reset',
       disabled: disabled || many,
     },
-    { label: 'New tag here…', action: 'commit:newTag', disabled: disabled || many },
+    { label: t('menu.newTag'), action: 'commit:newTag', disabled: disabled || many },
   ];
 }
 
@@ -105,29 +106,29 @@ export function refActions(ref: Ref, context: ActionMenuContext): ActionMenuEntr
     return [
       ...commitActions(context).filter((entry) => entry.action !== 'newWorktree'),
       {
-        label: remote === undefined ? 'Push tag to…' : `Push tag to ${remote}…`,
+        label: remote === undefined ? t('menu.pushTag') : t('menu.pushTag.remote', { remote }),
         action: 'tag:push',
         disabled: disabled || context.remotes.length === 0,
       },
-      { label: 'Delete tag…', action: 'tag:delete', disabled },
+      { label: t('menu.deleteTag'), action: 'tag:delete', disabled },
     ];
   }
   if (ref.kind !== 'branch' && ref.kind !== 'remote') {
     return undefined;
   }
-  let label = `Switch to ${ref.name}`;
+  let label = t('menu.switchTo', { branch: ref.name });
   if (ref.kind === 'remote') {
     if (ref.name.endsWith('/HEAD')) {
       return [];
     }
     const local = localNameOf(ref.name, context.remotes);
     label = context.localBranches.includes(local)
-      ? `Switch to ${local} (existing local branch)`
-      : `Switch to ${local} (tracking ${ref.name})`;
+      ? t('menu.switchTo.existing', { branch: local })
+      : t('menu.switchTo.tracking', { branch: local, remoteBranch: ref.name });
   }
   return [
     { label, action: 'switch', disabled: disabled || current },
-    { label: 'New worktree here…', action: 'newWorktree', disabled },
-    { label: 'Delete branch…', action: 'delete', disabled: disabled || current },
+    { label: t('menu.newWorktree'), action: 'newWorktree', disabled },
+    { label: t('menu.deleteBranch'), action: 'delete', disabled: disabled || current },
   ];
 }

@@ -54,7 +54,7 @@ async function logPage() {
   const reasoned = replace(
     themed,
     'class="operation-bar"',
-    'class="operation-bar" data-unavailable="in the app yet"',
+    'class="operation-bar" data-unavailable="app"',
   );
   return replace(reasoned, '<script nonce="none" ', '<script src="bridge.js"></script>\n<script ');
 }

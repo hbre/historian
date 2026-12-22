@@ -8,12 +8,13 @@ import { basename, join } from 'node:path';
 import { emptyTreeFor, parentOf, WORKTREE } from '../core/gitArgs';
 import { formatCommitInfo, formatCommitMessage, joinCommitTexts } from '../core/commitInfo';
 import { describeError } from '../core/repository';
+import { t } from '../shared/l10n';
 import type { FileAction, ToHost, ToWebview } from '../shared/protocol';
 import type { CommitDetails, FileChange } from '../shared/types';
 import { missingAsUndefined, type DiffService } from './diffService';
 import type { HistorianConfig } from './config';
 import type { LogSession } from './panelManager';
-import { RESTRICTED_REASON } from './trust';
+import { restrictedMessage } from './trust';
 
 export interface DetailHost {
   isTrusted(repo: string): boolean;
@@ -21,8 +22,8 @@ export interface DetailHost {
   copy(text: string): PromiseLike<unknown>;
   showError(message: string): void;
   showRestricted(message: string): void;
-  /** Why there is no trust and how to get it, if not as in VS Code. */
-  readonly restrictedReason?: string;
+  /** Why the working tree is not read and how to change that, if not as in VS Code. */
+  workingTreeRestricted?(): string;
   /** Opens the log view of a path (SPEC F12.1). */
   showLog(repo: string, path: string): PromiseLike<unknown>;
   /** Save dialog; the chosen file (absolute), `undefined` if cancelled. */
@@ -70,9 +71,6 @@ interface FileList {
   details?: CommitDetails;
   files: FileChange[];
 }
-
-const UNTRACKED_EXTERNAL =
-  'The external diff is not available for untracked files: Git has no committed version to compare.';
 
 export class DetailController {
   private readonly views = new WeakMap<LogSession, ViewState>();
@@ -126,11 +124,7 @@ export class DetailController {
         }
         // Reading the working tree may run filters configured in the repository.
         if (!this.host.isTrusted(session.repo)) {
-          const reason = this.host.restrictedReason ?? RESTRICTED_REASON;
-          const text = `The comparison with the working tree is not available ${reason}`;
-          this.host.showRestricted(text);
-          this.view(session).pending?.abort();
-          this.post(session, { type: 'detailError', message: text });
+          this.refuseWorkingTree(session);
           return;
         }
         await this.deliver(session, async (signal) => {
@@ -148,11 +142,7 @@ export class DetailController {
         }
         // Reading the working tree may run filters configured in the repository.
         if (!this.host.isTrusted(session.repo)) {
-          const reason = this.host.restrictedReason ?? RESTRICTED_REASON;
-          const text = `The comparison with the working tree is not available ${reason}`;
-          this.host.showRestricted(text);
-          this.view(session).pending?.abort();
-          this.post(session, { type: 'detailError', message: text });
+          this.refuseWorkingTree(session);
           return;
         }
         await this.deliver(session, async (signal) => {
@@ -183,7 +173,7 @@ export class DetailController {
         if (mode === 'external' && file.untracked === true) {
           // A double-click still shows the diff; only an explicit request for the tool is refused.
           if (message.mode !== 'default') {
-            this.host.showError(UNTRACKED_EXTERNAL);
+            this.host.showError(t('diff.externalUntracked'));
             return;
           }
           mode = 'internal';
@@ -279,6 +269,14 @@ export class DetailController {
     }
   }
 
+  /** Restricted Mode: a message instead of the comparison with the working tree. */
+  private refuseWorkingTree(session: LogSession): void {
+    const text = this.host.workingTreeRestricted?.() ?? restrictedMessage('workingTree');
+    this.host.showRestricted(text);
+    this.view(session).pending?.abort();
+    this.post(session, { type: 'detailError', message: text });
+  }
+
   /**
    * The file list actions (SPEC F12) for a file of the delivered list. `right` is the revision of
    * its right side: a commit, or `WORKTREE` in the working tree list. Nothing here changes the
@@ -299,7 +297,7 @@ export class DetailController {
         return;
       case 'saveAs': {
         if (!inCommit) {
-          host.showError(`"${file.path}" does not exist in this version.`);
+          host.showError(t('file.notInVersion', { path: file.path }));
           return;
         }
         const target = await host.pickSaveFile(basename(file.path));
@@ -314,7 +312,7 @@ export class DetailController {
       }
       case 'compareWorking':
         if (!inCommit) {
-          host.showError(`"${file.path}" does not exist in this version.`);
+          host.showError(t('file.notInVersion', { path: file.path }));
           return;
         }
         await this.diffs.internal(session.repo, {
@@ -326,7 +324,7 @@ export class DetailController {
       case 'openWorking':
       case 'reveal':
         if ((await stat(fsPath).catch(missingAsUndefined))?.isFile() !== true) {
-          host.showError(`"${file.path}" does not exist in the working tree.`);
+          host.showError(t('file.notInWorkingTree', { path: file.path }));
           return;
         }
         await (action === 'openWorking' ? host.openFile(fsPath) : host.reveal(fsPath));
