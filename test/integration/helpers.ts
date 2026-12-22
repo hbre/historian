@@ -18,7 +18,7 @@ export const repo = env('HISTORIAN_TEST_REPO');
 export const outside = env('HISTORIAN_TEST_OUTSIDE');
 
 export function git(cwd: string, ...args: string[]): string {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' });
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 export function hashes(...args: string[]): string[] {

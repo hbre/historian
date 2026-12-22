@@ -12,6 +12,21 @@ import type {
 /** The writing actions of a commit or ref badge (SPEC F6 to F8). */
 export type RefAction = 'switch' | 'checkoutDetached' | 'newBranch' | 'newWorktree' | 'delete';
 
+/** Actions of the commit context menu for iteration 4 (SPEC F14, F15, F17, F18.1). */
+export type CommitAction = 'cherryPick' | 'revert' | 'reset' | 'newTag';
+
+/** Actions of a tag badge (SPEC F18.2, F18.3). */
+export type TagAction = 'push' | 'delete';
+
+/** Buttons of the operation bar (SPEC F16.1). */
+export type OperationAction = 'continue' | 'skip' | 'abort' | 'openScm';
+
+/** An unfinished operation of the repository (SPEC F16); `unresolved` counts conflicted files. */
+export interface OperationInfo {
+  kind: 'cherry-pick' | 'revert' | 'merge' | 'rebase';
+  unresolved: number;
+}
+
 export type FileAction = 'log' | 'saveAs' | 'compareWorking' | 'openWorking' | 'reveal';
 
 // Webview → Extension
@@ -43,6 +58,12 @@ export type ToHost =
   // `ref` is the badge the menu was opened on; without it the action is about the commit.
   | { type: 'refAction'; action: RefAction; hash: string; ref?: Ref }
   | { type: 'fetch' }
+  // Iteration 4 (SPEC F14 to F18). `hashes` are commits of the list; `reset` and `newTag` take
+  // exactly one. The host checks trust, the hashes and (for `tagAction`) that `ref` is a tag
+  // badge of the commit.
+  | { type: 'commitAction'; action: CommitAction; hashes: [string] | [string, string] }
+  | { type: 'tagAction'; action: TagAction; hash: string; ref: Ref }
+  | { type: 'operationAction'; action: OperationAction }
   // The row "Working tree changes" was selected (SPEC F11.2); answered with `files`
   // (`left` = HEAD, `right` = `WORKTREE`, no details).
   | { type: 'selectWorkingTree' }
@@ -68,7 +89,17 @@ export type ToWebview =
   // block of every new list, so the row never delays it.
   | { type: 'workingTree'; present: boolean }
   // Sent with every new list: what the menus of the ref badges need to know.
-  | { type: 'repoState'; canWrite: boolean; localBranches: string[]; remotes: string[] }
+  // `currentBranch`: the branch HEAD points to; missing if HEAD is detached (labels of F14.1, F17.1).
+  | {
+      type: 'repoState';
+      canWrite: boolean;
+      localBranches: string[];
+      remotes: string[];
+      currentBranch?: string;
+    }
+  // The operation in progress (SPEC F16.1), sent with every new list and after every action;
+  // missing if there is none.
+  | { type: 'operation'; operation?: OperationInfo }
   // `preliminary`: date order, shown while the topological list is still computed and replaced by it.
   | {
       type: 'commits';

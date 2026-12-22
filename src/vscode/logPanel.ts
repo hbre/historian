@@ -5,7 +5,16 @@
 // is passed in as `PanelWebview` (a subset of vscode.Webview), the commit source as
 // `CommitSource` (backed by GitService). That keeps the routing testable with Vitest.
 import { randomBytes } from 'node:crypto';
-import type { FileAction, RefAction, ToHost, ToWebview } from '../shared/protocol';
+import type {
+  CommitAction,
+  FileAction,
+  OperationAction,
+  OperationInfo,
+  RefAction,
+  TagAction,
+  ToHost,
+  ToWebview,
+} from '../shared/protocol';
 import type {
   ChangeStatus,
   Commit,
@@ -117,6 +126,10 @@ export interface DeliveredCommit {
 export interface RepoState {
   localBranches: string[];
   remotes: string[];
+  /** The branch HEAD points to; missing if detached. */
+  currentBranch?: string;
+  /** The operation in progress (SPEC F16.1), if any. */
+  operation?: OperationInfo;
 }
 
 /** Resource URIs of the webview bundle, already converted with `asWebviewUri`. */
@@ -228,6 +241,7 @@ export function buildHtml(input: {
 <span id="${ids.status}" aria-live="polite"></span>
 <button id="${ids.goToCancel}" type="button" title="Stop loading the log" hidden>Cancel</button>
 </header>
+<div id="${ids.operationBar}" class="operation-bar" role="status" hidden></div>
 <div id="${ids.error}" class="error" hidden></div>
 <div id="${ids.empty}" class="empty" role="status" hidden></div>
 <main id="${ids.list}" class="commit-list"></main>
@@ -256,6 +270,20 @@ const CHANGE_STATUSES: ReadonlySet<string> = new Set<ChangeStatus>([
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
+
+const COMMIT_ACTIONS: ReadonlySet<string> = new Set<CommitAction>([
+  'cherryPick',
+  'revert',
+  'reset',
+  'newTag',
+]);
+const TAG_ACTIONS: ReadonlySet<string> = new Set<TagAction>(['push', 'delete']);
+const OPERATION_ACTIONS: ReadonlySet<string> = new Set<OperationAction>([
+  'continue',
+  'skip',
+  'abort',
+  'openScm',
+]);
 
 const REF_ACTIONS: ReadonlySet<string> = new Set<RefAction>([
   'switch',
@@ -424,6 +452,54 @@ export function parseToHost(raw: unknown): ToHost | undefined {
         ...(ref === undefined ? {} : { ref: { kind: ref.kind, name: ref.name } }),
       };
     }
+    case 'commitAction': {
+      const { action, hashes } = raw;
+      if (typeof action !== 'string' || !COMMIT_ACTIONS.has(action)) {
+        return undefined;
+      }
+      if (!Array.isArray(hashes) || hashes.length < 1 || hashes.length > 2) {
+        return undefined;
+      }
+      if (!hashes.every((hash) => typeof hash === 'string' && HASH.test(hash))) {
+        return undefined;
+      }
+      // Reset and a new tag are about one commit; two selected commits are two different ones.
+      if (
+        hashes.length === 2 &&
+        (action === 'reset' || action === 'newTag' || hashes[0] === hashes[1])
+      ) {
+        return undefined;
+      }
+      return hashes.length === 1
+        ? { type: 'commitAction', action: action as CommitAction, hashes: [hashes[0] as string] }
+        : {
+            type: 'commitAction',
+            action: action as CommitAction,
+            hashes: [hashes[0] as string, hashes[1] as string],
+          };
+    }
+    case 'tagAction': {
+      const { action, hash, ref } = raw;
+      if (typeof action !== 'string' || !TAG_ACTIONS.has(action)) {
+        return undefined;
+      }
+      if (typeof hash !== 'string' || !HASH.test(hash)) {
+        return undefined;
+      }
+      if (!isRef(ref) || ref.kind !== 'tag') {
+        return undefined;
+      }
+      return {
+        type: 'tagAction',
+        action: action as TagAction,
+        hash,
+        ref: { kind: 'tag', name: ref.name },
+      };
+    }
+    case 'operationAction':
+      return typeof raw.action === 'string' && OPERATION_ACTIONS.has(raw.action)
+        ? { type: 'operationAction', action: raw.action as OperationAction }
+        : undefined;
     default:
       return undefined;
   }
@@ -737,11 +813,13 @@ export class LogPanel {
     try {
       const state = await this.options.repoState?.();
       if (state !== undefined && !this.disposed && list === this.listGeneration) {
+        const { operation, ...rest } = state;
         this.post({
           type: 'repoState',
           canWrite: this.options.canWrite?.() ?? false,
-          ...state,
+          ...rest,
         });
+        this.post({ type: 'operation', operation });
       }
     } catch {
       // Only the menu labels depend on it; errors of Git show up with the list.

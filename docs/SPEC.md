@@ -7,7 +7,7 @@ A lean VS Code extension that replicates the log dialog of TortoiseGit: commit g
 - Start quickly from the command line (`tgit log`) and from VS Code.
 - Overview of the history with all branches, tags and remotes.
 - Diffs with as few clicks as possible.
-- Nothing changes Git state by itself; only the explicit actions of F6 to F8 write.
+- Nothing changes Git state by itself; only the explicit actions of F6 to F8 and F14 to F18 write.
 
 ## Non-goals (MVP)
 
@@ -77,8 +77,8 @@ A lean VS Code extension that replicates the log dialog of TortoiseGit: commit g
 
 ## Non-functional requirements
 
-- N1 No telemetry. Network access only for actions the user starts that need it: fetch (F6.6) and deleting a remote branch (F8).
-- N2 Viewing uses only read-only Git commands; writing commands only for the actions of F6 to F8. All Git calls via `execFile`/`spawn` without shell (no injection via file names or refs).
+- N1 No telemetry. Network access only for actions the user starts that need it: fetch (F6.6), deleting a remote branch (F8) and pushing or deleting a remote tag (F18).
+- N2 Viewing uses only read-only Git commands; writing commands only for the actions of F6 to F8 and F14 to F18. All Git calls via `execFile`/`spawn` without shell (no injection via file names or refs).
 - N3 Webview with a strict Content Security Policy (nonce, no external resources).
 - N4 Unit test coverage of at least 80 % for parsers, graph layout and URI logic.
 - N5 Supported platforms: macOS (primary), Linux, Windows (best effort).
@@ -219,3 +219,65 @@ Revert, cherry-pick, reset, tag creation and deletion, merge, rebase, format pat
 3. The log of a renamed file with "Follow renames" loads in blocks without gaps or duplicates.
 4. The working tree row lists the same files as `git status`, ignored files excluded.
 5. Nothing in this iteration changes the repository, the index or the working tree; "Save this version as…" writes only to the chosen file.
+
+## Iteration 4: Cherry-pick, revert, reset, tags
+
+The sections above stay valid, including the general rules G1 to G5. This iteration lifts the non-goals cherry-pick, revert and reset; the only new push is the push of a single tag.
+
+### User stories
+
+| ID   | Story                                                                                |
+| ---- | ------------------------------------------------------------------------------------ |
+| US25 | I cherry-pick one or two commits onto the current branch.                            |
+| US26 | I revert one or two commits.                                                         |
+| US27 | When a cherry-pick or revert stops, I see it in the log and continue, skip or abort. |
+| US28 | I reset the current branch to a commit and know beforehand what gets lost.           |
+| US29 | I create a tag at a commit, push it, and delete it locally or on the remote.         |
+
+### F14 Cherry-pick
+
+- F14.1 Commit context menu: "Cherry-pick onto <branch>…" ("onto HEAD" if detached). With two selected commits, both are applied, the older one first.
+- F14.2 Choice: "Commit" (default), "Commit and record the origin" (`-x`), "Apply without committing". The last one requires a working tree and index without changes to tracked files.
+- F14.3 For a merge commit a confirmation says that the changes relative to the first parent are applied.
+- F14.4 A commit that is already part of the current branch is not applied; a message says so.
+
+### F15 Revert
+
+- F15.1 Commit context menu: "Revert…". With two selected commits, both are reverted, the newer one first.
+- F15.2 Choice: "Commit" (default, with Git's message) or "Apply without committing" (same condition as F14.2).
+- F15.3 For a merge commit a confirmation says that the revert is relative to the first parent and that merging the branch again will not bring the changes back.
+- F15.4 A commit that is not part of the current branch needs a confirmation.
+
+### F16 Stopped operations
+
+- F16.1 While a cherry-pick or revert is in progress, also one started outside the extension, a bar above the list says so: "Open Source Control", "Continue", "Skip", "Abort". It updates on refresh and after every action.
+- F16.2 "Continue" keeps the prepared commit message and refuses while there are unresolved files. "Skip" leaves out the current commit, also one that became empty. "Abort" returns to the state before the operation, after a confirmation.
+- F16.3 Conflicts while applying without committing leave nothing to continue or abort. The message says so and offers "Undo", which restores the state before the action after a confirmation.
+- F16.4 During a merge, rebase, cherry-pick or revert, the actions cherry-pick, revert and reset are refused with a message.
+
+### F17 Reset
+
+- F17.1 Commit context menu: "Reset <branch> to this…" ("Reset HEAD" if detached), with the choice "Mixed" (default, listed first), "Soft" or "Hard". Only the current branch can be reset.
+- F17.2 A confirmation appears if commits become unreachable from every branch and tag (it names their number), or if "Hard" would lose file contents (it names the number of files): changes to tracked files, and untracked or ignored files that the target commit tracks. Git overwrites the latter without warning. "Mixed" asks as well if it would lose staged contents that the working tree no longer has.
+- F17.3 If "Hard" or "Mixed" would lose files that a stash can take (changes to tracked files, untracked files), the confirmation also offers "Stash, then reset". The stash includes untracked files and is kept; ignored files and nested repositories are not stashed and stay listed in the confirmation. If only such files would be lost, the stash is not offered, because it would save nothing.
+- F17.4 After the reset, a notification names the old and the new commit and offers "Copy old hash".
+
+### F18 Tags
+
+- F18.1 Commit context menu: "New tag here…": name and optional message. With a message the tag is annotated, otherwise lightweight. An existing tag is never moved.
+- F18.2 Context menu on a tag badge (and after creating): "Push tag to <remote>…". A tag of the same name at another object on the remote is not overwritten.
+- F18.3 Context menu on a tag badge: "Delete tag…", one multi-select of "local <tag>" (preselected) and "<tag> on <remote>" (not preselected) for every remote that has it. It is followed by one confirmation.
+- F18.4 If a remote cannot be asked, the local side is still offered and the dialog says which remote is missing.
+- F18.5 Deleting on the remote fails if the tag there has changed since the dialog asked.
+
+### Out of scope (later iterations)
+
+Merge, rebase, squash, ranges of more than two commits, editing commit messages, pushing branches, signing options.
+
+### Acceptance criteria (iteration 4)
+
+1. A conflicting cherry-pick can be resolved in Source Control and continued from the log; "Abort" restores the previous HEAD and working tree.
+2. A hard reset never removes or overwrites file contents without a confirmation that counts them.
+3. After "Apply without committing" no operation is left in progress.
+4. Creating, pushing and deleting a tag work with a bare repository as remote; a tag moved on the remote is neither overwritten nor deleted.
+5. In Restricted Mode none of these actions can be triggered.

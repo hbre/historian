@@ -5,7 +5,13 @@ import { WORKTREE } from '../core/gitArgs';
 import type { ToHost, ToWebview } from '../shared/protocol';
 import type { FileChange, LogFilter, Ref, ViewOptions } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
-import { commitActions, refActions, type ActionMenuEntry } from './actionMenu';
+import {
+  commitActions,
+  entryMessage,
+  operationEntries,
+  refActions,
+  type ActionMenuEntry,
+} from './actionMenu';
 import { CommitList } from './commitList';
 import { showContextMenu, type MenuItem } from './contextMenu';
 import { DetailView } from './detailView';
@@ -15,6 +21,7 @@ import { parsePastedHash } from './goToModel';
 import { emptyHistory, stepBack, stepForward, visit, type History } from './history';
 import { emptyListMessage, showLogOf } from './filterModel';
 import { shouldLoadMore } from './listModel';
+import { OperationBar } from './operationBar';
 import { createSplitter } from './splitter';
 import {
   applyMessage,
@@ -64,6 +71,7 @@ const elements = {
   refresh: byId<HTMLButtonElement>(ids.refresh),
   fetch: byId<HTMLButtonElement>(ids.fetch),
   status: byId<HTMLElement>(ids.status),
+  operationBar: byId<HTMLElement>(ids.operationBar),
   error: byId<HTMLElement>(ids.error),
   empty: byId<HTMLElement>(ids.empty),
   list: byId<HTMLElement>(ids.list),
@@ -97,6 +105,10 @@ const filterBar = new FilterBar(
     onPickRefs: () => post({ type: 'pickRefs' }),
     onView: changeView,
   },
+);
+
+const operationBar = new OperationBar(elements.operationBar, (action) =>
+  post({ type: 'operationAction', action }),
 );
 
 const list = new CommitList(elements.list, {
@@ -173,10 +185,16 @@ function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
   if (!state.selected.includes(hash)) {
     requestDetail(select(state, [hash]));
   }
+  const targets = copyTargets(hash);
   const toItem = (entry: ActionMenuEntry, badge?: Ref): MenuItem => ({
     label: entry.label,
     disabled: entry.disabled,
-    run: () => post({ type: 'refAction', action: entry.action, hash, ref: badge }),
+    run: () => {
+      const message = entryMessage(entry, hash, targets, badge);
+      if (message !== undefined) {
+        post(message);
+      }
+    },
   });
   const own = ref === undefined ? undefined : refActions(ref, state);
   if (own !== undefined) {
@@ -222,6 +240,12 @@ function showCommitMenu(hash: string, x: number, y: number, ref?: Ref): void {
     });
   }
   items.push(...commitActions(state).map((entry) => toItem(entry)));
+  items.push(
+    ...operationEntries(state, targets.length).map((entry, i) => ({
+      ...toItem(entry),
+      separated: i === 0,
+    })),
+  );
   showContextMenu(document, x, y, items);
 }
 
@@ -363,6 +387,7 @@ function renderChrome(): void {
   elements.title.textContent = path === undefined ? repoName : `${repoName} · ${path}`;
   filterBar.render(state.filter);
   elements.fetch.disabled = !state.canWrite;
+  operationBar.render(state.operation, state.canWrite);
   elements.back.disabled = stepBack(history, currentCommit(state), isLoaded) === undefined;
   elements.forward.disabled = stepForward(history, isLoaded) === undefined;
   elements.goToCancel.hidden = !state.goTo;

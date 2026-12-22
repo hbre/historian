@@ -20,7 +20,7 @@ VS Code extension that replicates the log dialog of TortoiseGit (commit graph, f
 
 - `src/core/` never imports `vscode`; everything there is testable with Vitest.
 - Git only via `execFile`/`spawn` with argument arrays, never via a shell. Paths after `--`.
-- Viewing uses only read-only Git commands (`gitArgs.ts`). Writing commands only for the actions in SPEC F6 to F8 (`gitWriteArgs.ts`).
+- Viewing uses only read-only Git commands (`gitArgs.ts`). Writing commands only for the actions in SPEC F6 to F8 and F14 to F18 (`gitWriteArgs.ts`).
 - Documentation, comments and commit messages are in English; code identifiers are in English.
 
 ## Commands

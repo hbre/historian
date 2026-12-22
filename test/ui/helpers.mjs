@@ -84,15 +84,24 @@ export async function historianNotifications(app) {
  * only read (copy, compare, show log) are always enabled.
  */
 export async function checkActionMenus(app, log, repo, { enabled }) {
-  // The remote branch badge needs a remote.
+  // The push of a tag needs a remote.
   if (git(repo, 'remote') === '')
     git(repo, 'remote', 'add', 'origin', join(repo, '..', 'remote.git'));
+  const target = git(repo, 'branch', '--show-current') || 'HEAD';
   const rev = (ref) => git(repo, 'rev-parse', `${ref}^{commit}`);
   const menus = [
     {
       name: 'commit',
       open: () => log.openCommitMenu(commitOf(repo, 'Extend app.txt')),
-      actions: ['Check out (detached)', 'New branch here…', 'New worktree here…'],
+      actions: [
+        'Check out (detached)',
+        'New branch here…',
+        'New worktree here…',
+        `Cherry-pick onto ${target}…`,
+        'Revert…',
+        `Reset ${target} to this…`,
+        'New tag here…',
+      ],
       reading: [
         'Compare with working tree',
         'Copy hash',
@@ -116,7 +125,7 @@ export async function checkActionMenus(app, log, repo, { enabled }) {
     {
       name: 'tag badge',
       open: () => openBadgeMenu(log, rev('v1.0'), 'v1.0'),
-      actions: ['Check out (detached)', 'New branch here…'],
+      actions: ['Check out (detached)', 'New branch here…', /^Push tag to/, 'Delete tag…'],
       reading: ['Show log of v1.0'],
     },
   ];

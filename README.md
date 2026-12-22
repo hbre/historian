@@ -1,6 +1,6 @@
 # Historian for Git
 
-A Git log for VS Code in the style of the TortoiseGit log dialog: commit graph with branches, tags and remotes, the changed files of a commit, and diffs on double-click, internal in VS Code or in an external tool such as Beyond Compare (`git difftool`). From the graph you can switch branches, create worktrees and delete branches; viewing alone never changes the repository. It starts from VS Code or from the terminal with `tgit log`.
+A Git log for VS Code in the style of the TortoiseGit log dialog: commit graph with branches, tags and remotes, the changed files of a commit, and diffs on double-click, internal in VS Code or in an external tool such as Beyond Compare (`git difftool`). From the graph you can switch branches, create worktrees, delete branches, cherry-pick, revert, reset to a commit and manage tags; viewing alone never changes the repository. It starts from VS Code or from the terminal with `tgit log`.
 
 ![Commit graph, commit details and file list](images/log.webp)
 
@@ -86,6 +86,31 @@ These actions need Git 2.23 or newer.
 - If local changes are in the way of a switch, "Stash, Switch and Restore" is offered. Nothing is ever switched with `--force`; if the changes cannot be restored, they stay in the stash.
 - "Delete branch…" offers the local and the remote branch. A branch that is not fully merged is only deleted after a warning that names the number of commits that would be lost. The default branch of a remote needs an extra confirmation.
 
+## Cherry-pick, revert, reset and tags
+
+These actions change the repository. They are in the context menu of a commit (and, for tags, of a tag badge); each one names what it does and asks before it loses anything.
+
+| Action                               | Result                                                                                                                           |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Commit: "Cherry-pick onto <branch>…" | Applies the commit, or both of two selected commits (older first), as a commit, as a commit with `-x`, or without committing     |
+| Commit: "Revert…"                    | Reverts the commit, or both of two selected commits (newer first), as a commit or without committing                             |
+| Commit: "Reset <branch> to this…"    | Mixed (default), soft or hard reset of the current branch; "Reset HEAD" if detached                                              |
+| Commit: "New tag here…"              | Name and optional message (with a message the tag is annotated); never moves an existing tag                                     |
+| Tag badge: "Push tag to <remote>…"   | Pushes this tag only (`origin`, else the only remote); a tag of the same name at another object on the remote is not overwritten |
+| Tag badge: "Delete tag…"             | Deletes it locally and, if you select it, on a remote; fails if the tag on the remote changed since the dialog asked             |
+
+- **Stopped operations:** while a cherry-pick or revert is in progress, also one started in a terminal, a bar above the list says so, with "Open Source Control", "Continue", "Skip" and "Abort". It updates with "Refresh" and after every action. Resolve conflicts in Source Control, then "Continue". "Apply without committing" never leaves an operation behind; after a conflict there the message offers "Undo".
+- **Merge, rebase, cherry-pick, revert in progress:** cherry-pick, revert and reset are refused with a message.
+
+### Safety
+
+- Nothing runs with `--force`; every action reads the state again right before it writes and stops if HEAD or the branch changed since you confirmed.
+- **Reset** asks if commits would no longer be reachable from any branch or tag (it names their number) or if files would lose their contents (it names the files): changes to tracked files, and untracked or ignored files that the target commit tracks, which Git would overwrite without a word. "Stash, then Reset" keeps those changes in a stash first; ignored files and nested repositories are not stashed and stay listed.
+- **Abort** and **Undo** ask first and list what they discard, including conflict resolutions you already made. "Abort" also names the commits that the operation has made so far.
+- Cherry-picking or reverting a **merge commit** asks, because the changes relative to the first parent are used (a revert also says that merging the branch again will not bring them back). Reverting a commit that is not on the current branch asks. A commit that is already on the branch is not cherry-picked again.
+- **Tags:** deleting offers the local tag (preselected) and the tag on each remote (not preselected), then asks once. A remote that cannot be asked is named, and the local side is still offered.
+- These actions are not available in Restricted Mode (see below).
+
 ## Settings
 
 | Setting                             | Default    | Meaning                                                                      |
@@ -101,7 +126,7 @@ For Beyond Compare set `historian.externalDiffTool` to `bc`, or configure Git wi
 
 ## Restricted Mode
 
-The external diff tool, the comparison with the working tree, the working tree row, "Compare with working file", fetch and all branch and worktree actions can run commands configured in a repository (hooks, filters). They therefore need a trusted window with a workspace folder that is the repository, contains it or lies inside it. Otherwise only the log and the internal diff between commits work.
+The external diff tool, the comparison with the working tree, the working tree row, "Compare with working file", fetch and all branch, worktree, cherry-pick, revert, reset and tag actions can run commands configured in a repository (hooks, filters). They therefore need a trusted window with a workspace folder that is the repository, contains it or lies inside it. Otherwise only the log and the internal diff between commits work; the buttons "Continue", "Skip" and "Abort" of the operation bar are disabled, "Open Source Control" is not.
 
 ## Development
 
@@ -142,7 +167,7 @@ In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs auto
 | `npm run package`            | Create a `.vsix` with `vsce`            |
 | `pre-commit run -a`          | Run all formatting and lint hooks       |
 
-With `VSCODE_PATH=<executable>` the integration tests use an installed VS Code instead of downloading one.
+With `VSCODE_PATH=<executable>` the integration tests use an installed VS Code instead of downloading one. They open a VS Code window. In the test host, dialogs of the writing actions are answered by the test (`src/vscode/testApi.ts`); the real menus and dialogs are in the manual checklist.
 
 Requirements and architecture: `docs/SPEC.md`, `docs/DESIGN.md`, `docs/TASKS.md`. Performance: `docs/PERFORMANCE.md`. Manual acceptance checklist: `docs/ACCEPTANCE.md`.
 
