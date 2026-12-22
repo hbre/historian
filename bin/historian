@@ -1,8 +1,9 @@
 #!/bin/sh
 # historian: start the standalone Historian app from the terminal.
 #
-# It is also part of the app (Contents/Resources). Install by symlinking it into a directory on PATH, as `historian` and, if
-# you like, under a shorter name such as `hist`.
+# It is also part of the app (macOS: Contents/Resources) and of the Linux package (/usr/bin/historian, next to the program
+# `historian-app`). Install by symlinking it into a directory on PATH, as `historian` and, if you like, under a shorter
+# name such as `hist`.
 set -eu
 unset CDPATH
 
@@ -17,7 +18,8 @@ Opens the log of the Git repository that contains the current directory, or the
 log of a file or directory, in a window of the Historian app.
 
 The app is searched in this order: \$HISTORIAN_APP, the app or the build of the
-repository this script belongs to, /Applications, ~/Applications.
+repository this script belongs to, then /Applications and ~/Applications (macOS)
+or historian-app in PATH (Linux).
 USAGE
 }
 
@@ -45,29 +47,49 @@ script_dir() {
   cd -P -- "$(dirname -- "$file")" && pwd -P
 }
 
+# Prints the program to start.
 find_app() {
   if [ -n "${HISTORIAN_APP-}" ]; then
-    [ -d "$HISTORIAN_APP" ] || die "HISTORIAN_APP is not an app: $HISTORIAN_APP"
-    printf '%s' "$HISTORIAN_APP"
+    if [ -d "$HISTORIAN_APP" ]; then
+      printf '%s' "$HISTORIAN_APP/Contents/MacOS/historian"
+    elif [ -f "$HISTORIAN_APP" ]; then
+      # Linux: the program or the AppImage. A name without a folder would be searched in PATH.
+      case $HISTORIAN_APP in
+      /*) printf '%s' "$HISTORIAN_APP" ;;
+      *) printf '%s' "$PWD/$HISTORIAN_APP" ;;
+      esac
+    else
+      die "HISTORIAN_APP is not an app: $HISTORIAN_APP"
+    fi
     return
   fi
   dir=$(script_dir)
   case $dir in
   *.app/Contents/Resources)
-    printf '%s' "${dir%/Contents/Resources}"
+    printf '%s' "${dir%/Contents/Resources}/Contents/MacOS/historian"
     return
     ;;
   esac
-  for app in \
-    "$dir/../src-tauri/target/release/bundle/macos/Historian.app" \
-    /Applications/Historian.app \
-    "$HOME/Applications/Historian.app"; do
-    if [ -d "$app" ]; then
-      printf '%s' "$app"
+  if [ "$(uname -s)" = Darwin ]; then
+    for app in \
+      "$dir/../src-tauri/target/release/bundle/macos/Historian.app" \
+      /Applications/Historian.app \
+      "$HOME/Applications/Historian.app"; do
+      if [ -d "$app" ]; then
+        printf '%s' "$app/Contents/MacOS/historian"
+        return
+      fi
+    done
+    die 'Historian.app not found. Build it with "npm run app:build" or set HISTORIAN_APP.'
+  fi
+  for binary in "$dir/historian-app" "$dir/../src-tauri/target/release/historian-app"; do
+    if [ -f "$binary" ]; then
+      printf '%s' "$binary"
       return
     fi
   done
-  die 'Historian.app not found. Build it with "npm run app:build" or set HISTORIAN_APP.'
+  command -v historian-app ||
+    die 'historian-app not found. Install the package, build it with "npm run app:build" or set HISTORIAN_APP.'
 }
 
 target=''
@@ -98,8 +120,7 @@ if [ "$have_target" = 0 ]; then
   git rev-parse --show-toplevel >/dev/null 2>&1 || die "not inside a Git working tree: $PWD"
 fi
 
-app=$(find_app)
-binary=$app/Contents/MacOS/historian
+binary=$(find_app)
 [ -x "$binary" ] || die "cannot run $binary"
 
 # Started directly instead of with `open`, which passes no arguments to a running app.

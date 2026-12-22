@@ -389,3 +389,7 @@ NSIS installer in the GitHub release next to the `.dmg`, `hist` for cmd, PowerSh
 ### [x] T48 The app on Linux
 
 Menu, zoom keys, color theme and the environment of the AppImage (DESIGN "Standalone app", "Linux"). `npm run app:build` builds a `.deb` and an AppImage; `scripts/install-linux-deps.sh` installs what the build and the tests need. The tests of the app run in virtual displays, a new one presses real keys.
+
+### [x] T49 Packages and terminal command for Linux
+
+`.deb` and AppImage in the GitHub release (`publish-app.yml`), a check of the finished packages, the tests of the app in `ci.yml`. `bin/historian` finds the installed program, the build of the repository or an AppImage (PUBLISHING.md).

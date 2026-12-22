@@ -34,7 +34,7 @@ If the repository is open in the VS Code window that was used last, the log open
 
 ### Standalone app (prototype)
 
-Historian also runs without VS Code, in windows of its own. The prototype shows the log and diffs but does not change the repository yet. It needs macOS 14.5 or newer, or Windows 10 or 11 (x64), and Git.
+Historian also runs without VS Code, in windows of its own. The prototype shows the log and diffs but does not change the repository yet. It needs Git and macOS 14.5 or newer, Windows 10 or 11 (x64), or Linux with WebKitGTK 2.44 or newer (x86_64; Ubuntu 24.04, Linux Mint 22 and later).
 
 #### macOS
 
@@ -65,15 +65,28 @@ $app = "$env:LOCALAPPDATA\Historian"
 
 To build the installer from source, run `npm ci && npm run app:build` (needs [Rust](https://rustup.rs) and the C++ build tools of Visual Studio).
 
+#### Linux
+
+Download the `.deb` or the AppImage from the same releases. The `.deb` adds Historian to the application menu and the command `historian`:
+
+```bash
+sudo apt install ./Historian_*_amd64.deb
+ln -s /usr/bin/historian ~/.local/bin/hist
+```
+
+The AppImage runs without installation. For the commands, save it as `~/.local/bin/historian-app`, make it executable (`chmod +x`), and link `bin/historian` of this repository as for macOS.
+
+To build both from source, run `npm ci && npm run app:build` (needs [Rust](https://rustup.rs) 1.94 or newer; on Ubuntu, Linux Mint and Debian, `sh scripts/install-linux-deps.sh` installs the other packages).
+
 #### Use
 
 `hist` opens the log of the current repository, `hist <path>` that of a file or directory. The first time, the app asks whether you trust the repository; "Repository > Change Trust…" changes the answer.
 
-"Historian > Settings…" (`Cmd+,`; on Windows "Repository > Settings…", `Ctrl+,`) sets the language, the color theme, the fonts, the diff that a double-click opens and the external diff tool. It offers the tools that are installed, for example Beyond Compare or VS Code, and does not change your Git configuration.
+"Historian > Settings…" (`Cmd+,`; on Windows and Linux "Repository > Settings…", `Ctrl+,`) sets the language, the color theme, the fonts, the diff that a double-click opens and the external diff tool. It offers the tools that are installed, for example Beyond Compare or VS Code, and does not change your Git configuration.
 
 The app speaks English and German. It follows the language of your system, and English if there is no translation, until you choose a language in the settings. A change counts at once in all windows and in the menu bar.
 
-`Cmd++` and `Cmd+-` zoom the windows of the app, `Cmd+0` goes back to the actual size (menu "View"; `Ctrl` on Windows). The app remembers the zoom.
+`Cmd++` and `Cmd+-` zoom the windows of the app, `Cmd+0` goes back to the actual size (menu "View"; `Ctrl` on Windows and Linux). The app remembers the zoom.
 
 ## Usage
 
