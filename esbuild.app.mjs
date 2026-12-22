@@ -14,7 +14,7 @@ const common = {
   minify: production,
   format: 'iife',
   platform: 'browser',
-  target: 'safari17',
+  target: ['safari17', 'chrome123'],
   outdir,
   loader: { '.ttf': 'file' },
   logLevel: 'warning',

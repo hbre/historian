@@ -7,16 +7,20 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::State;
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
+use crate::files::find_in_path;
+use crate::process_group::Group;
 use crate::trust::TrustStore;
 
 /// Output limit of `git_run`, as `MAX_BUFFER_BYTES` in exec.ts.
@@ -42,7 +46,7 @@ pub enum GitError {
 
 /// `git <args>` without the inherited variables that would redirect it to another repository.
 fn git_command(args: &[String], cwd: &str) -> Command {
-    let mut command = Command::new("git");
+    let mut command = Command::new(git_program());
     command
         .args(args)
         .current_dir(cwd)
@@ -50,11 +54,21 @@ fn git_command(args: &[String], cwd: &str) -> Command {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env("GIT_TERMINAL_PROMPT", "0");
-    // A group of its own, so that `terminate` also reaches the children of Git, which would
-    // otherwise keep the pipes open.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     command
+}
+
+/// Git from an absolute folder in `PATH`, never from the repository (as `gitExecutable.ts`); by its
+/// name if there is none, for the error.
+fn git_program() -> PathBuf {
+    static FOUND: OnceLock<PathBuf> = OnceLock::new();
+    if let Some(found) = FOUND.get() {
+        return found.clone();
+    }
+    match find_in_path("git") {
+        Some(found) => FOUND.get_or_init(|| found).clone(),
+        // Git may be installed while the app is running.
+        None => "git".into(),
+    }
 }
 
 fn start_error(error: std::io::Error) -> GitError {
@@ -69,6 +83,7 @@ fn start_error(error: std::io::Error) -> GitError {
 
 struct Process {
     child: Mutex<Child>,
+    group: Group,
     output: Mutex<BufReader<ChildStdout>>,
     stderr: Arc<Mutex<Vec<u8>>>,
     stderr_reader: Mutex<Option<thread::JoinHandle<()>>>,
@@ -93,12 +108,11 @@ impl Process {
                 .env("GIT_NO_LAZY_FETCH", "1")
                 .env("GIT_ALLOW_PROTOCOL", "");
         }
-        let mut child = command
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(start_error)?;
+            .stderr(Stdio::piped());
+        let (mut child, group) = Group::spawn(&mut command).map_err(start_error)?;
 
         let mut stdin = child.stdin.take().expect("stdin is piped");
         if let Some(input) = input {
@@ -128,6 +142,7 @@ impl Process {
         let stdout = child.stdout.take().expect("stdout is piped");
         Ok(Self {
             child: Mutex::new(child),
+            group,
             output: Mutex::new(BufReader::with_capacity(64 * 1024, stdout)),
             stderr,
             stderr_reader: Mutex::new(Some(stderr_reader)),
@@ -141,7 +156,7 @@ impl Process {
         let mut child = self.child.lock().unwrap();
         // Not reaped yet, so the process ID still belongs to it.
         if let Ok(None) = child.try_wait() {
-            terminate(&mut child);
+            self.group.terminate(&child);
         }
     }
 
@@ -226,20 +241,6 @@ fn io_error(error: std::io::Error) -> GitError {
         code: None,
         stderr: format!("Reading from Git failed: {error}"),
     }
-}
-
-/// SIGTERM to the process group, so that Git can remove its lock files.
-#[cfg(unix)]
-fn terminate(child: &mut Child) {
-    // SAFETY: `kill` has no memory effects; the child is not reaped (see `Process::stop`).
-    unsafe {
-        libc::kill(-(child.id() as libc::pid_t), libc::SIGTERM);
-    }
-}
-
-#[cfg(not(unix))]
-fn terminate(child: &mut Child) {
-    let _ = child.kill();
 }
 
 /// The running Git processes, by the ID that the host window gave them.
@@ -405,7 +406,13 @@ pub async fn git_launch(
 }
 
 fn launch(args: &[String], cwd: &str) -> Result<(), GitError> {
-    let mut child = git_command(args, cwd)
+    let mut command = git_command(args, cwd);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    // No console window for Git; the windows of the tool are not affected.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -521,6 +528,18 @@ mod tests {
         let begin = Instant::now();
         let result = process.with_timeout(Duration::from_millis(100), || process.read_records(1));
         assert_eq!(result, Err(GitError::Timeout));
+        assert!(begin.elapsed() < Duration::from_secs(10));
+    }
+
+    /// On Windows also the wrapper `cmd\\git.exe`: all of them hold the pipe of the output.
+    #[test]
+    fn stops_the_children_too() {
+        let list = args(&["-c", "alias.wait=!sleep 30; echo", "wait"]);
+        let process = start(&list).unwrap();
+        let begin = Instant::now();
+        thread::sleep(Duration::from_millis(500));
+        process.stop(GitError::Aborted);
+        assert_eq!(process.read_all(), Err(GitError::Aborted));
         assert!(begin.elapsed() < Duration::from_secs(10));
     }
 

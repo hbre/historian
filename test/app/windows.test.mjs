@@ -6,7 +6,10 @@ import { after, before, test } from 'node:test';
 import { createFolder, runApp } from './driver.mjs';
 
 const { folder, repo, git, commit, remove } = createFolder('windows');
-const started = join(folder, 'started');
+const started = `${folder}/started`;
+
+// In the shell of Git for Windows, `$$` is not the ID that the system knows.
+const PRINT_ID = process.platform === 'win32' ? 'cat /proc/$$/winpid' : 'echo $$';
 
 before(() => {
   commit('one', { 'a.txt': 'one\n', 'b.json': '{\n"a": 1\n}\n' });
@@ -29,7 +32,7 @@ test('two quick requests share one diff window, which survives a reload', async 
 test('Git does not outlive the app', async () => {
   commit('attributes', { '.gitattributes': '*.txt filter=slow\n' });
   // Reading the working tree waits for this filter.
-  git('config', 'filter.slow.clean', `echo $$ >>"${started}"; sleep 60; cat`);
+  git('config', 'filter.slow.clean', `${PRINT_ID} >>"${started}"; sleep 60; cat`);
   // Git has to compare the content again.
   utimesSync(join(repo, 'a.txt'), 1, 1);
   // The other tests answered "no".

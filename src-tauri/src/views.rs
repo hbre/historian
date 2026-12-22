@@ -131,6 +131,8 @@ fn window(app: &AppHandle, label: &str, page: &str) -> tauri::Result<WebviewWind
     }
     let window = builder.build()?;
     app.state::<Zoom>().apply(&window)?;
+    #[cfg(windows)]
+    crate::shortcuts::listen(&window)?;
     Ok(window)
 }
 

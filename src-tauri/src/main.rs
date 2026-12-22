@@ -4,7 +4,11 @@
 
 mod files;
 mod git;
+mod paths;
+mod process_group;
 mod settings;
+#[cfg(windows)]
+mod shortcuts;
 #[cfg(test)]
 mod test_folder;
 mod trust;
@@ -68,7 +72,12 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     zoom::extend_menu(app, &menu)?;
     let trust = MenuItem::with_id(app, CHANGE_TRUST, "Change Trust…", true, None::<&str>)?;
     let repository = Submenu::with_items(app, "Repository", true, &[&trust])?;
-    menu.append(&repository)?;
+    if cfg!(target_os = "macos") {
+        menu.append(&repository)?;
+    } else {
+        // After "File", "Edit" and "View"; "Window" and "Help" stay at the end.
+        menu.insert(&repository, 3)?;
+    }
     let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?;
     let separator = PredefinedMenuItem::separator(app)?;
     // On macOS after "About" in the menu of the app, which other systems do not have.
@@ -83,6 +92,18 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         _ => repository.append_items(&[&separator, &settings])?,
     }
     Ok(menu)
+}
+
+fn on_menu_item(app: &AppHandle, item: &str) {
+    match item {
+        SETTINGS => app.state::<Views>().notify_host(HostEvent::Settings),
+        CHANGE_TRUST => {
+            let label = views::focused(app);
+            app.state::<Views>()
+                .notify_host(HostEvent::ChangeTrust { label });
+        }
+        _ => zoom::on_menu_item(app, item),
+    }
 }
 
 fn config_folder(app: &AppHandle) -> tauri::Result<PathBuf> {
@@ -156,16 +177,7 @@ fn main() {
             show_message,
         ])
         .menu(menu)
-        .on_menu_event(|app, event| zoom::on_menu_item(app, event.id().as_ref()))
-        .on_menu_event(|app, event| {
-            if event.id() == SETTINGS {
-                app.state::<Views>().notify_host(HostEvent::Settings);
-            } else if event.id() == CHANGE_TRUST {
-                let label = views::focused(app);
-                app.state::<Views>()
-                    .notify_host(HostEvent::ChangeTrust { label });
-            }
-        })
+        .on_menu_event(|app, event| on_menu_item(app, event.id().as_ref()))
         .setup(|app| {
             let config = config_folder(app.handle())?;
             let settings = SettingsFile(config.join("settings.json"));

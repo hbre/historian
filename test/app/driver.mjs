@@ -6,11 +6,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-const APP = resolve('src-tauri/target/debug/historian');
+const APP = resolve(
+  `src-tauri/target/debug/historian${process.platform === 'win32' ? '.exe' : ''}`,
+);
 
 /** An empty folder with a repository `repo` in it. */
 export function createFolder(name) {
-  const folder = mkdtempSync(join(tmpdir(), `historian-${name}-`));
+  // With `/` also on Windows, for the shell commands of the tests.
+  const folder = mkdtempSync(join(tmpdir(), `historian-${name}-`)).replaceAll('\\', '/');
   const repo = join(folder, 'repo');
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { env });
