@@ -313,6 +313,13 @@ describe('LogPanel and the working tree row', () => {
     expect(present()).toEqual([true]);
   });
 
+  it('reports the row again to a page that was loaded again', async () => {
+    const { send, present } = open();
+    await send({ type: 'ready' });
+    await send({ type: 'ready' });
+    expect(present()).toEqual([true, true]);
+  });
+
   it('does not show the row in Restricted Mode or without changes', async () => {
     const restricted = open({ trusted: () => false });
     await restricted.send({ type: 'ready' });

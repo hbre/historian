@@ -80,4 +80,4 @@ export type HostEvent =
   | { type: 'message'; label: string; message: unknown }
   | { type: 'closed'; label: string }
   | { type: 'settings' }
-  | { type: 'changeTrust'; label: string };
+  | { type: 'changeTrust'; label: string | null };

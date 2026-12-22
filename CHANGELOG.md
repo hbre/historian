@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Security: in Restricted Mode, a repository could still run commands from its own Git configuration: filters when the log of a repository with a merge, rebase, cherry-pick or revert in progress was opened, and `textconv` or `gpg.program` when a submodule entry was shown. Both are now read with Git commands that run neither.
+- Fixed: the row "Working tree changes" was missing after the page of the log was loaded again.
 
 ## 0.4.0
 

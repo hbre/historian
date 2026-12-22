@@ -21,6 +21,8 @@ export interface DetailHost {
   copy(text: string): PromiseLike<unknown>;
   showError(message: string): void;
   showRestricted(message: string): void;
+  /** Why there is no trust and how to get it, if not as in VS Code. */
+  readonly restrictedReason?: string;
   /** Opens the log view of a path (SPEC F12.1). */
   showLog(repo: string, path: string): PromiseLike<unknown>;
   /** Save dialog; the chosen file (absolute), `undefined` if cancelled. */
@@ -71,8 +73,6 @@ interface FileList {
 
 const UNTRACKED_EXTERNAL =
   'The external diff is not available for untracked files: Git has no committed version to compare.';
-
-const WORKTREE_RESTRICTED = `The comparison with the working tree is not available ${RESTRICTED_REASON}`;
 
 export class DetailController {
   private readonly views = new WeakMap<LogSession, ViewState>();
@@ -126,9 +126,11 @@ export class DetailController {
         }
         // Reading the working tree may run filters configured in the repository.
         if (!this.host.isTrusted(session.repo)) {
-          this.host.showRestricted(WORKTREE_RESTRICTED);
+          const reason = this.host.restrictedReason ?? RESTRICTED_REASON;
+          const text = `The comparison with the working tree is not available ${reason}`;
+          this.host.showRestricted(text);
           this.view(session).pending?.abort();
-          this.post(session, { type: 'detailError', message: WORKTREE_RESTRICTED });
+          this.post(session, { type: 'detailError', message: text });
           return;
         }
         await this.deliver(session, async (signal) => {
@@ -146,9 +148,11 @@ export class DetailController {
         }
         // Reading the working tree may run filters configured in the repository.
         if (!this.host.isTrusted(session.repo)) {
-          this.host.showRestricted(WORKTREE_RESTRICTED);
+          const reason = this.host.restrictedReason ?? RESTRICTED_REASON;
+          const text = `The comparison with the working tree is not available ${reason}`;
+          this.host.showRestricted(text);
           this.view(session).pending?.abort();
-          this.post(session, { type: 'detailError', message: WORKTREE_RESTRICTED });
+          this.post(session, { type: 'detailError', message: text });
           return;
         }
         await this.deliver(session, async (signal) => {

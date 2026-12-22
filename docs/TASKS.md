@@ -335,3 +335,7 @@ Universal `.dmg` in a GitHub release for tags `app-v<version>`, `bin/historian` 
 ### [x] T42 Zoom of the app
 
 "Zoom In", "Zoom Out" and "Actual Size" in the menu "View", for all windows, kept for the next start (DESIGN "Standalone app").
+
+### [x] T43 Findings of the review of T36 to T39
+
+Two of them also concern the extension: in Restricted Mode, reading unresolved files ran clean filters, and showing a submodule entry ran `textconv` and `gpg.program`. The rest is about windows, processes, files, trust and the diff window of the app (DESIGN "Standalone app").

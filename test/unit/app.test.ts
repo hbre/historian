@@ -18,6 +18,7 @@ vi.mock('node:path', () => import('../../src/app/shims/path'));
 const { GitFailed, GitNotFound, NotARepository } = await import('../../src/core/exec');
 const { gitRunner } = await import('../../src/app/host/gitRunner');
 const { needsTrust, RepoTrust } = await import('../../src/app/host/trust');
+const { DiffWindow } = await import('../../src/app/host/diffWindow');
 const { requestedLog, resolveTarget } = await import('../../src/app/host/launch');
 
 const bytes = (text: string): ArrayBuffer => new TextEncoder().encode(text).buffer as ArrayBuffer;
@@ -116,6 +117,17 @@ describe('RepoTrust', () => {
     expect(changed).toHaveBeenCalledExactlyOnceWith('/repo');
   });
 
+  it('does not trust if the answer could not be stored', async () => {
+    commands.set('trust_get', () => true);
+    commands.set('trust_ask', reject('The answer could not be stored'));
+    const changed = vi.fn();
+    const trust = new RepoTrust(changed);
+    await trust.load('/repo');
+    await expect(trust.ask('/repo')).rejects.toBe('The answer could not be stored');
+    expect(trust.isTrusted('/repo')).toBe(false);
+    expect(changed).toHaveBeenCalledExactlyOnceWith('/repo');
+  });
+
   it('shows one question at a time', async () => {
     commands.set('trust_ask', () => true);
     const trust = new RepoTrust(() => undefined);
@@ -159,12 +171,75 @@ describe('launch', () => {
     });
   });
 
+  it('takes a link as itself, unless only its destination is in a repository', async () => {
+    commands.set('fs_locate', ({ cwd, target }) =>
+      target === '/home/link'
+        ? { dir: '/home', path: '/home/link', linked: '/real/repo/src' }
+        : target === '/real/repo/tracked'
+          ? { dir: '/real/repo', path: '/real/repo/tracked', linked: '/elsewhere' }
+          : { dir: cwd, path: target },
+    );
+    expect(await resolveTarget('/', '/home/link')).toEqual({ repo: '/real/repo', path: 'src' });
+    expect(await resolveTarget('/', '/real/repo/tracked')).toEqual({
+      repo: '/real/repo',
+      path: 'tracked',
+    });
+  });
+
   it('asks for a folder only if it was started without a path outside a repository', async () => {
     commands.set('pick_folder', () => '/link');
     expect(await requestedLog('/', [])).toEqual({ repo: '/real/repo' });
     await expect(requestedLog('/', ['/other'])).rejects.toBeInstanceOf(NotARepository);
     expect(called('pick_folder')).toHaveLength(1);
+    // The error names the chosen folder, not the one of the start.
+    commands.set('pick_folder', () => '/other');
+    await expect(requestedLog('/', [])).rejects.toThrow('"/other" is not inside a Git repository.');
     commands.set('pick_folder', () => null);
     expect(await requestedLog('/', [])).toBeUndefined();
+  });
+});
+
+describe('DiffWindow', () => {
+  const appearance = {
+    type: 'appearance' as const,
+    appearance: { fontFamily: '', fontSize: 13, editorFontFamily: '', editorFontSize: 12 },
+  };
+  const content = (path: string) => ({
+    title: path,
+    repo: `/repo/${path}`,
+    message: { type: 'document' as const, document: { path, text: '' } },
+  });
+  const posted = () =>
+    called('view_post').map(([, { message }]) => {
+      const { type, document } = message as { type: string; document?: { path: string } };
+      return document?.path ?? type;
+    });
+
+  it('waits for the page, also after it was loaded again', async () => {
+    const window = new DiffWindow(() => appearance);
+    await window.show(async () => content('a'));
+    expect(posted()).toEqual([]);
+    await window.loaded();
+    expect(posted()).toEqual(['appearance', 'a']);
+    await window.show(async () => content('b'));
+    expect(posted()).toEqual(['appearance', 'a', 'b']);
+    await window.loaded();
+    expect(posted().slice(3)).toEqual(['appearance', 'b']);
+    window.closed();
+    await window.show(async () => content('c'));
+    expect(posted()).toHaveLength(5);
+    expect(window.repo).toBe('/repo/c');
+  });
+
+  it('keeps the newest request if an older one takes longer', async () => {
+    const window = new DiffWindow(() => appearance);
+    await window.loaded();
+    let finish: (value: ReturnType<typeof content>) => void = () => undefined;
+    const slow = window.show(() => new Promise((resolve) => (finish = resolve)));
+    await window.show(async () => content('new'));
+    finish(content('old'));
+    await slow;
+    expect(posted()).toEqual(['appearance', 'new']);
+    expect(called('view_open').map(([, { title }]) => title)).toEqual(['new']);
   });
 });

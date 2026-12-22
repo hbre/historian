@@ -36,6 +36,12 @@ fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
 /// Returns when the message was closed.
 #[tauri::command]
 async fn show_message(app: AppHandle, message: String, error: bool) -> Result<(), String> {
+    // Nobody could close it in a test.
+    #[cfg(feature = "probe")]
+    if std::env::var_os("HISTORIAN_PROBE").is_some() {
+        println!("{}", serde_json::json!({ "message": message }));
+        return Ok(());
+    }
     let kind = if error {
         MessageDialogKind::Error
     } else {
