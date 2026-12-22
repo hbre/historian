@@ -54,6 +54,8 @@ ln -s "$PWD/bin/historian" ~/.local/bin/hist
 
 "Historian > Settings…" (`Cmd+,`) sets the color theme, the fonts, the diff that a double-click opens and the external diff tool. It offers the tools that are installed, for example Beyond Compare or VS Code, and does not change your Git configuration.
 
+`Cmd++` and `Cmd+-` zoom the windows of the app, `Cmd+0` goes back to the actual size (menu "View"). The app remembers the zoom.
+
 If the repository is open in the VS Code window that was used last, the log opens there, otherwise in a window with the repository (a new one if needed). VS Code may ask whether the extension may open the link.
 
 ## Usage

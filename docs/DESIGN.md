@@ -824,6 +824,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - Messages leave each page one after the other; Tauri commands can overtake each other.
 - `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code. The script is also in the bundle (`Contents/Resources/historian`) and then starts the app it belongs to.
 - `.github/workflows/publish-app.yml` builds a universal `.dmg` for tags `app-v<version>`. The version of the app (`tauri.conf.json`, `Cargo.toml`) is independent of the extension. `minimumSystemVersion` is 14.0, because the pages are built for Safari 17.
+- The menu "View" zooms the pages (`Cmd++`, `Cmd+-`, `Cmd+0`; 50 to 200 %). `src-tauri/src/zoom.rs` applies one level to all windows and stores it in `zoom.json` next to `trust.json`. No page takes part, so the views get no new permission.
 - The app ends with its last window. A second start hands its arguments to the running app.
 
 ### Settings of the app
@@ -869,4 +870,5 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
 - `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`).
 - `settings.test.mjs` starts without a diff tool, chooses one (a fake) and other settings, and starts again with stored ones. The menu item is not covered: a page cannot use the menu.
+- `zoom.test.mjs` opens a window with a stored zoom. The menu items are not covered: a page cannot use the menu.
 - `dialogs.test.mjs` uses the quick picks with two windows of one repository. `trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust.

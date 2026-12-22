@@ -13,6 +13,8 @@ use tauri::ipc::Channel;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::zoom::Zoom;
+
 const HOST: &str = "host";
 const SETTINGS: &str = "settings";
 
@@ -123,7 +125,9 @@ fn window(app: &AppHandle, label: &str, page: &str) -> tauri::Result<WebviewWind
     if let Some(script) = std::env::var_os("HISTORIAN_PROBE") {
         builder = builder.initialization_script(std::fs::read_to_string(script)?);
     }
-    builder.build()
+    let window = builder.build()?;
+    app.state::<Zoom>().apply(&window)?;
+    Ok(window)
 }
 
 pub fn focused(app: &AppHandle) -> Option<String> {
