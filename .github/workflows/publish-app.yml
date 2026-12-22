@@ -1,13 +1,15 @@
 name: Publish app
 
-# Pushing a tag app-v<version> builds the standalone app for macOS, Windows and Linux
-# and creates a GitHub release with the .dmg, the installer, the .deb and the AppImage. The extension
-# has its own tags (publish.yml).
+# Pushing a tag v<version> builds the standalone app for macOS, Windows and Linux and
+# creates the GitHub pre-release v<version>-beta with the .dmg, the installer, the .deb and
+# the AppImage. The same tag publishes the extension (publish.yml).
 # Started by hand, it only builds; the files are then artifacts of the run.
 on:
   push:
     tags:
-      - "app-v*"
+      - "v*"
+      # The tags of the betas themselves
+      - "!v*-*"
   workflow_dispatch:
 
 permissions:
@@ -23,12 +25,13 @@ jobs:
 
       - name: Check that the versions match
         run: |-
-          version="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          # tauri.conf.json takes its version from package.json
+          version="$(node -p "require('./package.json').version")"
           if ! grep -qxF "version = \"$version\"" src-tauri/Cargo.toml; then
-            echo "Cargo.toml does not have version $version of tauri.conf.json" >&2
+            echo "Cargo.toml does not have version $version of package.json" >&2
             exit 1
           fi
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "app-v$version" ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "Tag $GITHUB_REF_NAME does not match version $version" >&2
             exit 1
           fi
@@ -193,6 +196,8 @@ jobs:
           SIGNED: ${{ needs.build.outputs.signed }}
         run: |-
           {
+            echo "This is a beta. The VS Code extension of the same version is in the release $GITHUB_REF_NAME."
+            echo
             echo "Historian as a standalone app for macOS 14.5 or newer (Apple silicon and Intel), Windows 10 or 11 (x64) and Linux (x86_64, Ubuntu 24.04 or newer and similar)."
             echo
             echo "macOS: open the \`.dmg\` and drag Historian to Applications."
@@ -215,5 +220,7 @@ jobs:
             sha256sum -- *.dmg *.exe *.deb *.AppImage
             echo '```'
           } >notes.md
-          gh release create "$GITHUB_REF_NAME" ./*.dmg ./*.exe ./*.deb ./*.AppImage --verify-tag --latest=false \
-            --title "Historian app ${GITHUB_REF_NAME#app-v}" --notes-file notes.md
+          # Creates the tag of the beta on the commit of v<version>
+          gh release create "$GITHUB_REF_NAME-beta" ./*.dmg ./*.exe ./*.deb ./*.AppImage \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Historian app ${GITHUB_REF_NAME#v} (beta)" --notes-file notes.md
