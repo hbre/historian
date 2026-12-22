@@ -119,6 +119,7 @@ async function connect(url) {
   });
   let id = 0;
   const pending = new Map();
+  const listeners = new Map();
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
     const settle = typeof message.id === 'number' ? pending.get(message.id) : undefined;
@@ -126,6 +127,7 @@ async function connect(url) {
       pending.delete(message.id);
       settle(message);
     }
+    if (message.method !== undefined) listeners.get(message.method)?.(message.params);
   };
   socket.onclose = () => {
     for (const settle of pending.values()) settle({ error: { message: 'target closed' } });
@@ -153,7 +155,9 @@ async function connect(url) {
     }
     return result.value;
   };
-  return { send, evaluate, close: () => socket.close() };
+  /** Calls `listener` for each event of this name, e.g. `Fetch.requestPaused`. */
+  const on = (method, listener) => listeners.set(method, listener);
+  return { send, evaluate, on, close: () => socket.close() };
 }
 
 /**

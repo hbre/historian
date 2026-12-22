@@ -253,6 +253,7 @@ export function buildHtml(input: {
 <div id="${ids.operationBar}" class="operation-bar" role="status" hidden></div>
 <div id="${ids.error}" class="error" hidden></div>
 <div id="${ids.empty}" class="empty" role="status" hidden></div>
+<div id="${ids.listHeader}" class="list-header" role="group" aria-label="Columns"></div>
 <main id="${ids.list}" class="commit-list"></main>
 <div id="${ids.splitter}" role="separator" aria-orientation="horizontal" aria-label="Resize the detail area" tabindex="0"></div>
 <section id="${ids.detail}" aria-label="Commit details">

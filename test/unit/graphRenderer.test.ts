@@ -172,17 +172,38 @@ describe('graph column', () => {
   it('has a maximum width, so that many lanes leave room for the message', () => {
     const css = readFileSync(new URL('../../src/webview/styles.css', import.meta.url), 'utf8');
     const rule = /\.cell-graph \{[^}]*\}/.exec(css)?.[0];
-    expect(rule).toContain('max-width: 40%');
+    // Only a width that the user has set may be larger.
+    expect(rule).toContain('max-width: var(--col-graph, 40%)');
     expect(rule).toContain('overflow: hidden');
   });
 });
 
 describe('commit list columns', () => {
+  const css = readFileSync(new URL('../../src/webview/styles.css', import.meta.url), 'utf8');
+  const flex = (column: string): string[] => {
+    const rule = new RegExp(`\\n\\.cell-${column} \\{[^}]*\\}`).exec(css)?.[0] ?? '';
+    const [, grow = '', shrink = '', basis = ''] = /flex: (\S+) (\S+) ([^;]+);/.exec(rule) ?? [];
+    return [grow, shrink, basis];
+  };
+
   it('have widths that do not depend on the content, so that they align across rows', () => {
-    const css = readFileSync(new URL('../../src/webview/styles.css', import.meta.url), 'utf8');
-    const rule = (name: string) => new RegExp(`\\n\\.${name} \\{[^}]*\\}`).exec(css)?.[0];
-    expect(rule('cell-message')).toContain('flex: 1 1 0;');
-    expect(rule('cell-author')).toContain('flex: 0 1 12em;');
-    expect(rule('cell-date')).toContain('flex: 0 0 10.5em;');
+    expect(flex('message')).toEqual(['1', '1', '0']);
+    expect(flex('author')[2]).toBe('var(--col-author, 12em)');
+    expect(flex('date')[2]).toBe('var(--col-date, 10.5em)');
+    expect(flex('hash')[2]).toBe('var(--col-hash, 7.5ch)');
+    // `auto` is the width of all lanes, which commitList.ts and columnHeader.ts set.
+    expect(flex('graph')[2]).toBe('var(--col-graph, auto)');
+    // A minimum that depends on the content would do the same as such a width.
+    expect(/\n\.cell \{[^}]*\}/.exec(css)?.[0]).toContain('min-width: 0;');
+  });
+
+  it('give way one after the other: author, date, hash, graph', () => {
+    const shrink = ['author', 'date', 'hash', 'graph'].map((column) => Number(flex(column)[1]));
+    for (let i = 1; i < shrink.length; i++) {
+      expect((shrink[i - 1] as number) / (shrink[i] as number)).toBeGreaterThanOrEqual(1000);
+    }
+    for (const column of ['author', 'date', 'hash', 'graph']) {
+      expect(flex(column)[0]).toBe('0');
+    }
   });
 });

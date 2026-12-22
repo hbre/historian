@@ -344,6 +344,11 @@ export function setView(state: ListState, view: ViewOptions): ListState {
   return { ...state, view };
 }
 
+/** New display options, before they are sent. The list stays as it is. */
+export function setDisplay(state: ListState, display: DisplayOptions): ListState {
+  return { ...state, display };
+}
+
 /** Marks a request for a new list (refresh, view options) as in flight or finished. */
 export function setLoading(state: ListState, loading: boolean): ListState {
   return { ...state, loading, loadMorePending: false };

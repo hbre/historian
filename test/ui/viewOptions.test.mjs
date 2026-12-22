@@ -31,6 +31,14 @@ const DEFAULTS = {
   'Show local branches': true,
   'Show remote branches': true,
   'Show tags': true,
+  // The entries for the columns (columns.test.mjs); they do not change the list.
+  'Show graph': true,
+  'Show author': true,
+  'Show date': true,
+  'Show hash': true,
+  'Relative dates': false,
+  'Gravatar images': false,
+  'Reset columns': false,
 };
 
 describe('in the log of a repository with merges, branches and tags', () => {

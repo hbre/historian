@@ -314,7 +314,7 @@ Order: T44, then T45.
 
 `DisplayOptions`, `displayOptions.ts`, protocol, `LogPanel`, `PanelManager`, storage in the extension and the app, CSP. Unit tests.
 
-### [ ] T45 Header, columns, relative dates and Gravatar in the webview
+### [x] T45 Header, columns, relative dates and Gravatar in the webview
 
 SPEC F19 and F20 in the webview, unit tests and UI tests, README, CHANGELOG, ACCEPTANCE.md for iteration 5.
 

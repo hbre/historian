@@ -2,6 +2,7 @@
 // virtualized like the commit list, a commit can change many thousands of files.
 import { WORKTREE } from '../core/gitArgs';
 import type { Commit, FileChange } from '../shared/types';
+import type { Avatars } from './avatar';
 import { formatDate } from './commitList';
 import { FILE_ROW_HEIGHT, fileLabel, shortRevision, statusName } from './detailModel';
 import { isListKey, nextIndex, visibleRange } from './listModel';
@@ -23,6 +24,8 @@ const PAGE_ROWS = 10;
 export class DetailView {
   private files: readonly FileChange[] = [];
   private cursor = -1;
+  /** The author field of the commit that is shown, for the avatar. */
+  private author: { value: HTMLElement; email: string } | undefined;
   private readonly content: HTMLElement;
   private readonly header: HTMLElement;
   private readonly scroller: HTMLElement;
@@ -30,6 +33,7 @@ export class DetailView {
   constructor(
     private readonly info: HTMLElement,
     fileList: HTMLElement,
+    private readonly avatars: Avatars,
     private readonly callbacks: DetailViewCallbacks,
   ) {
     const doc = info.ownerDocument;
@@ -77,12 +81,25 @@ export class DetailView {
     this.render();
   }
 
+  /** Shows or removes the image of the author after the images were turned on or off. */
+  updateAvatar(): void {
+    if (this.author === undefined) {
+      return;
+    }
+    const { value, email } = this.author;
+    value.querySelector('.avatar')?.remove();
+    if (this.avatars.enabled) {
+      value.prepend(this.avatars.createSlot(email));
+    }
+  }
+
   private showInfo(
     detail: Detail,
     commits: readonly Commit[],
     containedIn: ContainedInState | undefined,
   ): void {
     this.info.replaceChildren();
+    this.author = undefined;
     this.info.scrollTop = 0;
     if (detail.status !== 'ready') {
       const text = {
@@ -111,7 +128,9 @@ export class DetailView {
     if (details.parents.length > 0) {
       this.parents(details.parents);
     }
-    this.field('Author', `${details.author} <${details.authorEmail}>`);
+    const author = this.field('Author', `${details.author} <${details.authorEmail}>`);
+    this.author = { value: author, email: details.authorEmail };
+    this.updateAvatar();
     this.field('Date', formatDate(details.authorDate));
     if (
       details.committer !== details.author ||
@@ -204,7 +223,8 @@ export class DetailView {
     return element;
   }
 
-  private field(name: string, value: string): void {
+  /** Adds a line with a label and returns the element of the value. */
+  private field(name: string, value: string): HTMLElement {
     const row = this.line('detail-field', '');
     const label = this.info.ownerDocument.createElement('span');
     label.className = 'detail-label';
@@ -212,6 +232,7 @@ export class DetailView {
     const text = this.info.ownerDocument.createElement('span');
     text.textContent = value;
     row.append(label, text);
+    return text;
   }
 
   private render(): void {

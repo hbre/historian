@@ -59,6 +59,7 @@ src/
     gitService.ts            GitService: typed read-only Git calls, repo detection (T06)
     contentUri.ts            historian-git: URI parts (T11)
     externalGit.ts           detached git difftool (T11)
+    displayOptions.ts        defaults and validation of the display options (T44)
     searchQuery.ts           search field → grep / author / revision (T09)
     repository.ts            path → repo + relative path, realpath, error wording (T08)
   vscode/
@@ -79,6 +80,9 @@ src/
     main.ts
     state.ts
     commitList.ts
+    columnHeader.ts          header row: titles, borders, widths (T45)
+    displayModel.ts          pure helpers: display menu entries, widths, relative dates (T45)
+    avatar.ts                Gravatar images (T45)
     listModel.ts             pure helpers: virtualization window, load trigger, keys, ref classes (T09)
     graphRenderer.ts
     detailView.ts
@@ -828,9 +832,11 @@ export interface DisplayOptions {
 - `columnHeader.ts`: header row `#list-header` between the messages and `#list`, outside the scroller. It uses the cell classes of the rows. Its right padding includes the width of the scroll bar, and it follows the horizontal scroll position of the list.
 - Every border is a `role="separator"` element with `tabindex="0"`. The border right of the graph changes the graph; the borders left of author, date and hash change the column to their right, and the message gives or takes the difference. The nearest visible column counts, so a hidden column has no border.
 - Widths are CSS variables on `body` (`--col-author`, …), with the defaults in `styles.css`. Rows are not rendered again during a drag. The graph has its automatic width (lanes, at most 40 %) until the user sets one.
-- In a narrow view the author gives way first, then date and hash; the stored widths stay as they are.
-- `displayModel.ts` (pure): menu entries, clamping of widths, relative time (`Intl.RelativeTimeFormat`, `numeric: 'always'` except "now"). The texts of the date cells are updated once per minute in place.
-- `avatar.ts`: URL `https://www.gravatar.com/avatar/<sha256 of the trimmed, lower-case address>?s=<px>&d=identicon` with `crypto.subtle`, cached per address. The space of the image is reserved, so nothing moves when it arrives. An address whose image failed is not requested again until the option is turned on again or the list is refreshed. Images have an empty `alt` and `referrerPolicy = 'no-referrer'`.
+- In a narrow view the author gives way first, then date and hash; the stored widths stay as they are. The columns give way strictly one after the other (author, date, hash, at last the graph): their shrink factors differ by 1000 each, so at most one column has a width in between and a border follows the pointer in a narrow view too. When only the message is left, the list scrolls sideways.
+- The default width of the hash is `7.5ch` of the editor font; it no longer depends on the content.
+- A drag or key step starts from the width on the screen and can use what the message has above its minimum. Arrow keys move the border by 10 px and are stored when the key is released (or the border loses the focus), so a key that is held down sends one message.
+- `displayModel.ts` (pure): menu entries, clamping of widths, relative time (`Intl.RelativeTimeFormat`, `numeric: 'always'` except "now"). The texts of the date cells are updated once per minute in place. They are in the language of the page, like the date and time.
+- `avatar.ts`: URL `https://www.gravatar.com/avatar/<sha256 of the trimmed, lower-case address>?s=<px>&d=identicon` with `crypto.subtle`, cached per address. One image outside of the page does the request; rows and detail area get an image element when it has loaded (at once if it was loaded before), so an image that fails never appears and is requested once, not per row. The space of the image is reserved, so nothing moves when it arrives. An address whose image failed is not requested again until the option is turned on again or the list is refreshed. Images have an empty `alt` and `referrerPolicy = 'no-referrer'`.
 
 ### Security
 

@@ -78,7 +78,7 @@ Merge commits are compared with their first parent, root commits with the empty 
 
 ## Filter and view options
 
-Nothing in this section changes the repository. Filters are not saved when the view closes; the view options are remembered per repository.
+Nothing in this section changes the repository. Filters are not saved when the view closes; the view options are remembered per repository, the columns (below) for all repositories.
 
 | Control                   | Result                                                                                                             |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -91,6 +91,19 @@ Nothing in this section changes the repository. Filters are not saved when the v
 | Right-click a ref badge   | "Show log of <ref>"                                                                                                |
 
 The graph is hidden while a search, a date range, "No merges", "Follow renames" or a range is active.
+
+The header of the list and the lower part of the "View" menu (also a right-click on the header) set how the list looks:
+
+| Control                                   | Result                                                                                                    |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Drag a border in the header               | Width of the column; the left and right arrow keys do the same while the border has the focus             |
+| Double-click a border                     | Default width of that column                                                                              |
+| "Show graph" / "author" / "date" / "hash" | Hide or show the column                                                                                   |
+| "Relative dates"                          | Time since the commit ("3 hours ago") instead of date and time, which is then in the tooltip; default off |
+| "Gravatar images"                         | Image of the author next to the name; default off                                                         |
+| "Reset columns"                           | Default widths, all columns                                                                               |
+
+While "Gravatar images" is on, `www.gravatar.com` receives the SHA-256 hash of the email address of each author shown (never the address itself); while it is off, nothing is requested.
 
 ## Working tree, files and navigation
 
