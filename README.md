@@ -80,7 +80,7 @@ To build both from source, run `npm ci && npm run app:build` (needs [Rust](https
 
 #### Use
 
-`hist` opens the log of the current repository, `hist <path>` that of a file or directory. The first time, the app asks whether you trust the repository; "Repository > Change Trust…" changes the answer.
+`hist` opens the log of the current repository, `hist <path>` that of a file or directory. The first time, the app asks whether you trust the repository; "Repository > Change Trust…" changes the answer. "File > Open Repository…" opens another one; the last repositories and your favorites are under "File > Open Recent".
 
 "Historian > Settings…" (`Cmd+,`; on Windows and Linux "Repository > Settings…", `Ctrl+,`) sets the language, the color theme, the fonts, the diff that a double-click opens and the external diff tool. It offers the tools that are installed, for example Beyond Compare or VS Code, and does not change your Git configuration.
 

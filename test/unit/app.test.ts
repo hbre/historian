@@ -205,15 +205,22 @@ describe('launch', () => {
   });
 
   it('asks for a folder only if it was started without a path outside a repository', async () => {
+    const none = () => Promise.resolve(false);
     commands.set('pick_folder', () => '/link');
-    expect(await requestedLog('/', [])).toEqual({ repo: '/real/repo' });
-    await expect(requestedLog('/', ['/other'])).rejects.toBeInstanceOf(NotARepository);
+    expect(await requestedLog('/', [], none)).toEqual({ repo: '/real/repo' });
+    await expect(requestedLog('/', ['/other'], none)).rejects.toBeInstanceOf(NotARepository);
     expect(called('pick_folder')).toHaveLength(1);
     // The error names the chosen folder, not the one of the start.
     commands.set('pick_folder', () => '/other');
-    await expect(requestedLog('/', [])).rejects.toThrow('"/other" is not inside a Git repository.');
+    await expect(requestedLog('/', [], none)).rejects.toThrow(
+      '"/other" is not inside a Git repository.',
+    );
     commands.set('pick_folder', () => null);
-    expect(await requestedLog('/', [])).toBeUndefined();
+    expect(await requestedLog('/', [], none)).toBeUndefined();
+    // With known repositories the start window takes the place of the dialog.
+    const asked = called('pick_folder').length;
+    expect(await requestedLog('/', [], () => Promise.resolve(true))).toBeUndefined();
+    expect(called('pick_folder')).toHaveLength(asked);
   });
 });
 

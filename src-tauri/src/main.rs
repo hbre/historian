@@ -10,6 +10,7 @@ mod git_program;
 mod menu;
 mod paths;
 mod process_group;
+mod recent;
 mod settings;
 #[cfg(windows)]
 mod shortcuts;
@@ -23,6 +24,7 @@ mod zoom;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use recent::Recent;
 use settings::SettingsFile;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -87,6 +89,31 @@ fn probe_native(what: &str, value: impl FnOnce() -> serde_json::Value) {
     }
 }
 
+/// Shows the log of a repository that the user names, as a start with its path does.
+fn open(app: &AppHandle, repo: PathBuf) {
+    let path = repo.to_string_lossy().into_owned();
+    launch(app, vec![String::new(), path], repo);
+}
+
+/// "Open Repository…": asks for the folder.
+fn open_repository(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        if let Some(folder) = files::pick_folder(app.clone()).await {
+            open(&app, folder);
+        }
+    });
+}
+
+/// An entry of the menu; its folder may be gone meanwhile.
+fn open_listed(app: &AppHandle, repo: PathBuf) {
+    if recent::exists(&repo) {
+        open(app, repo);
+    } else {
+        // Without the entry. Fails only if a window is gone.
+        let _ = menu::show(app);
+    }
+}
+
 fn on_menu_item(app: &AppHandle, item: &str) {
     match item {
         menu::SETTINGS => app.state::<Views>().notify_host(HostEvent::Settings),
@@ -104,7 +131,13 @@ fn on_menu_item(app: &AppHandle, item: &str) {
             }
         }
         menu::QUIT => app.exit(0),
-        _ => zoom::on_menu_item(app, item),
+        menu::OPEN => open_repository(app.clone()),
+        menu::ADD_FAVORITE => recent::mark_front(app, true),
+        menu::REMOVE_FAVORITE => recent::mark_front(app, false),
+        _ => match item.strip_prefix(menu::OPEN_PREFIX) {
+            Some(repo) => open_listed(app, PathBuf::from(repo)),
+            None => zoom::on_menu_item(app, item),
+        },
     }
 }
 
@@ -187,6 +220,10 @@ fn main() {
             settings::settings_set,
             trust::trust_ask,
             trust::trust_get,
+            recent::recent_opened,
+            recent::recent_list,
+            recent::recent_favorite,
+            views::view_close,
             views::host_attach,
             views::host_log,
             views::exit_without_views,
@@ -209,6 +246,7 @@ fn main() {
             settings::apply_theme(app.handle(), &settings.read());
             // With "auto" the menu bar is English until the host names the language.
             settings::apply_language(&settings.read());
+            app.manage(Recent::load(config.join("recent.json")));
             menu::show(app.handle())?;
             app.manage(settings);
             app.manage(Zoom::load(config.join("zoom.json")));

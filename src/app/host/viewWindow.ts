@@ -24,6 +24,11 @@ export function loadView(label: string, page: string, title: string): Promise<vo
   return inOrder('view_load', { label, page, title });
 }
 
+/** After the windows that are being opened, so that the app does not end in between. */
+export function closeView(label: string): Promise<void> {
+  return inOrder('view_close', { label });
+}
+
 let posted: Promise<unknown> = Promise.resolve();
 
 /** Sends a message to a window. One after the other: commands can overtake each other. */

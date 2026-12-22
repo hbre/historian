@@ -47,12 +47,14 @@ async function requestIn(dir: string, path: string): Promise<LaunchRequest> {
 }
 
 /**
- * The log to show, `undefined` if the user cancelled. Without a path it is the current folder; if
- * that is in no repository (start from Finder), the user picks a folder.
+ * The log to show, `undefined` if there is none yet. Without a path it is the current folder; if
+ * that is in no repository (start from the desktop), `offerStart` shows the known repositories, or,
+ * if there are none, the user picks a folder.
  */
 export async function requestedLog(
   cwd: string,
   args: readonly string[],
+  offerStart: () => Promise<boolean>,
 ): Promise<LaunchRequest | undefined> {
   const [target] = args;
   if (target !== undefined) {
@@ -64,6 +66,9 @@ export async function requestedLog(
     if (!(error instanceof NotARepository)) {
       throw error;
     }
+  }
+  if (await offerStart()) {
+    return undefined;
   }
   const picked = await invoke<string | null>('pick_folder');
   if (picked === null) {

@@ -222,6 +222,11 @@ body {
   user-select: none;
 }
 
+/* Opaque: WebKitGTK can paint the text of a transparent row again and again, which looks bold. */
+.commit-row {
+  background: var(--vscode-editor-background);
+}
+
 .commit-row:hover {
   background: var(--vscode-list-hoverBackground);
 }
@@ -583,6 +588,11 @@ body {
   white-space: nowrap;
   cursor: default;
   user-select: none;
+}
+
+/* Opaque: WebKitGTK can paint the text of a transparent row again and again, which looks bold. */
+.file-row {
+  background: var(--vscode-editor-background);
 }
 
 .file-row:hover {

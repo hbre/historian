@@ -407,3 +407,7 @@ The app has only run with X11 so far. GTK and WebKitGTK support Wayland, so firs
 - Until then, `GDK_BACKEND=x11 historian` should start the app with XWayland; check it and add it to the README.
 
 Done when the page tests also pass with Wayland, and the differences are fixed or recorded in DESIGN "Standalone app", "Linux".
+
+### [x] T51 Recent repositories and favorites in the app
+
+SPEC F22: "Open Repository…", "Open Recent" and favorites in the menu "File" (DESIGN "Standalone app").

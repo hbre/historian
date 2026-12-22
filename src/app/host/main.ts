@@ -23,6 +23,7 @@ import { gitRunner, launchGit } from './gitRunner';
 import { askGoTo, askRefs } from './questions';
 import { requestedLog } from './launch';
 import { SettingsStore } from './settingsStore';
+import { START_LABEL, StartWindow } from './startWindow';
 import { SETTINGS_LABEL, SettingsWindow } from './settingsWindow';
 import { isSelection, needsTrust, RepoTrust, withoutTrust } from './trust';
 import { LogWindow, postToView } from './viewWindow';
@@ -77,6 +78,11 @@ const settingsWindow = new SettingsWindow({
   onError: logError,
 });
 
+const startWindow = new StartWindow({
+  open: (repo) => void launch(repo, [repo]).catch(logError),
+  onError: logError,
+});
+
 function openSettings(notice?: PlainKey): void {
   settingsWindow.open(notice).catch(logError);
 }
@@ -95,6 +101,7 @@ function changeLanguage(): void {
   panels.reloadPages();
   diffWindow.reloadPage().catch(logError);
   settingsWindow.reloadPage().catch(logError);
+  startWindow.reloadPage().catch(logError);
 }
 
 const createService = (repo: string): GitService => new GitService(repo, gitRunner);
@@ -191,6 +198,11 @@ function stored(key: string): unknown {
   }
 }
 
+/** For the menu "File": the last repositories and the one of each window. */
+function rememberRepo(repo: string, label?: string): void {
+  invoke('recent_opened', { repo, label }).catch(logError);
+}
+
 const windows = new Map<string, LogWindow>();
 let lastWindow = 0;
 /** The repository of the panel that `panels.show` creates. */
@@ -208,6 +220,7 @@ const panels = new PanelManager({
   createPanel: (title) => {
     const window = new LogWindow(`log-${++lastWindow}`, title, opening, logError);
     windows.set(window.label, window);
+    rememberRepo(opening, window.label);
     return window;
   },
   createService,
@@ -277,6 +290,8 @@ async function showLog(request: LaunchRequest): Promise<void> {
   await trust.load(request.repo);
   opening = request.repo;
   await panels.show(request);
+  rememberRepo(request.repo);
+  startWindow.close().catch(logError);
   // The log is there meanwhile, restricted.
   trust.askOnce(request.repo).catch((error: unknown) => showError(describeError(error, '')));
 }
@@ -286,7 +301,7 @@ let launching = 0;
 async function launch(cwd: string, args: readonly string[]): Promise<void> {
   launching++;
   try {
-    const request = await requestedLog(cwd, args);
+    const request = await requestedLog(cwd, args, () => startWindow.offer());
     if (request !== undefined) {
       await showLog(request);
     }
@@ -326,6 +341,10 @@ const events = new Channel<HostEvent>((event) => {
         settingsWindow.receive(event.message);
         return;
       }
+      if (event.label === START_LABEL) {
+        startWindow.receive(event.message);
+        return;
+      }
       if ((event.message as { type?: unknown } | null)?.type === 'ready') {
         if (event.label === DIFF_LABEL) {
           diffWindow.loaded().catch(logError);
@@ -339,7 +358,9 @@ const events = new Channel<HostEvent>((event) => {
       openSettings();
       return;
     case 'closed':
-      if (event.label === SETTINGS_LABEL) {
+      if (event.label === START_LABEL) {
+        startWindow.closed();
+      } else if (event.label === SETTINGS_LABEL) {
         settingsWindow.closed();
       } else if (event.label === DIFF_LABEL) {
         diffWindow.closed();

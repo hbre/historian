@@ -651,6 +651,13 @@ export const en = {
   'app.changeTrust.noWindow':
     'Bring the log of the repository to the front, then choose "Change Trust…" again.',
 
+  // Start window of the app
+  'start.browse': 'Open Folder…',
+  'start.favorites': 'Favorites',
+  'start.recent': 'Recent',
+  'start.favorite.add': 'Add to Favorites',
+  'start.favorite.remove': 'Remove from Favorites',
+
   // Quick pick of the app
   'quickPick.ok': 'OK',
   'quickPick.cancel': 'Cancel',
@@ -709,6 +716,10 @@ export const en = {
   'native.menu.hideOthers': 'Hide Others',
   'native.menu.quit': 'Quit Historian',
   'native.menu.file': 'File',
+  'native.menu.open': 'Open Repository…',
+  'native.menu.openRecent': 'Open Recent',
+  'native.menu.addFavorite': 'Add to Favorites',
+  'native.menu.removeFavorite': 'Remove from Favorites',
   'native.menu.closeWindow': 'Close Window',
   'native.menu.edit': 'Edit',
   'native.menu.undo': 'Undo',

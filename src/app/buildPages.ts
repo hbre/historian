@@ -62,6 +62,7 @@ function nativeTexts(): Record<string, string> {
 export function buildPages(templates: {
   diff: string;
   settings: string;
+  start: string;
 }): Readonly<Record<string, string>> {
   const files: Record<string, string> = {};
   const native: Record<string, Record<string, string>> = {};
@@ -70,6 +71,7 @@ export function buildPages(templates: {
     files[pageFile('log')] = logPage();
     files[pageFile('diff')] = translatePage(templates.diff, language);
     files[pageFile('settings')] = translatePage(templates.settings, language);
+    files[pageFile('start')] = translatePage(templates.start, language);
     native[language] = nativeTexts();
   }
   files['native.json'] = JSON.stringify(native);

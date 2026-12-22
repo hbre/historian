@@ -32,6 +32,23 @@ export type ToSettings =
 /** Settings window → host. */
 export type FromSettings = { type: 'ready' } | { type: 'change'; settings: Partial<Settings> };
 
+/** The repositories of the start window. */
+export interface RepositoryLists {
+  favorites: string[];
+  /** The last opened ones, without the favorites. */
+  recent: string[];
+}
+
+/** Host → start window. */
+export type ToStart = { type: 'repos' } & RepositoryLists;
+
+/** Start window → host. */
+export type FromStart =
+  | { type: 'ready' }
+  | { type: 'browse' }
+  | { type: 'open'; repo: string }
+  | { type: 'favorite'; repo: string; favorite: boolean };
+
 export interface DiffText {
   /** Path in the repository; its extension selects the language. */
   path: string;
