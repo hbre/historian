@@ -1,0 +1,17 @@
+# Findings in Cargo.lock that do not affect Historian (read by OSV-Scanner and Scorecard).
+# Each entry expires, so that it is checked again.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-06-30
+reason = "Unmaintained, not vulnerable: merged into zbus 6. Comes from zbus 5 of tauri-plugin-opener and tauri-plugin-single-instance, which have to move first."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-06-30
+reason = "Unmaintained, not vulnerable: merged into zbus 6. Comes from zbus 5 of tauri-plugin-opener and tauri-plugin-single-instance, which have to move first."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-06-30
+reason = "Unmaintained, not vulnerable: merged into zbus 6. Comes from zbus 5 of tauri-plugin-opener and tauri-plugin-single-instance, which have to move first."

@@ -1,4 +1,4 @@
-# Dependabot: weekly version updates for npm and GitHub Actions.
+# Dependabot: weekly version updates for npm, GitHub Actions and the Python tools of the CI.
 # Security updates are enabled in the repository settings and do not need this file.
 version: 2
 
@@ -38,5 +38,20 @@ updates:
       - ci
     groups:
       github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directory: /.github/requirements
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    labels:
+      - dependencies
+      - ci
+    groups:
+      ci-tools:
         patterns:
           - "*"

@@ -21,6 +21,7 @@ node_modules/**
 .gitignore
 .mdformat.toml
 .yamlfix.toml
+osv-scanner.toml
 .pre-commit-config.yaml
 .prettierrc.json
 .prettierignore

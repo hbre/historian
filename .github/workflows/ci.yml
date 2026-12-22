@@ -35,7 +35,7 @@ jobs:
 
       - name: Run pre-commit
         run: |-
-          pip install pre-commit
+          pip install --require-hashes -r .github/requirements/ci.txt
           pre-commit run --all-files --show-diff-on-failure
 
   build-test:

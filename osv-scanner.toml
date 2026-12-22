@@ -1,0 +1,12 @@
+# Findings in package-lock.json that do not affect Historian (read by OSV-Scanner and Scorecard).
+# Each entry expires, so that it is checked again.
+
+[[IgnoredVulns]]
+id = "GHSA-hrxw-jjj6-2g2j"
+ignoreUntil = 2027-06-30
+reason = "Only affects the option SAFE_FOR_TEMPLATES, which Monaco never sets. Monaco ships its own copy of DOMPurify, so an override would not change the app."
+
+[[IgnoredVulns]]
+id = "GHSA-qm7q-q8h9-jg8q"
+ignoreUntil = 2027-06-30
+reason = "Only affects the option SAFE_FOR_TEMPLATES, which Monaco never sets. Monaco ships its own copy of DOMPurify, so an override would not change the app."
