@@ -20,12 +20,14 @@
     "allow-host-log",
     "allow-exit-without-views",
     "allow-view-open",
+    "allow-view-load",
     "allow-view-post",
     "allow-show-message",
     "allow-pick-folder",
     "allow-pick-save-file",
     "allow-write-picked-file",
     "allow-copy-text",
+    "allow-language-set",
     "allow-reveal-file"
   ]
 }

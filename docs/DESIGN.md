@@ -48,6 +48,7 @@ src/
   shared/
     protocol.ts              message types extension ⇄ webview
     types.ts                 Commit, Ref, FileChange, GraphRow …
+    l10n/                    texts of the interface in all languages (iteration 6)
   core/
     gitArgs.ts               builds all git argument lists
     logParser.ts             parser for git log output
@@ -83,6 +84,7 @@ src/
     columnHeader.ts          header row: titles, borders, widths (T45)
     displayModel.ts          pure helpers: display menu entries, widths, relative dates (T45)
     avatar.ts                Gravatar images (T45)
+    dates.ts                 date and relative time in the language of the user (T51)
     listModel.ts             pure helpers: virtualization window, load trigger, keys, ref classes (T09)
     graphRenderer.ts
     detailView.ts
@@ -377,6 +379,7 @@ Known risk: a URI call goes to the most recently focused window. If the repo is 
 | `historian.externalDiffTool` | string                   | `""` (Git configuration) |
 | `historian.openInNewWindow`  | boolean                  | `false`                  |
 | `historian.pageSize`         | integer                  | `500`                    |
+| `historian.language`         | `auto` \| `en` \| `de`   | `auto`                   |
 
 Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` with `when: !findWidgetVisible && !inSearchEditor`. On macOS, VS Code uses the same key for "Search in Selection" (find widget) and the context lines in the Search Editor; there the built-in function keeps priority.
 
@@ -851,6 +854,118 @@ export interface DisplayChange { // what one action changes; a missing field sta
 - The CSP of the webview and of the app (`tauri.conf.json`) allows `img-src https://www.gravatar.com` and nothing else from outside. It is fixed when the page is created, so it does not depend on the option; the option decides whether an image element exists.
 - The email address is content of the repository. It only reaches the URL as a hexadecimal hash.
 
+## Localization (iteration 6, SPEC F21)
+
+### Modules (`src/shared/l10n/`)
+
+```
+en.ts          the English texts: source of the keys, placeholders and plural texts
+de.ts          the German ones, one file per translation
+languages.ts   LANGUAGES (the list), choice of the language, locale of the dates
+catalog.ts     types: keys, placeholders and values of a text
+index.ts       t(key, values), listOf(names), setLanguage, currentLanguage; the only file to import from
+```
+
+- Core, extension host, webview and app use the same function. `vscode.l10n` is not used: it does not exist in the webview, the app and `src/core/`, and it knows only the display language of VS Code.
+- The language is a state of the module, one per process or page, and starts as English. A function that produces a text does not need it as a parameter, and unit tests stay in English.
+- **A new language needs** `<language>.ts` in `src/shared/l10n/`, `package.nls.<language>.json`, an entry in `LANGUAGES`, and its tag and name in `enum` and `enumItemLabels` of `historian.language`. The manifest is static and cannot read the list; `test/unit/l10n.test.ts` fails until both agree and says which texts are missing.
+
+### Texts
+
+```ts
+// en.ts
+'open.outsideRepository': '"{path}" is outside the repository "{repo}".',
+'status.commits': { one: '{count} commit', other: '{count} commits' },
+
+// use
+t('open.outsideRepository', { path, repo });
+t('status.commits', { count: commits.length });
+```
+
+- **Keys** are flat strings `<area>.<what>` in camelCase. `<area>` is the place in the interface (`toolbar`, `status`, `reset`), not the file. A tooltip has the key of its control with `.hint`. A variant is a third part named after the value it stands for, so that the key can be built: `` t(`operation.stopped.${kind}`) `` is checked by the compiler like any other key. A table with keys instead of texts has the type `PlainKey` (texts without placeholders).
+- **Placeholders** are `{name}`. Their names and the need to pass them come from the English text at compile time; a missing or misspelled one does not compile. Values are inserted in one pass: `{path}` or `$&` in a file name stays what it is.
+- **Plurals**: an object with one text per plural form of the language (`Intl.PluralRules`), chosen by the value `count`. `other` always exists. It has `{count}` where the English one does; `one` may leave the number out ("The commit …"). A text with two numbers becomes two sentences or a text without a plural.
+- **Whole sentences.** Never insert a translated word or join fragments: other languages have another order and other endings. Two buttons or operations with different names get two texts. Whole sentences may follow each other. Lists of names use `listOf(names)` (`Intl.ListFormat`).
+- **`t` returns plain text.** In the pages it goes into `textContent`, `title` or `aria-label`; where HTML is written (`buildHtml`) it is escaped. No text contains HTML.
+- **Never call `t` while a module loads**: the language is not known yet. A constant with texts becomes a function.
+- **Buttons are compared by identity, never by their text.** A question with several buttons takes `Button { label, value }` and answers with the `value` (`ActionHost.confirmWith`, `showError`, `showInfo`); `extension.ts` gives VS Code `MessageItem` objects and gets the chosen one back. So the language may change while a question is open, and two buttons may have the same label.
+- A missing text of a translation is taken from English, with the plural rules of English.
+
+### Choice of the language
+
+| Where          | Language of the texts                                                            |
+| -------------- | -------------------------------------------------------------------------------- |
+| Extension host | `chooseLanguage(historian.language, vscode.env.language)`                        |
+| Log page       | `<html lang>`, written by the host                                               |
+| App: host page | `chooseLanguage(settings.language, navigator.language)`; WebKit knows the system |
+| App: pages     | `<html lang>` of the page that the host opens                                    |
+| App: Rust      | the language that the host names                                                 |
+
+- `chooseLanguage` takes the exact tag or its primary part (`de-AT` → `de`), else English. An unknown value of the setting counts as `auto`.
+- **Dates:** `init` has the field `dates` with the chosen language; it is missing with `auto`. Without it the page formats dates as before, in the locale of the page (`undefined` for `Intl`). With it the page takes the first of `navigator.languages` that belongs to the language (`en-GB` for `en`), else the language itself (`dateLocale`).
+- The locale of the page is that of the system on macOS and Linux (there `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` or `LANG`). VS Code also starts its pages with its own display language on Windows and Linux (`--lang`): on Linux this changes `navigator.languages` but not `Intl` (tried with 1.151), on Windows it decides (from the code of VS Code and Chromium, not tried).
+- `historian.language` has the scope `application`: the language is a choice of the user, so a repository cannot set it.
+
+### Change while logs are open
+
+The host sets the language and `PanelManager.reloadPages()` loads the page of every open log again (`LogPanel.reloadPage`). Its `ready` brings `init`, `display` and `filter` as after a move into another window, so filter and view options stay; selection, scroll position and a running "Go to…" end (F21.4). The alternative, to replace every text in place, needs a second way for each text. Questions that are open keep their language.
+
+### The log page
+
+`buildHtml` writes the static texts in the current language and `<html lang>`; screen readers and hyphenation depend on it. `main.ts` reads it before anything else, so one bundle has all languages (about 35 to 40 KB each, in every bundle that shows a text; if more languages follow, split the catalog, because the log page needs only a part of it) and no text travels in a message, except those that the host creates (errors).
+
+### App (T53)
+
+- Setting `language` in `src/app/settings.ts`, with the entries of `LANGUAGES` in the settings window under their own names.
+- `src/app/buildPages.ts` runs at build time (`esbuild.app.mjs`) and writes one set of pages per language (`log.html` in English, `log.<language>.html`, the same for `settings` and `diff`), all with the same scripts. `log.html` comes from `buildHtml`; `diff.html` and `settings.html` are templates with `%key%` instead of texts, and an unknown key ends the build. `pageFile` names the page of the current language. The CSP stays in `tauri.conf.json`.
+- **Change:** the host sets the language, names it to Rust (`language_set`) and loads the page of every open window again (`view_load`, which replaces the entry in the history of the window). Each page gets its content after its `ready`, as after a reload: filter, view options and the shown diff stay. The settings window keeps the focus on the choice, and its notice is kept as a key, so it changes too. A question of a page is cancelled, a native dialog keeps its language.
+- Rust has no texts of its own, except for the developer (standard error). The texts `native.*` of the same catalog are written to `dist-app/native.json` and compiled in (`texts.rs`), so `cargo test` needs the pages as well. The host only names the language; the question about trust is still worded by Rust, a page cannot change it. Rust replaces `{path}` with the printable path, in one pass, and takes English for a language it does not know. `git.rs` reports the kind of an error, and `gitRunner.ts` finds the words.
+- The menu bar (`menu.rs`) is built again after a change. The predefined items (Copy, Quit, …) need texts of their own, as Tauri has only English ones; the German ones are those of macOS. A chosen language counts from the start. With `auto` the menu bar is English until the host page is there, because only WebKit knows the language of the system.
+- File dialogs of the system and what macOS adds to the menus follow the system; `CFBundleAllowMixedLocalizations` in `src-tauri/Info.plist` allows that.
+- Monaco has translations of its own (`monaco-editor/esm/vs/nls/lang/`). The build copies the one of the language to `editor.<language>.js`; in a language that it does not have, the editor stays English. The settings window words its own hints for invalid values, because those of WebKit follow the system.
+
+### Manifest
+
+`package.json` has `%key%` for every text; `package.nls.json` is English and `package.nls.<language>.json` a translation. VS Code reads them before the extension runs, in its display language. Names of products ("Historian", "Historian for Git") stay in the manifest.
+
+### What stays English, and why
+
+| Text                                                 | Reason                                                                          |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Output of Git (`LC_ALL=C`), also inside our messages | The code evaluates it; it is also easier to look up                             |
+| `Log: <name>` (tab title)                            | `OrphanedLogs` compares it with tabs of another extension host                  |
+| "Copy commit info"                                   | The format of `git log`; the same text for every reader                         |
+| `author:`, names and values of settings              | Input, not text                                                                 |
+| Assertions (`gitArgs.ts`, parsers), console          | For developers; the interface never leads there                                 |
+| `bin/tgit`, `bin/historian`, `hist.exe`              | Commands of the terminal without access to the catalog, used next to Git        |
+| Errors of the operating system ("Permission denied") | Node and Rust have them only in English; our sentence around them is translated |
+| Date fields (`<input type="date">`)                  | Drawn by the browser; the page cannot choose their language                     |
+| "Cancel" in a question, "OK" of a pick list          | Added by VS Code, in its display language                                       |
+| Messages of a stash (`historian: switch to …`)       | Content of the repository, the same for everybody who works in it               |
+
+### Where the texts are
+
+- `package.json` (manifest); `src/extension.ts` (dialogs, messages when a log is opened).
+- `src/vscode/`: `actionController.ts`, `operationFlows.ts`, `detailController.ts`, `diffService.ts`, `launchService.ts`, `logPanel.ts`, `refPicker.ts`, `trust.ts`, `gitContentProvider.ts`, `repositoryView.ts`.
+- `src/core/` (errors that reach the user): `actionErrors.ts`, `gitActions.ts`, `applyActions.ts`, `resetActions.ts`, `tagActions.ts`, `repository.ts`, `launchRequest.ts`, `exec.ts`, `externalGit.ts`, `gitService.ts`, `logFilter.ts` (`dateRange`).
+- `src/webview/`: `main.ts`, `actionMenu.ts`, `operationBar.ts`, `filterModel.ts`, `displayModel.ts`, `columnHeader.ts`, `detailView.ts`, `detailModel.ts`, `commitList.ts`.
+- `src/app/`: `host/main.ts`, `host/questions.ts`, `host/launch.ts`, `host/diffTools.ts`, `host/gitRunner.ts`, `host/settingsWindow.ts`, `settingsPage/`, `diff/`, `view/quickPick.ts`. `buildPages.ts` only names the reason for the disabled buttons (`data-unavailable="app"`); its sentences are in the catalog (`operation.unavailable.app`), like the refusal of the working tree in the app (`restricted.workingTree.app`).
+- `src-tauri/src/`: `menu.rs`, `trust.rs`, `files.rs`, `settings.rs`; all through `texts.rs`.
+
+### German
+
+- Without address, neither "Sie" nor "du": "Die Konflikte lösen und dann fortsetzen". Buttons and menu entries in the infinitive.
+- Terms of Git keep their name and get an article: der Commit, der Branch, das Tag, das Remote, der Worktree, der Merge, der Stash, der Index. Compounds with a hyphen: "Remote-Branch", "Commit-Nachricht". Actions too: the button is "Fetch", not "Abrufen", and "Reset" is not "Zurücksetzen". Where a sentence needs a verb: "Fetch ausführen", "Reset ausführen".
+- Working tree: Arbeitsverzeichnis. Staged: gestaget ("gestagete Änderungen", as in VS Code). Untracked: nicht nachverfolgt. Detached: getrennt. Parent: Eltern-Commit. Author: Autor. Check out: auschecken. Switch to X: zu X wechseln. Discard: verwerfen. Undo: rückgängig machen. Diff tool: Diff-Tool.
+- Names in VS Code as in its German language pack: eingeschränkter Modus, Arbeitsbereichsvertrauensstellung, Quellcodeverwaltung, Einstellungen.
+- Quotation marks „…“.
+
+### Tests
+
+- `test/unit/l10n.test.ts`: for every entry of `LANGUAGES` all keys, the same placeholders and exactly the plural forms of the language; `package.nls*.json` against `package.json`; the `enum` against `LANGUAGES`; choice of language and dates; hostile values. The types are checked with `@ts-expect-error` (`npm run typecheck`).
+- `test/ui/language.test.mjs` starts VS Code with `historian.language: de`: texts of the page, menus, operation bar, a pick list and two confirmations, also that nothing is cut off at 1065 and 560 px, except the title of the author at 560 px, as that column gives way first. On Linux the system is German, so that `auto` shows English texts with German dates. It changes the setting while two logs are open, and while a question is open (`app.changeSettings` of the driver). All other tests run in English: a fresh VS Code has no language pack.
+- App: `test/unit/appPages.test.ts` builds the pages in all languages (no text of their own in the templates, no placeholder left) and compares the keys and placeholders in `src-tauri/src/` with the catalog. `test/app/language.test.mjs` starts the real app: language of the system, a chosen one in every window, and a change while a log, a diff and the settings are open. A test build prints the menu bar and the question about trust (`HISTORIAN_PROBE_NATIVE`), which no page can read. `driver.mjs` sets the language of the system for each start (`-AppleLanguages`), so the other tests are in English on every computer.
+
 ## Standalone app (prototype)
 
 Historian without VS Code, built with Tauri 2: the log and the diffs in windows of their own. It shares `src/core/`, `src/shared/`, `src/webview/` and the VS Code-free modules of `src/vscode/` with the extension. The prototype only reads.
@@ -866,7 +981,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 | `src/app/settingsPage/` | window `settings`       | Form for the settings; every change counts at once                                     |
 | `src/app/shims/`        | bundle of the host      | Replacements for `node:path`, `node:crypto`, `node:fs/promises`                        |
 
-- `esbuild.app.mjs` builds the pages into `dist-app/`. `log.html` comes from `buildHtml`, so the two views cannot drift apart.
+- `esbuild.app.mjs` builds the pages into `dist-app/`, one set per language ("Localization"). `log.html` comes from `buildHtml`, so the two views cannot drift apart.
 - `gitRunner.ts` implements `Runner`. A stream is read only on request (`git_read`), so the pipe fills up and Git waits, as with `spawn`.
 - Shared modules of the read path use `node:fs/promises`, because a web page has no synchronous file access. The synchronous `node:fs` calls that are left belong to the writing actions; in the app they throw (`shims/unavailable.ts`).
 - Questions of the log view ("Go to…", "Select…") are a quick pick in the window that asked (`LogWindow.quickPick`, `src/app/view/quickPick.ts`), with the entries of `refPicker.ts`. The bridge keeps its messages from the webview bundle. The answer is validated (`quickPickAnswer.ts`); closing or reloading the window cancels.
@@ -887,6 +1002,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 | Key (`settings.json`)                         | Values                                       | Default                   |
 | --------------------------------------------- | -------------------------------------------- | ------------------------- |
+| `language`                                    | `auto` (that of the system), `en`, `de`      | `auto`                    |
 | `theme`                                       | `system`, `light`, `dark`                    | `system`                  |
 | `fontFamily`, `fontSize`                      | CSS font families, 10 to 16                  | system font, 13           |
 | `editorFontFamily`, `editorFontSize`          | CSS font families, 8 to 32                   | system monospace font, 12 |
@@ -933,7 +1049,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 ### Tests
 
-- Vitest: `test/unit/app.test.ts`, `test/unit/appPath.test.ts`, `test/unit/appQuestions.test.ts`, `test/unit/appSettings.test.ts`, `test/unit/appFiles.test.ts`. Rust: `cargo test` in `src-tauri/`.
+- Vitest: `test/unit/app.test.ts`, `test/unit/appPath.test.ts`, `test/unit/appQuestions.test.ts`, `test/unit/appSettings.test.ts`, `test/unit/appFiles.test.ts`, `test/unit/appPages.test.ts`. Rust: `cargo test` in `src-tauri/`, after `node esbuild.app.mjs`.
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
 - `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`). Their windows must stay visible: WebKit draws nothing in a covered window, so do not run them next to the VS Code tests.
 - `settings.test.mjs` starts without a diff tool, chooses one (a fake) and other settings, and starts again with stored ones. The menu item is not covered: a page cannot use the menu.

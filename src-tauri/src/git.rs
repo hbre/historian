@@ -38,6 +38,10 @@ pub enum GitError {
     Limit,
     /// `git_launch` in a repository that the user does not trust.
     Untrusted,
+    /// The output of Git could not be read.
+    ReadFailed {
+        reason: String,
+    },
     Failed {
         code: Option<i32>,
         stderr: String,
@@ -223,9 +227,8 @@ impl Process {
 }
 
 fn io_error(error: std::io::Error) -> GitError {
-    GitError::Failed {
-        code: None,
-        stderr: format!("Reading from Git failed: {error}"),
+    GitError::ReadFailed {
+        reason: error.to_string(),
     }
 }
 

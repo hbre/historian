@@ -23,6 +23,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstatSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { t } from '../shared/l10n';
 import { ActionError, HeadMoved, ResetConfirmationRequired } from './actionErrors';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import { assertHash } from './gitActions';
@@ -149,6 +150,13 @@ export function canStash(plan: ResetPlan, mode: ResetMode): boolean {
   );
 }
 
+/** `message`, and where the stash is that was made before the reset stopped. */
+function withStash(message: string, stash: StashEntry | undefined): string {
+  return stash === undefined
+    ? message
+    : `${message} ${t('stash.kept', { commit: stash.sha.slice(0, 8) })}`;
+}
+
 /** Whether `confirmed` covers `loss`: not more commits, no file that was not named. */
 export function lossCovered(loss: ResetLoss, confirmed: ResetLoss | undefined): boolean {
   if (!needsConfirmation(loss)) return true;
@@ -182,11 +190,11 @@ export class ResetActions {
     assertHash(hash);
     const head = await this.tip('HEAD');
     if (head === undefined) {
-      throw new ActionError('The current branch has no commits yet.');
+      throw new ActionError(t('list.empty.branch'));
     }
     const target = await this.tip(hash);
     if (target === undefined) {
-      throw new ActionError(`"${hash}" is not a commit of this repository.`);
+      throw new ActionError(t('commit.unknown', { commit: hash }));
     }
     const ref = await this.currentRef();
     // One after the other: a porcelain `diff` may refresh the index.
@@ -219,18 +227,15 @@ export class ResetActions {
   async reset(hash: string, options: ResetOptions = {}): Promise<ResetResult> {
     const mode = options.mode ?? 'mixed';
     if (!['soft', 'mixed', 'hard'].includes(mode)) {
-      throw new ActionError(`Unknown reset mode: ${String(mode)}`);
+      throw new ActionError(t('reset.unknownMode', { mode: String(mode) }));
     }
     const stashFirst = options.stashFirst === true;
     const plan = await this.planReset(hash);
     assertExpected(plan, options);
     if (plan.unresolved.length > 0 && (mode === 'soft' || stashFirst)) {
-      throw new ActionError(
-        `${String(plan.unresolved.length)} file(s) have unresolved conflicts. ` +
-          (mode === 'soft'
-            ? 'A soft reset keeps the index and cannot keep them; resolve them first.'
-            : 'A stash cannot take them; resolve them first.'),
-      );
+      const unresolved = t('reset.unresolved', { count: plan.unresolved.length });
+      const reason = t(mode === 'soft' ? 'reset.unresolved.soft' : 'reset.unresolved.stash');
+      throw new ActionError(`${unresolved} ${reason}`);
     }
     const loss = resetLoss(plan, mode, stashFirst);
     if (!lossCovered(loss, options.confirmed)) {
@@ -242,12 +247,7 @@ export class ResetActions {
       // Also without a new entry: whatever is left must have been confirmed.
       const after = await this.planReset(hash);
       if (after.head !== plan.head || !lossCovered(resetLoss(after, mode), options.confirmed)) {
-        throw new ActionError(
-          'The stash did not take all changes, so nothing was reset.' +
-            (stash === undefined
-              ? ''
-              : ` What was stashed is kept in the stash (${stash.sha.slice(0, 8)}).`),
-        );
+        throw new ActionError(withStash(t('reset.stashIncomplete'), stash));
       }
     }
     try {
@@ -255,7 +255,7 @@ export class ResetActions {
     } catch (error) {
       if (stash === undefined) throw error;
       throw new ActionError(
-        `The reset failed. Your changes are kept in the stash (${stash.sha.slice(0, 8)}).`,
+        t('reset.failedStashKept', { commit: stash.sha.slice(0, 8) }),
         error instanceof GitFailed ? error.stderr : messageOf(error),
       );
     }
@@ -280,13 +280,7 @@ export class ResetActions {
     } catch (error) {
       const partial = await own();
       const gitMessage = error instanceof GitFailed ? error.stderr : messageOf(error);
-      throw new ActionError(
-        partial === undefined
-          ? 'Stashing failed; nothing was reset.'
-          : `Stashing failed; nothing was reset. What was stashed is kept in the stash ` +
-              `(${partial.sha.slice(0, 8)}).`,
-        gitMessage,
-      );
+      throw new ActionError(withStash(t('reset.stashFailed'), partial), gitMessage);
     }
     return own();
   }

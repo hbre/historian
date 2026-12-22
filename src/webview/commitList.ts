@@ -4,9 +4,10 @@
 import { laneCount } from '../core/graphLayout';
 import { DEFAULT_DISPLAY_OPTIONS } from '../core/displayOptions';
 import { DEFAULT_VIEW_OPTIONS, visibleRefs } from '../core/logFilter';
+import { t } from '../shared/l10n';
 import type { ColumnId, Commit, DisplayOptions, GraphRow, Ref, ViewOptions } from '../shared/types';
 import type { Avatars } from './avatar';
-import { relativeTimeFormatter } from './displayModel';
+import { formatDate, relativeTime } from './dates';
 import { createGraphSvg, graphWidth, isHeadCommit } from './graphRenderer';
 import {
   ROW_HEIGHT,
@@ -37,16 +38,6 @@ const PAGE_ROWS = 10;
 
 /** How often the relative dates are brought up to date. */
 const DATE_UPDATE_MS = 60_000;
-
-const relativeTime = relativeTimeFormatter();
-
-/** Formats a Unix timestamp in seconds for the date column. */
-export function formatDate(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleString(undefined, {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
-}
 
 export class CommitList {
   private commits: readonly Commit[] = [];
@@ -83,7 +74,7 @@ export class CommitList {
     viewport.appendChild(this.content);
     viewport.tabIndex = 0;
     viewport.setAttribute('role', 'listbox');
-    viewport.setAttribute('aria-label', 'Commits');
+    viewport.setAttribute('aria-label', t('list.commits'));
     viewport.addEventListener('scroll', this.onScroll);
     viewport.addEventListener('keydown', this.onKeyDown);
     viewport.addEventListener('click', this.onClick);
@@ -260,7 +251,7 @@ export class CommitList {
     if (this.showsGraph()) {
       row.appendChild(this.graphCell(doc));
     }
-    row.appendChild(this.textCell(doc, 'cell cell-message', 'Working tree changes'));
+    row.appendChild(this.textCell(doc, 'cell cell-message', t('list.workingTree')));
     for (const column of ['author', 'date', 'hash'] as const) {
       if (this.shows(column)) {
         row.appendChild(this.textCell(doc, `cell cell-${column}`, ''));

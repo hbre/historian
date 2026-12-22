@@ -1,9 +1,10 @@
 // Detail area (SPEC F2.3, F3): commit info on the left, file list on the right. The file list is
 // virtualized like the commit list, a commit can change many thousands of files.
 import { WORKTREE } from '../core/gitArgs';
+import { t } from '../shared/l10n';
 import type { Commit, FileChange } from '../shared/types';
 import type { Avatars } from './avatar';
-import { formatDate } from './commitList';
+import { formatDate } from './dates';
 import { FILE_ROW_HEIGHT, fileLabel, shortRevision, statusName } from './detailModel';
 import { isListKey, nextIndex, visibleRange } from './listModel';
 import type { ContainedInState, Detail } from './state';
@@ -43,7 +44,7 @@ export class DetailView {
     this.scroller.className = 'file-scroller';
     this.scroller.tabIndex = 0;
     this.scroller.setAttribute('role', 'listbox');
-    this.scroller.setAttribute('aria-label', 'Changed files');
+    this.scroller.setAttribute('aria-label', t('detail.files'));
     this.content = doc.createElement('div');
     this.content.className = 'file-content';
     this.scroller.appendChild(this.content);
@@ -74,9 +75,7 @@ export class DetailView {
       this.content.style.height = `${files.length * FILE_ROW_HEIGHT}px`;
     }
     this.header.textContent =
-      detail.status === 'ready'
-        ? `${files.length} changed ${files.length === 1 ? 'file' : 'files'}`
-        : '';
+      detail.status === 'ready' ? t('detail.files.count', { count: files.length }) : '';
     this.showInfo(detail, commits, containedIn);
     this.render();
   }
@@ -103,8 +102,8 @@ export class DetailView {
     this.info.scrollTop = 0;
     if (detail.status !== 'ready') {
       const text = {
-        none: 'Select a commit to see its details.',
-        loading: 'Loading…',
+        none: t('detail.none'),
+        loading: t('detail.loading'),
         error: detail.status === 'error' ? detail.message : '',
       }[detail.status];
       this.line(detail.status === 'error' ? 'detail-note error' : 'detail-note', text);
@@ -116,32 +115,32 @@ export class DetailView {
       return subject === undefined ? shortRevision(hash) : `${shortRevision(hash)} ${subject}`;
     };
     if (right === WORKTREE) {
-      this.line('detail-note', `Comparing ${shortRevision(left)} with the working tree`);
+      this.line('detail-note', t('detail.vsWorkingTree', { commit: shortRevision(left) }));
     }
     if (details === undefined) {
-      this.line('detail-note', 'Comparing two commits');
-      this.field('From', describe(left));
-      this.field('To', describe(right));
+      this.line('detail-note', t('detail.twoCommits'));
+      this.field(t('detail.from'), describe(left));
+      this.field(t('detail.to'), describe(right));
       return;
     }
-    this.field('Commit', details.hash);
+    this.field(t('detail.commit'), details.hash);
     if (details.parents.length > 0) {
       this.parents(details.parents);
     }
-    const author = this.field('Author', `${details.author} <${details.authorEmail}>`);
+    const author = this.field(t('detail.author'), `${details.author} <${details.authorEmail}>`);
     this.author = { value: author, email: details.authorEmail };
     this.updateAvatar();
-    this.field('Date', formatDate(details.authorDate));
+    this.field(t('detail.date'), formatDate(details.authorDate));
     if (
       details.committer !== details.author ||
       details.committerEmail !== details.authorEmail ||
       details.committerDate !== details.authorDate
     ) {
-      this.field('Committer', `${details.committer} <${details.committerEmail}>`);
-      this.field('Committed', formatDate(details.committerDate));
+      this.field(t('detail.committer'), `${details.committer} <${details.committerEmail}>`);
+      this.field(t('detail.committed'), formatDate(details.committerDate));
     }
     if (details.parents.length > 1 && right !== WORKTREE) {
-      this.line('detail-note', 'Merge commit: changes against the first parent');
+      this.line('detail-note', t('detail.mergeCommit'));
     }
     this.line('detail-message', details.body);
     this.containedIn(details.hash, containedIn);
@@ -153,14 +152,16 @@ export class DetailView {
     const row = this.line('detail-field', '');
     const label = doc.createElement('span');
     label.className = 'detail-label';
-    label.textContent = 'Parents';
+    label.textContent = t('detail.parents');
     const links = doc.createElement('span');
     parents.forEach((parent, i) => {
       if (i > 0) {
         links.appendChild(doc.createTextNode(' '));
       }
       links.appendChild(
-        this.link(shortRevision(parent), `Go to ${parent}`, () => this.callbacks.onParent(parent)),
+        this.link(shortRevision(parent), t('detail.parents.hint', { commit: parent }), () =>
+          this.callbacks.onParent(parent),
+        ),
       );
     });
     row.append(label, links);
@@ -172,31 +173,28 @@ export class DetailView {
     const row = this.line('detail-field', '');
     const label = doc.createElement('span');
     label.className = 'detail-label';
-    label.textContent = 'Contained in';
+    label.textContent = t('detail.containedIn');
     const value = doc.createElement('span');
     row.append(label, value);
     if (state === undefined || state.hash !== hash) {
       value.appendChild(
-        this.link('Show', 'List the branches and tags that contain this commit', () =>
+        this.link(t('detail.containedIn.show'), t('detail.containedIn.show.hint'), () =>
           this.callbacks.onContainedIn(hash),
         ),
       );
     } else if (state.status === 'loading') {
-      value.textContent = 'Loading…';
+      value.textContent = t('detail.loading');
     } else if (state.status === 'error') {
       value.textContent = state.message;
       value.className = 'error';
     } else {
-      const groups: [string, string[]][] = [
-        ['Branches', state.branches],
-        ['Remote branches', state.remotes],
-        ['Tags', state.tags],
-      ];
-      const shown = groups.filter(([, names]) => names.length > 0);
-      value.textContent = shown.length === 0 ? 'No branch or tag' : '';
-      for (const [title, names] of shown) {
+      const groups = (['branches', 'remotes', 'tags'] as const).filter(
+        (kind) => state[kind].length > 0,
+      );
+      value.textContent = groups.length === 0 ? t('detail.containedIn.none') : '';
+      for (const kind of groups) {
         const group = doc.createElement('div');
-        group.textContent = `${title}: ${names.join(', ')}`;
+        group.textContent = t(`detail.containedIn.${kind}`, { refs: state[kind].join(', ') });
         value.appendChild(group);
       }
     }
@@ -277,7 +275,7 @@ export class DetailView {
     if (file.binary === true) {
       const binary = doc.createElement('span');
       binary.className = 'file-binary';
-      binary.textContent = 'binary';
+      binary.textContent = t('detail.binary');
       row.appendChild(binary);
     }
     return row;

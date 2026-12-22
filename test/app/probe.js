@@ -33,7 +33,7 @@
   async function log() {
     const status = () => $('#status')?.textContent ?? '';
     const count = () => Number.parseInt(status(), 10) || 0;
-    const loading = () => status().includes('oading');
+    const loading = () => /loading|geladen/i.test(status());
     await until('first rows', () => $('.commit-row'));
     report('firstRows', { ms: now(), status: status() });
     await until('final list', () => count() > 0 && !loading());
@@ -103,7 +103,8 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    const run = page === '/log.html' ? log : diff;
+    // Also `log.de.html`.
+    const run = page.startsWith('/log.') ? log : diff;
     run().catch((error) => report('failed', { message: String(error) }, true));
   });
 })();

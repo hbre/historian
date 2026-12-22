@@ -12,6 +12,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::paths;
+use crate::texts::{fill, text};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,7 +24,7 @@ pub struct Entry {
 /// `None` if there is nothing at this path; a file that cannot be reached is an error.
 #[tauri::command]
 pub async fn fs_stat(path: PathBuf) -> Result<Option<Entry>, String> {
-    stat(&path).map_err(|error| describe(&path, &error))
+    stat(&path).map_err(|error| describe(&path, &error.into()))
 }
 
 fn stat(path: &Path) -> io::Result<Option<Entry>> {
@@ -45,8 +46,33 @@ fn stat(path: &Path) -> io::Result<Option<Entry>> {
     }
 }
 
-fn describe(path: &Path, error: &io::Error) -> String {
-    format!("\"{}\" cannot be read: {error}", path.display())
+#[derive(Debug)]
+enum ReadError {
+    Io(io::Error),
+    NotRegular,
+    /// The limit in bytes.
+    TooLarge(u64),
+}
+
+impl From<io::Error> for ReadError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+fn describe(path: &Path, error: &ReadError) -> String {
+    let path = ("path", &*path.to_string_lossy());
+    match error {
+        ReadError::Io(error) => fill(
+            "native.file.unreadable",
+            &[path, ("reason", &error.to_string())],
+        ),
+        ReadError::NotRegular => fill("native.file.notRegular", &[path]),
+        ReadError::TooLarge(limit) => fill(
+            "native.file.tooLarge",
+            &[path, ("size", &(limit / 1024 / 1024).to_string())],
+        ),
+    }
 }
 
 /// Largest file that is read, as `MAX_OUTPUT` in git.rs.
@@ -60,19 +86,16 @@ pub async fn fs_read(path: PathBuf) -> Result<Response, String> {
 }
 
 /// A repository can contain links to anything: a pipe would block, a device has no end.
-fn read(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+fn read(path: &Path, limit: u64) -> Result<Vec<u8>, ReadError> {
     let file = open(path)?;
     if !is_regular(&file)? {
-        return Err(io::Error::other("it is not a regular file"));
+        return Err(ReadError::NotRegular);
     }
     let mut data = Vec::new();
     // The size of the file can change meanwhile, so the limit is for what is read.
     file.take(limit + 1).read_to_end(&mut data)?;
     if data.len() as u64 > limit {
-        return Err(io::Error::other(format!(
-            "it is larger than {} MB",
-            limit / 1024 / 1024
-        )));
+        return Err(ReadError::TooLarge(limit));
     }
     Ok(data)
 }
@@ -276,7 +299,7 @@ pub async fn pick_folder(app: AppHandle) -> Option<PathBuf> {
     let picked = app
         .dialog()
         .file()
-        .set_title("Open a Git repository")
+        .set_title(text("native.folder.title"))
         .blocking_pick_folder()?;
     picked.into_path().ok()
 }
@@ -308,7 +331,8 @@ pub async fn write_picked_file(
     data: Vec<u8>,
 ) -> Result<(), String> {
     if picked.0.lock().unwrap().take().as_ref() != Some(&path) {
-        return Err(format!("{} was not chosen in a dialog.", path.display()));
+        let path = path.to_string_lossy();
+        return Err(fill("native.file.notChosen", &[("path", &path)]));
     }
     std::fs::write(path, data).map_err(|error| error.to_string())
 }
@@ -461,16 +485,16 @@ mod tests {
         let file = folder.0.join("file");
         std::fs::write(&file, "12345").unwrap();
         assert_eq!(read(&file, 5).unwrap(), b"12345");
-        assert!(read(&file, 4).is_err());
-        assert!(read(&folder.0, 5).is_err());
+        assert!(matches!(read(&file, 4), Err(ReadError::TooLarge(4))));
+        assert!(matches!(read(&folder.0, 5), Err(ReadError::NotRegular)));
         let device = folder.0.join("device");
         std::os::unix::fs::symlink("/dev/zero", &device).unwrap();
-        assert!(read(&device, 5).is_err());
+        assert!(matches!(read(&device, 5), Err(ReadError::NotRegular)));
         let pipe = folder.0.join("pipe");
         let created = std::process::Command::new("mkfifo").arg(&pipe).status();
         assert!(created.unwrap().success());
         // Nobody writes to it, so without O_NONBLOCK this would wait forever.
-        assert!(read(&pipe, 5).is_err());
+        assert!(matches!(read(&pipe, 5), Err(ReadError::NotRegular)));
     }
 
     #[test]

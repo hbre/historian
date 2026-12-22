@@ -6,8 +6,9 @@ import {
   MAX_COLUMN_WIDTH,
   MIN_COLUMN_WIDTH,
 } from '../core/displayOptions';
+import { t } from '../shared/l10n';
 import type { ColumnId, DisplayOptions } from '../shared/types';
-import { COLUMN_TITLES, resizedWidth } from './displayModel';
+import { COLUMNS, resizedWidth } from './displayModel';
 import { graphWidth } from './graphRenderer';
 
 export interface ColumnHeaderCallbacks {
@@ -36,7 +37,8 @@ export class ColumnHeader {
     private readonly callbacks: ColumnHeaderCallbacks,
   ) {
     const doc = header.ownerDocument;
-    for (const [column, title] of COLUMN_TITLES) {
+    for (const column of COLUMNS) {
+      const title = t(`list.column.${column}`);
       const cell = doc.createElement('div');
       cell.className = `cell cell-${column}`;
       const label = doc.createElement('span');
@@ -46,7 +48,7 @@ export class ColumnHeader {
       label.title = title;
       cell.appendChild(label);
       if (column !== 'message') {
-        const border = this.createBorder(column, title);
+        const border = this.createBorder(column);
         this.borders.set(column, border);
         cell.appendChild(border);
       }
@@ -115,7 +117,7 @@ export class ColumnHeader {
 
   private applyWidths(): void {
     const { style } = this.header.ownerDocument.body;
-    for (const [column] of COLUMN_TITLES) {
+    for (const column of COLUMNS) {
       if (column === 'message') {
         continue;
       }
@@ -155,14 +157,14 @@ export class ColumnHeader {
   }
 
   /** The border right of the graph, or left of the other columns: it lies in the gap. */
-  private createBorder(column: ColumnId, title: string): HTMLElement {
+  private createBorder(column: ColumnId): HTMLElement {
     const border = this.header.ownerDocument.createElement('div');
     border.className = 'column-border';
     border.tabIndex = 0;
     border.dataset.column = column;
     border.setAttribute('role', 'separator');
     border.setAttribute('aria-orientation', 'vertical');
-    border.setAttribute('aria-label', `Width of the column ${title}`);
+    border.setAttribute('aria-label', t(`list.columnWidth.${column}`));
     border.setAttribute('aria-valuemin', String(MIN_COLUMN_WIDTH));
     border.setAttribute('aria-valuemax', String(MAX_COLUMN_WIDTH));
     // Moving the border to the right makes the graph wider and the other columns narrower.

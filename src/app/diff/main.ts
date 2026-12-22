@@ -11,6 +11,9 @@ import './json';
 import { applyAppearance, EDITOR_FALLBACK, withFallback } from '../appearance';
 import type { AppearanceMessage, DiffText, ToDiff } from '../messages';
 import type { Appearance } from '../settings';
+import { chooseLanguage, setLanguage, t } from '../../shared/l10n';
+
+setLanguage(chooseLanguage('auto', document.documentElement.lang));
 
 window.MonacoEnvironment = { getWorker: () => new Worker('editor.worker.js') };
 
@@ -75,7 +78,7 @@ function show(message: Exclude<ToDiff, AppearanceMessage>): void {
   const binary = texts.some(({ text }) => text === undefined);
   path.textContent = texts.at(-1)?.path ?? '';
   note.hidden = !binary;
-  note.textContent = binary ? 'This is a binary file; it cannot be shown as text.' : '';
+  note.textContent = binary ? t('diffWindow.binary') : '';
   container.hidden = binary;
   for (const button of [inline, previous, next]) {
     button.hidden = binary || message.type !== 'diff';

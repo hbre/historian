@@ -2,6 +2,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { KNOWN_TOOLS, toolOptions, type KnownTool } from '../../core/diffTools';
 import { GitService } from '../../core/gitService';
+import { t } from '../../shared/l10n';
 import { TOOL_NAME_RE } from '../../vscode/toolName';
 import type { ToolChoice, ToolChoices } from '../messages';
 import { gitRunner } from './gitRunner';
@@ -37,7 +38,7 @@ export async function toolChoices(): Promise<ToolChoices> {
   }));
   for (const name of defined) {
     if (TOOL_NAME_RE.test(name) && !tools.some((tool) => tool.name === name)) {
-      tools.push({ name, label: `${name} (defined in Git)` });
+      tools.push({ name, label: t('settings.externalDiffTool.definedInGit', { tool: name }) });
     }
   }
   return { tools, configured };

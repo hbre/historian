@@ -2,11 +2,26 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { PanelHandle } from '../../vscode/panelManager';
 import type { QuickPick, QuickPickRequest } from '../messages';
+import { pageFile } from '../pages';
 import { parseAnswer, type Picked } from './quickPickAnswer';
 
+let changed: Promise<unknown> = Promise.resolve();
+
+/** One after the other: a window exists only when `view_open` is done. */
+function inOrder(command: string, args: Record<string, string>): Promise<void> {
+  const done = changed.catch(() => undefined).then(() => invoke<void>(command, args));
+  changed = done;
+  return done;
+}
+
 /** Opens a window or brings an open one to the front. */
-export async function openView(label: string, page: string, title: string): Promise<void> {
-  await invoke('view_open', { label, page, title });
+export function openView(label: string, page: string, title: string): Promise<void> {
+  return inOrder('view_open', { label, page, title });
+}
+
+/** Loads the page of another language in a window, if it is open. Its `ready` follows. */
+export function loadView(label: string, page: string, title: string): Promise<void> {
+  return inOrder('view_load', { label, page, title });
 }
 
 let posted: Promise<unknown> = Promise.resolve();
@@ -24,18 +39,12 @@ export class LogWindow implements PanelHandle {
   private question: { id: number; pick: QuickPick; settle(picked?: Picked): void } | undefined;
   private lastQuestion = 0;
 
-  /** The page is static (log.html), so nothing is loaded from here. */
+  private opened = false;
+
+  /** The pages are static (`pageFile`), so nothing is loaded from here. */
   readonly assets = { scriptUri: '', styleUri: '' };
   readonly active = false;
-  readonly webview: PanelHandle['webview'] = {
-    html: '',
-    cspSource: '',
-    postMessage: (message) => postToView(this.label, message).then(() => true),
-    onDidReceiveMessage: (listener) => {
-      this.messageListeners.add(listener);
-      return { dispose: () => this.messageListeners.delete(listener) };
-    },
-  };
+  readonly webview: PanelHandle['webview'];
 
   constructor(
     readonly label: string,
@@ -43,11 +52,33 @@ export class LogWindow implements PanelHandle {
     readonly repo: string,
     private readonly onError: (error: unknown) => void,
   ) {
-    this.reveal();
+    const load = (): void => this.load();
+    this.webview = {
+      get html() {
+        return '';
+      },
+      /** `LogPanel` sets it once at the start and again for another language. */
+      set html(_html) {
+        load();
+      },
+      cspSource: '',
+      postMessage: (message) => postToView(label, message).then(() => true),
+      onDidReceiveMessage: (listener) => {
+        this.messageListeners.add(listener);
+        return { dispose: () => this.messageListeners.delete(listener) };
+      },
+    };
+  }
+
+  /** The page in the current language, in a new window or in the open one. */
+  private load(): void {
+    const show = this.opened ? loadView : openView;
+    this.opened = true;
+    show(this.label, pageFile('log'), this.title).catch(this.onError);
   }
 
   reveal(): void {
-    openView(this.label, 'log.html', this.title).catch(this.onError);
+    openView(this.label, pageFile('log'), this.title).catch(this.onError);
   }
 
   async moveToNewWindow(): Promise<void> {

@@ -1,6 +1,7 @@
 // A question with a list and a filter, like the QuickPick of VS Code. The dialog is modal; Escape
 // and a click beside it cancel.
 import './quickPick.css';
+import { t } from '../../shared/l10n';
 import { MAX_TYPED, type QuickPickAnswer, type QuickPickRequest } from '../messages';
 import { nextRow, TYPED, visibleRows, type Row } from './quickPickModel';
 
@@ -45,8 +46,8 @@ export function showQuickPick(
   const note = create('div', 'quick-pick-note');
   const count = create('span', 'quick-pick-count');
   count.setAttribute('aria-live', 'polite');
-  const cancel = create('button', 'quick-pick-button', 'Cancel');
-  const accept = create('button', 'quick-pick-button primary', 'OK');
+  const cancel = create('button', 'quick-pick-button', t('quickPick.cancel'));
+  const accept = create('button', 'quick-pick-button primary', t('quickPick.ok'));
   for (const button of [cancel, accept]) {
     button.type = 'button';
   }
@@ -76,7 +77,7 @@ export function showQuickPick(
         list.children[at]?.setAttribute('aria-selected', String(on));
       }
     });
-    count.textContent = `${checked.size} selected`;
+    count.textContent = t('quickPick.selected', { count: checked.size });
     accept.disabled = checked.size === 0;
   }
 
@@ -98,9 +99,9 @@ export function showQuickPick(
     );
     note.textContent =
       visible.hidden > 0
-        ? `${visible.hidden} more, type to narrow the list`
+        ? t('quickPick.more', { count: visible.hidden })
         : rows.length === 0
-          ? 'No matching entries'
+          ? t('quickPick.none')
           : '';
     note.hidden = note.textContent === '';
     list.scrollTop = 0;

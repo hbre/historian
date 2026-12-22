@@ -14,6 +14,7 @@
 //   for "Continue", "Skip" or "Abort"; the error says so.
 
 import { readFileSync } from 'node:fs';
+import { t } from '../shared/l10n';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import {
   ActionError,
@@ -244,15 +245,12 @@ export class ApplyActions {
     await this.assertHead(expectedHead);
     const [changed, unmerged] = await Promise.all([this.changedFiles(), this.unresolvedFiles()]);
     if (changed.length === 0 && unmerged.length === 0) {
-      throw new ActionError('There is nothing to undo.');
+      throw new ActionError(t('undo.nothing'));
     }
     const own = new Set(actionChanged);
     const foreign = (await this.stagedFiles()).filter((file) => !own.has(file));
     if (foreign.length > 0) {
-      throw new ActionError(
-        `Undo would also discard staged changes that the action did not make: ` +
-          `${foreign.join(', ')}. Unstage or commit them first.`,
-      );
+      throw new ActionError(t('undo.otherChanges', { files: foreign.join(', ') }));
     }
     await this.write(writes.resetMerge());
   }
@@ -261,15 +259,15 @@ export class ApplyActions {
     assertNoOperation(await this.operationState());
     const unique = [...new Set(hashes.map(assertHash))];
     if (unique.length < 1 || unique.length > 2) {
-      throw new ActionError('Select one or two commits.');
+      throw new ActionError(t('apply.selectCommits'));
     }
     const head = await this.tip('HEAD');
     if (head === undefined) {
-      throw new ActionError('The current branch has no commits yet.');
+      throw new ActionError(t('list.empty.branch'));
     }
     for (const sha of unique) {
       if ((await this.tip(sha)) === undefined) {
-        throw new ActionError(`"${sha}" is not a commit of this repository.`);
+        throw new ActionError(t('commit.unknown', { commit: sha }));
       }
     }
     const oldestFirst = await this.oldestFirst(unique);
@@ -300,7 +298,7 @@ export class ApplyActions {
   ): Promise<ApplyResult> {
     const mode = options.mode ?? 'commit';
     if (operation === 'revert' && mode === 'recordOrigin') {
-      throw new ActionError('A revert does not record an origin.');
+      throw new ActionError(t('apply.noOrigin'));
     }
     const noCommit = mode === 'noCommit';
     const plan = await this.plan(operation, hashes);
@@ -342,7 +340,7 @@ export class ApplyActions {
     if (failure !== undefined) {
       const error = await this.applyFailure(operation, noCommit, failure);
       if (!settled && error instanceof Error) {
-        error.message = `${error.message}\n${NOT_RESTORED}`;
+        error.message = `${error.message}\n${t('apply.notRestored')}`;
       }
       throw error;
     }
@@ -425,11 +423,11 @@ export class ApplyActions {
   private async stoppedOperation(): Promise<OperationState & { kind: ApplyOperation }> {
     const state = await this.operationState();
     if (state === undefined) {
-      throw new ActionError('No cherry-pick or revert is in progress.');
+      throw new ActionError(t('operation.none'));
     }
     if (state.kind !== 'cherry-pick' && state.kind !== 'revert') {
       throw new ActionError(
-        `A ${state.kind} is in progress. Finish or abort it with Git or Source Control.`,
+        `${t(`operation.inProgress.${state.kind}`)} ${t('operation.finishElsewhere')}`,
       );
     }
     return { ...state, kind: state.kind };
@@ -539,10 +537,6 @@ export class ApplyActions {
     return (await this.runner.run(args, options)).toString('utf8');
   }
 }
-
-/** Added to the failure of a run without committing whose changes could not be removed. */
-export const NOT_RESTORED =
-  'The changes applied so far could not be removed and may still be staged. Check the working tree.';
 
 function isConflict(error: unknown): boolean {
   return error instanceof GitFailed && classifyApplyFailure(error.stderr) === 'conflict';

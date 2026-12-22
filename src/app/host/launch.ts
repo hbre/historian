@@ -5,6 +5,7 @@ import { NotARepository } from '../../core/exec';
 import { GitService } from '../../core/gitService';
 import { describeError } from '../../core/repository';
 import type { LaunchRequest } from '../../core/launchRequest';
+import { t } from '../../shared/l10n';
 import { gitRunner } from './gitRunner';
 
 /** `Location` in src-tauri/src/files.rs. */
@@ -40,7 +41,7 @@ async function requestIn(dir: string, path: string): Promise<LaunchRequest> {
   const { path: repo } = await locate(dir, await GitService.findRoot(dir, gitRunner));
   const within = relative(repo, path);
   if (within === '..' || within.startsWith('../') || isAbsolute(within)) {
-    throw new Error(`"${path}" is outside the repository "${repo}".`);
+    throw new Error(t('open.outsideRepository', { path, repo }));
   }
   return within === '' ? { repo } : { repo, path: within };
 }

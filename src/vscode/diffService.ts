@@ -12,10 +12,11 @@ import {
   WORKTREE,
 } from '../core/gitArgs';
 import type { GitService } from '../core/gitService';
+import { t } from '../shared/l10n';
 import type { FileChange } from '../shared/types';
 import type { HistorianConfig } from './config';
 import { TOOL_NAME_RE } from './toolName';
-import { RESTRICTED_REASON } from './trust';
+import { restrictedMessage } from './trust';
 
 /** One side of an internal diff: a revision (`historian-git:`) or a file of the working tree. */
 export type DiffSide = ({ kind: 'git' } & ContentTarget) | { kind: 'file'; fsPath: string };
@@ -49,10 +50,10 @@ function isEmptyTree(revision: string): boolean {
 /** Label of a revision in the title of the diff editor. */
 function label(revision: string): string {
   if (revision === WORKTREE) {
-    return 'working tree';
+    return t('diff.side.workingTree');
   }
   if (isEmptyTree(revision)) {
-    return 'empty';
+    return t('diff.side.empty');
   }
   return revision.endsWith('^1') ? `${revision.slice(0, 7)}^1` : revision.slice(0, 7);
 }
@@ -97,7 +98,7 @@ export class DiffService {
   /** The file as it is on the right side of the comparison (SPEC F3.3). */
   async openFile(repo: string, right: string, file: FileChange): Promise<void> {
     if (file.status === 'D') {
-      this.host.showError(`"${file.path}" was deleted and does not exist in this version.`);
+      this.host.showError(t('file.deleted', { path: file.path }));
       return;
     }
     const side: DiffSide | undefined =
@@ -117,7 +118,7 @@ export class DiffService {
   ): Promise<void> {
     // difftool runs commands from the repository configuration.
     if (!this.host.isTrusted(service.root)) {
-      this.host.showRestricted(`The external diff tool is not available ${RESTRICTED_REASON}`);
+      this.host.showRestricted(restrictedMessage('externalDiff'));
       return;
     }
     const tool = this.host.config().externalDiffTool;
@@ -127,7 +128,7 @@ export class DiffService {
         return;
       }
     } else if (!TOOL_NAME_RE.test(tool)) {
-      this.host.showError(`"${tool}" is not a valid diff tool name.`);
+      this.host.showError(t('diff.invalidTool', { tool }));
       return;
     }
     const { left, right, file } = comparison;
@@ -135,8 +136,8 @@ export class DiffService {
       file === undefined
         ? difftoolDir(left, right, tool)
         : difftoolFile(left, right, file.path, { tool, oldPath: file.oldPath });
-    this.host.launch(args, service.root, (message) =>
-      this.host.showError(`External diff failed: ${message}`),
+    this.host.launch(args, service.root, (reason) =>
+      this.host.showError(t('diff.externalFailed', { reason })),
     );
   }
 
@@ -148,7 +149,7 @@ export class DiffService {
       return { kind: 'git', repo, ref: EMPTY_REF, path };
     }
     if (entry.isDirectory()) {
-      this.host.showError(`"${path}" is a folder (submodule); there is no file to show.`);
+      this.host.showError(t('file.isFolder', { path }));
       return undefined;
     }
     return { kind: 'file', fsPath };

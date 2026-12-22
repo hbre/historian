@@ -36,8 +36,10 @@ import {
   type ResetResult,
 } from '../core/resetActions';
 import type { TagActions, TagDeletion } from '../core/tagActions';
+import { listOf, t } from '../shared/l10n';
+import type { OperationAction } from '../shared/protocol';
 import { defaultRemote } from '../shared/remotes';
-import type { ActionHost, Choice } from './actionController';
+import type { ActionHost, Button, Choice } from './actionController';
 import type { LogSession } from './panelManager';
 
 /** One action that the user started. */
@@ -74,70 +76,46 @@ const MAX_LISTED = 15;
 export function fileList(files: readonly string[]): string {
   const rest = files.length - MAX_LISTED;
   const shown = files.slice(0, MAX_LISTED).join('\n');
-  return rest > 0 ? `${shown}\n… and ${String(rest)} more` : shown;
+  return rest > 0 ? `${shown}\n${t('action.moreFiles', { count: rest })}` : shown;
 }
 
-const OPEN_SCM = 'Open Source Control';
-const CONTINUE = 'Continue';
-const SKIP = 'Skip';
-const ABORT = 'Abort';
-const UNDO = 'Undo';
-const RESET = 'Reset';
-const STASH_THEN_RESET = 'Stash, then Reset';
-const COPY_OLD_HASH = 'Copy old hash';
-
-type Step = 'continue' | 'skip' | 'abort';
+type Step = Exclude<OperationAction, 'openScm'>;
 
 const short = (hash: string): string => hash.slice(0, 8);
 
-function count(n: number, noun: string): string {
-  return `${String(n)} ${noun}${n === 1 ? '' : 's'}`;
-}
-
-function joinAnd(items: readonly string[]): string {
-  return items.length <= 1
-    ? (items[0] ?? '')
-    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1] ?? ''}`;
-}
-
 /** The commits of a message: one short hash, or both. */
 function commits(hashes: readonly string[]): string {
-  return joinAnd(hashes.map(short));
-}
-
-function capitalized(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return listOf(hashes.map(short));
 }
 
 function modeChoices(operation: ApplyOperation): Choice<ApplyMode>[] {
+  const commit: Choice<ApplyMode> = { label: t('apply.mode.commit'), value: 'commit' };
   const noCommit: Choice<ApplyMode> = {
-    label: 'Apply without committing',
-    description: 'into index and working tree; needs no changes to tracked files',
+    label: t('apply.mode.noCommit'),
+    description: t('apply.mode.noCommit.detail'),
     value: 'noCommit',
   };
   if (operation === 'revert') {
-    return [{ label: 'Commit', description: "with Git's message", value: 'commit' }, noCommit];
+    return [{ ...commit, description: t('apply.mode.commit.detail') }, noCommit];
   }
   return [
-    { label: 'Commit', value: 'commit' },
+    commit,
     {
-      label: 'Commit and record the origin',
-      description: 'adds "(cherry picked from commit …)" to the message',
+      label: t('apply.mode.recordOrigin'),
+      description: t('apply.mode.recordOrigin.detail'),
       value: 'recordOrigin',
     },
     noCommit,
   ];
 }
 
-const RESET_MODES: Choice<ResetMode>[] = [
-  {
-    label: 'Mixed',
-    description: 'default: keep the working tree, reset the index',
-    value: 'mixed',
-  },
-  { label: 'Soft', description: 'keep the index and the working tree', value: 'soft' },
-  { label: 'Hard', description: 'discard all changes to tracked files', value: 'hard' },
-];
+function resetModes(): Choice<ResetMode>[] {
+  return (['mixed', 'soft', 'hard'] as const).map((mode) => ({
+    label: t(`reset.mode.${mode}`),
+    description: t(`reset.mode.${mode}.detail`),
+    value: mode,
+  }));
+}
 
 /**
  * The message of the typed errors of iteration 4 that need more than `error.message` (file
@@ -148,9 +126,7 @@ export function describeOperationError(error: unknown): string | undefined {
     return `${error.message}\n${fileList(error.files)}`;
   }
   if (error instanceof WouldOverwrite && error.files.length > 0) {
-    return (
-      'Untracked files would be overwritten. Move or delete them first:\n' + fileList(error.files)
-    );
+    return `${t('action.untrackedInTheWay')}\n${fileList(error.files)}`;
   }
   return undefined;
 }
@@ -175,41 +151,45 @@ export class OperationFlows {
     if (error instanceof ApplyConflict && error.stopped) {
       const files = fileList(error.files);
       return () =>
-        this.offerSteps(
-          session,
-          `${error.message} Resolve the conflicts, then continue, skip this commit or abort:\n${files}`,
-          [OPEN_SCM, CONTINUE, SKIP, ABORT],
-        );
+        this.offerSteps(session, `${error.message} ${t('apply.conflict.next')}\n${files}`, [
+          'openScm',
+          'continue',
+          'skip',
+          'abort',
+        ]);
     }
     if (error instanceof EmptyResult) {
       return () =>
-        this.offerSteps(
-          session,
-          `${error.message} Skip this commit or abort the ${error.operation}.`,
-          [SKIP, ABORT],
-        );
+        this.offerSteps(session, `${error.message} ${t(`apply.empty.next.${error.operation}`)}`, [
+          'skip',
+          'abort',
+        ]);
     }
     if (error instanceof UnresolvedFiles) {
       const files = fileList(error.files);
       return () =>
-        this.offerSteps(
-          session,
-          `${error.message} Resolve and stage them, then continue:\n${files}`,
-          [OPEN_SCM],
-        );
+        this.offerSteps(session, `${error.message} ${t('apply.unresolved.next')}\n${files}`, [
+          'openScm',
+        ]);
     }
     return undefined;
   }
 
-  private async offerSteps(session: LogSession, message: string, buttons: string[]): Promise<void> {
-    const choice = await this.host.showError(`Historian: ${message}`, ...buttons);
-    if (choice === undefined || !buttons.includes(choice)) return;
-    if (choice === OPEN_SCM) {
+  private async offerSteps(
+    session: LogSession,
+    message: string,
+    actions: OperationAction[],
+  ): Promise<void> {
+    const choice = await this.host.showError(
+      `Historian: ${message}`,
+      ...actions.map((action) => ({ label: t(`operation.${action}`), value: action })),
+    );
+    if (choice === undefined) return;
+    if (choice === 'openScm') {
       await this.host.openSourceControl();
       return;
     }
-    const step: Step = choice === CONTINUE ? 'continue' : choice === SKIP ? 'skip' : 'abort';
-    await this.ctx.start(session, (job) => this.step(job, step));
+    await this.ctx.start(session, (job) => this.step(job, choice));
   }
 
   /** SPEC F14 and F15. */
@@ -222,21 +202,20 @@ export class OperationFlows {
     const todo = plan.hashes.filter((sha) => !plan.alreadyOnBranch.includes(sha));
     if (todo.length === 0) {
       // F14.4
-      const subject = plan.hashes.length === 1 ? 'The commit is' : 'Both commits are';
-      void this.host.showInfo(
-        `Historian: ${subject} already part of ${onto}; nothing is cherry-picked.`,
-      );
+      const nothing = t('apply.nothingToDo', { count: plan.hashes.length, branch: onto });
+      void this.host.showInfo(`Historian: ${nothing}`);
       return;
     }
-    const what = todo.length === 1 ? short(todo[0] ?? '') : `${String(todo.length)} commits`;
-    const skipped =
-      plan.alreadyOnBranch.length > 0
-        ? ` (${commits(plan.alreadyOnBranch)} is already part of ${onto} and is left out)`
-        : '';
-    const title =
-      operation === 'cherry-pick'
-        ? `Cherry-pick ${what} onto ${onto}${skipped}`
-        : `Revert ${what} on ${onto}`;
+    const single = todo.length === 1 ? short(todo[0] ?? '') : undefined;
+    const names = { count: todo.length, commit: single ?? '', branch: onto };
+    let title = t(
+      single === undefined ? `apply.titleMany.${operation}` : `apply.title.${operation}`,
+      names,
+    );
+    if (plan.alreadyOnBranch.length > 0) {
+      // Only a cherry-pick of two commits leaves one out.
+      title = t('apply.title.skipped', { ...names, skipped: commits(plan.alreadyOnBranch) });
+    }
     const mode = await this.host.pick(title, modeChoices(operation));
     if (mode === undefined || this.closed(job)) return;
 
@@ -244,10 +223,13 @@ export class OperationFlows {
     if (confirmed === undefined) return;
 
     const options: ApplyOptions = { mode, confirmed, expectedHead: plan.head };
-    const verb = operation === 'cherry-pick' ? 'Cherry-picking' : 'Reverting';
+    const progress = t(
+      single === undefined ? `apply.progressMany.${operation}` : `apply.progress.${operation}`,
+      names,
+    );
     let result: ApplyResult;
     try {
-      result = await this.ctx.execute(job, `${verb} ${what}…`, () =>
+      result = await this.ctx.execute(job, progress, () =>
         operation === 'cherry-pick'
           ? job.apply.cherryPick(plan.hashes, options)
           : job.apply.revert(plan.hashes, options),
@@ -274,31 +256,25 @@ export class OperationFlows {
     const confirmed: ApplyConfirmations = {};
     const merges = plan.mergeCommits.filter((sha) => todo.includes(sha));
     if (merges.length > 0) {
-      const subject = `${commits(merges)} ${merges.length === 1 ? 'is a merge commit' : 'are merge commits'}.`;
-      const yes = await this.host.confirm(
-        operation === 'cherry-pick'
-          ? {
-              message: `${subject} Cherry-pick the changes relative to the first parent?`,
-              detail: 'The changes that the merge brought into its first parent are applied.',
-              button: 'Cherry-pick',
-            }
-          : {
-              message: `${subject} Revert the changes relative to the first parent?`,
-              detail:
-                'Merging the same branch again later will not bring these changes back; ' +
-                'they would have to be reverted again (revert the revert).',
-              button: 'Revert',
-            },
-      );
+      const subject = t('apply.merge', { count: merges.length, commits: commits(merges) });
+      const yes = await this.host.confirm({
+        message: `${subject} ${t(`apply.merge.ask.${operation}`)}`,
+        detail: t(`apply.merge.detail.${operation}`),
+        button: t(`apply.merge.button.${operation}`),
+      });
       if (!yes || this.closed(job)) return undefined;
       confirmed.mergeCommit = true;
     }
     if (plan.notOnBranch.length > 0) {
-      const many = plan.notOnBranch.length > 1;
+      const outside = plan.notOnBranch;
       const yes = await this.host.confirm({
-        message: `${commits(plan.notOnBranch)} ${many ? 'are' : 'is'} not part of ${onto}. Revert anyway?`,
-        detail: `The inverse of the changes is applied to ${onto}.`,
-        button: 'Revert Anyway',
+        message: t('apply.notOnBranch.ask', {
+          count: outside.length,
+          commits: commits(outside),
+          branch: onto,
+        }),
+        detail: t('apply.notOnBranch.detail', { branch: onto }),
+        button: t('apply.notOnBranch.button'),
       });
       if (!yes || this.closed(job)) return undefined;
       confirmed.notOnBranch = true;
@@ -309,95 +285,78 @@ export class OperationFlows {
   /** F16.3: conflicts without committing; "Undo" after a confirmation. */
   private async offerUndo(session: LogSession, error: ApplyConflict, head: string): Promise<void> {
     const choice = await this.host.showError(
-      `Historian: ${error.message} Resolve the conflicts in Source Control, or undo:\n` +
-        fileList(error.files),
-      OPEN_SCM,
-      UNDO,
+      `Historian: ${error.message} ${t('undo.next')}\n${fileList(error.files)}`,
+      { label: t('operation.openScm'), value: 'openScm' },
+      { label: t('undo.button'), value: 'undo' },
     );
-    if (choice === OPEN_SCM) {
+    if (choice === 'openScm') {
       await this.host.openSourceControl();
-    } else if (choice === UNDO) {
+    } else if (choice === 'undo') {
       await this.ctx.start(session, (job) => this.undo(job, error, head));
     }
   }
 
   private async undo(job: Job, error: ApplyConflict, head: string): Promise<void> {
+    const { operation } = error;
     const yes = await this.host.confirm({
-      message: `Undo the ${error.operation}?`,
-      detail:
-        `The changes of the ${error.operation} in these files are discarded, including your ` +
-        `conflict resolutions:\n${fileList(error.changed)}`,
-      button: UNDO,
+      message: t(`undo.ask.${operation}`),
+      detail: `${t(`undo.detail.${operation}`)}\n${fileList(error.changed)}`,
+      button: t('undo.button'),
     });
     if (!yes || this.closed(job)) return;
-    await this.ctx.execute(job, `Undoing the ${error.operation}…`, () =>
+    await this.ctx.execute(job, t(`undo.progress.${operation}`), () =>
       job.apply.undo(error.changed, head),
     );
-    void this.host.showInfo(`Historian: The ${error.operation} was undone.`);
+    void this.host.showInfo(`Historian: ${t(`undo.done.${operation}`)}`);
   }
 
   /** SPEC F16.2: "Continue", "Skip", "Abort" (after a confirmation). */
   async step(job: Job, step: Step): Promise<void> {
-    const state = await job.apply.operationState();
-    if (state === undefined || (state.kind !== 'cherry-pick' && state.kind !== 'revert')) {
-      void this.host.showInfo(
-        state === undefined
-          ? 'Historian: No cherry-pick or revert is in progress.'
-          : `Historian: A ${state.kind} is in progress; finish it in Source Control or a terminal.`,
-      );
+    const operation = (await job.apply.operationState())?.kind;
+    if (operation !== 'cherry-pick' && operation !== 'revert') {
+      const text = t(operation === undefined ? 'operation.none' : `operation.notOurs.${operation}`);
+      void this.host.showInfo(`Historian: ${text}`);
       return;
     }
-    const operation = state.kind;
     if (step === 'abort') {
       // Names what is lost: the commits made so far and every staged file (resolutions included).
       const loss = await job.apply.abortLoss();
-      const lines = [`This returns to the state before the ${operation} started.`];
+      const lines: string[] = [t(`operation.abort.detail.${operation}`)];
       if (loss.commits > 0) {
-        lines.push(
-          `${count(loss.commits, 'commit')} that the ${operation} has made so far ` +
-            `${loss.commits === 1 ? 'is' : 'are'} discarded.`,
-        );
+        lines.push(t(`operation.abort.lostCommits.${operation}`, { count: loss.commits }));
       }
       if (loss.files.length > 0) {
-        lines.push(
-          'The changes in these files are discarded, including your conflict resolutions:\n' +
-            fileList(loss.files),
-        );
+        lines.push(`${t('operation.abort.lostFiles')}\n${fileList(loss.files)}`);
       }
       const yes = await this.host.confirm({
-        message: `Abort the ${operation}?`,
+        message: t(`operation.abort.ask.${operation}`),
         detail: lines.join('\n\n'),
-        button: `Abort ${capitalized(operation)}`,
+        button: t(`operation.abort.button.${operation}`),
       });
       if (!yes || this.closed(job)) return;
     }
-    const titles: Record<Step, string> = {
-      continue: `Continuing the ${operation}…`,
-      skip: `Skipping the commit…`,
-      abort: `Aborting the ${operation}…`,
-    };
-    const { state: left } = await this.ctx.execute(job, titles[step], () =>
+    const progress =
+      step === 'skip' ? t('operation.skip.progress') : t(`operation.${step}.progress.${operation}`);
+    const { state: left } = await this.ctx.execute(job, progress, () =>
       step === 'continue'
         ? job.apply.continueOperation()
         : step === 'skip'
           ? job.apply.skipOperation()
           : job.apply.abortOperation(),
     );
-    const done: Record<Step, string> = {
-      continue: `The ${operation} is complete.`,
-      skip: `Skipped the commit; the ${operation} is complete.`,
-      abort: `The ${operation} was aborted.`,
-    };
-    void this.host.showInfo(
-      `Historian: ${left === undefined ? done[step] : `A ${left.kind} is still in progress.`}`,
-    );
+    const done =
+      left === undefined
+        ? t(`operation.${step}.done.${operation}`)
+        : t(`operation.stillInProgress.${left.kind}`);
+    void this.host.showInfo(`Historian: ${done}`);
   }
 
   /** SPEC F17. */
   async reset(job: Job, hash: string): Promise<void> {
     const first = await job.reset.planReset(hash);
     const onto = first.branch ?? 'HEAD';
-    const mode = await this.host.pick(`Reset ${onto} to ${short(hash)}`, RESET_MODES);
+    const title = t('reset.title', { branch: onto, commit: short(hash) });
+    const mode = await this.host.pick(title, resetModes());
     if (mode === undefined || this.closed(job)) return;
     let plan = first;
     // The state may change between the confirmation and the reset; then it is asked again.
@@ -405,7 +364,7 @@ export class OperationFlows {
       const answer = await this.confirmReset(plan, mode, attempt > 0);
       if (answer === undefined || this.closed(job)) return;
       try {
-        const result = await this.ctx.execute(job, `Resetting ${onto}…`, () =>
+        const result = await this.ctx.execute(job, t('reset.progress', { branch: onto }), () =>
           job.reset.reset(hash, {
             mode,
             stashFirst: answer.stashFirst,
@@ -440,40 +399,36 @@ export class OperationFlows {
     const stash = canStash(plan, mode);
     const lines: string[] = [];
     if (loss.commits > 0) {
-      lines.push(
-        `${count(loss.commits, 'commit')} will no longer be reachable from any branch or tag.`,
-      );
+      lines.push(t('reset.lostCommits', { count: loss.commits }));
     }
     if (loss.files.length > 0) {
-      const its = loss.files.length === 1 ? 'its' : 'their';
-      const what = mode === 'hard' ? `${its} contents` : `${its} staged contents`;
-      lines.push(`${count(loss.files.length, 'file')} will lose ${what}:\n${fileList(loss.files)}`);
+      const lost = mode === 'hard' ? 'reset.lostFiles.hard' : 'reset.lostFiles.mixed';
+      lines.push(`${t(lost, { count: loss.files.length })}\n${fileList(loss.files)}`);
     }
     if (stash) {
       const kept = resetLoss(plan, mode, true).files;
-      lines.push(
-        `"${STASH_THEN_RESET}" first stashes the changes to tracked files and the untracked ` +
-          'files and keeps the stash.' +
-          (mode === 'mixed'
-            ? ' Unlike a plain mixed reset, the working tree then does not keep these changes; ' +
-              'they are in the stash.'
-            : '') +
-          (kept.length > 0
-            ? ` Ignored files and nested repositories are not stashed; these ` +
-              `${count(kept.length, 'file')} are lost anyway:\n${fileList(kept)}`
-            : ''),
-      );
+      const sentences: string[] = [t('reset.stash.detail')];
+      if (mode === 'mixed') sentences.push(t('reset.stash.mixed'));
+      if (kept.length > 0) {
+        const lost = t('reset.stash.lostAnyway', { count: kept.length });
+        sentences.push(`${lost}\n${fileList(kept)}`);
+      }
+      lines.push(sentences.join(' '));
     }
-    const name = plan.branch ?? 'HEAD';
-    const choice = await this.host.confirmWith({
-      message:
-        (again ? 'The repository has changed since the last confirmation. ' : '') +
-        `Reset ${name} to ${short(plan.target)} (${mode})? This loses data.`,
-      detail: lines.join('\n\n'),
-      buttons: stash ? [RESET, STASH_THEN_RESET] : [RESET],
+    const ask = t('reset.ask', {
+      branch: plan.branch ?? 'HEAD',
+      commit: short(plan.target),
+      mode,
     });
-    if (choice === RESET) return { confirmed: loss, stashFirst: false };
-    if (choice === STASH_THEN_RESET) {
+    const buttons: Button<'reset' | 'stash'>[] = [{ label: t('reset.button'), value: 'reset' }];
+    if (stash) buttons.push({ label: t('reset.stash.button'), value: 'stash' });
+    const choice = await this.host.confirmWith({
+      message: again ? `${t('reset.changed')} ${ask}` : ask,
+      detail: lines.join('\n\n'),
+      buttons,
+    });
+    if (choice === 'reset') return { confirmed: loss, stashFirst: false };
+    if (choice === 'stash') {
       return { confirmed: resetLoss(plan, mode, true), stashFirst: true };
     }
     return undefined;
@@ -481,16 +436,22 @@ export class OperationFlows {
 
   /** F17.4. */
   private async reportReset(result: ResetResult): Promise<void> {
-    const stash =
-      result.stash === undefined
-        ? ''
-        : ` Your changes are kept in the stash (${short(result.stash.sha)}).`;
-    const choice = await this.host.showInfo(
-      `Historian: Reset ${result.branch ?? 'HEAD'} (${result.mode}) from ` +
-        `${short(result.oldHead)} to ${short(result.newHead)}.${stash}`,
-      COPY_OLD_HASH,
-    );
-    if (choice === COPY_OLD_HASH) {
+    const sentences = [
+      t('reset.done', {
+        branch: result.branch ?? 'HEAD',
+        mode: result.mode,
+        from: short(result.oldHead),
+        to: short(result.newHead),
+      }),
+    ];
+    if (result.stash !== undefined) {
+      sentences.push(t('reset.done.stash', { commit: short(result.stash.sha) }));
+    }
+    const choice = await this.host.showInfo(`Historian: ${sentences.join(' ')}`, {
+      label: t('reset.copyOldHash'),
+      value: 'copy',
+    });
+    if (choice === 'copy') {
       await this.host.copy(result.oldHead);
     }
   }
@@ -498,7 +459,7 @@ export class OperationFlows {
   /** SPEC F18.1, then the push offer of F18.2. */
   async newTag(job: Job, hash: string): Promise<void> {
     const name = await this.host.input({
-      title: `New tag at ${short(hash)}: name`,
+      title: t('tag.new.name', { commit: short(hash) }),
       validate: async (value) => {
         try {
           await job.tags.checkName(value);
@@ -510,27 +471,30 @@ export class OperationFlows {
     });
     if (name === undefined || this.closed(job)) return;
     const message = await this.host.input({
-      title: `Tag ${name}: message (leave empty for a lightweight tag)`,
+      title: t('tag.new.message', { tag: name }),
       value: '',
       validate: () => Promise.resolve(undefined),
     });
     if (message === undefined || this.closed(job)) return;
-    const created = await this.ctx.execute(job, `Creating the tag ${name}…`, () =>
+    const created = await this.ctx.execute(job, t('tag.new.progress', { tag: name }), () =>
       job.tags.createTag(hash, name, { message }),
     );
     // The tag exists now: a failure to list the remotes only leaves out the push offer.
     const remotes = await job.actions.remotes().catch((): string[] => []);
-    const text =
-      `Historian: Created the ${created.annotated ? 'annotated ' : ''}tag ${name} at ` +
-      `${short(created.hash)}.`;
+    const done = t(created.annotated ? 'tag.new.done.annotated' : 'tag.new.done', {
+      tag: name,
+      commit: short(created.hash),
+    });
+    const text = `Historian: ${done}`;
     if (remotes.length === 0) {
       void this.host.showInfo(text);
       return;
     }
     const remote = defaultRemote(remotes);
-    const button = remote === undefined ? 'Push Tag…' : `Push to ${remote}`;
+    const label =
+      remote === undefined ? t('tag.push.button') : t('tag.push.button.remote', { remote });
     job.after = async () => {
-      if ((await this.host.showInfo(text, button)) !== button) return;
+      if ((await this.host.showInfo(text, { label, value: 'push' })) === undefined) return;
       await this.ctx.start(job.session, (next) => this.push(next, name, created.oid, remote, true));
     };
   }
@@ -539,7 +503,7 @@ export class OperationFlows {
   async pushTag(job: Job, name: string, hash: string): Promise<void> {
     const { local } = await job.tags.planTag(name, { remotes: [] });
     if (local?.commit !== hash) {
-      throw new ActionError(`The tag ${name} has changed since the list was loaded. Refresh it.`);
+      throw new ActionError(t('tag.outdated', { tag: name }));
     }
     await this.push(job, name, local.oid, undefined, false);
   }
@@ -554,17 +518,18 @@ export class OperationFlows {
     const target = remote ?? (await this.pickRemote(job, name));
     if (target === undefined || this.closed(job)) return;
     try {
-      const result = await this.ctx.execute(job, `Pushing ${name} to ${target}…`, () =>
-        job.tags.pushTag(name, target, { expectedOid: oid }),
+      const result = await this.ctx.execute(
+        job,
+        t('tag.push.progress', { tag: name, remote: target }),
+        () => job.tags.pushTag(name, target, { expectedOid: oid }),
       );
-      void this.host.showInfo(
-        `Historian: ${result.upToDate ? `${name} is on ${target} already.` : `Pushed ${name} to ${target}.`}`,
-      );
+      const done = result.upToDate ? 'tag.push.upToDate' : 'tag.push.done';
+      void this.host.showInfo(`Historian: ${t(done, { tag: name, remote: target })}`);
     } catch (error) {
       if (!created) throw error;
       // F18.1: a failed push leaves the new tag.
       throw new ActionError(
-        `${describeError(error, job.session.repo)} The tag ${name} was created locally and is kept.`,
+        `${describeError(error, job.session.repo)} ${t('tag.push.localKept', { tag: name })}`,
         error instanceof ActionError ? error.gitMessage : '',
       );
     }
@@ -573,53 +538,50 @@ export class OperationFlows {
   private async pickRemote(job: Job, name: string): Promise<string | undefined> {
     const remotes = await job.actions.remotes();
     if (remotes.length === 0) {
-      throw new ActionError('This repository has no remote.');
+      throw new ActionError(t('remote.none'));
     }
     if (remotes.length === 1) return remotes[0];
     const first = defaultRemote(remotes);
     const ordered = [...remotes].sort((a, b) => Number(b === first) - Number(a === first));
     return this.host.pick(
-      `Push tag ${name} to`,
+      t('tag.push.title', { tag: name }),
       ordered.map((remote) => ({ label: remote, value: remote })),
     );
   }
 
   /** SPEC F18.3 to F18.5. */
   async deleteTag(job: Job, name: string, hash: string): Promise<void> {
-    const plan = await this.host.withProgress(`Historian: Looking up ${name} on the remotes…`, () =>
-      job.tags.planTag(name),
-    );
+    const lookup = `Historian: ${t('tag.delete.lookup', { tag: name })}`;
+    const plan = await this.host.withProgress(lookup, () => job.tags.planTag(name));
     if (this.closed(job)) return;
     if (plan.local !== undefined && plan.local.commit !== hash) {
-      throw new ActionError(`The tag ${name} has changed since the list was loaded. Refresh it.`);
+      throw new ActionError(t('tag.outdated', { tag: name }));
     }
     const choices: Choice<TagDeletion>[] = [];
     if (plan.local !== undefined) {
-      choices.push({ label: `local ${name}`, value: { local: plan.local.oid }, picked: true });
+      const label = t('tag.delete.local', { tag: name });
+      choices.push({ label, value: { local: plan.local.oid }, picked: true });
     }
     for (const { remote, oid, sameAsLocal } of plan.remotes) {
       if (oid === undefined) continue;
       choices.push({
-        label: `${name} on ${remote}`,
+        label: t('tag.delete.remote', { tag: name, remote }),
         description:
-          plan.local === undefined || sameAsLocal ? undefined : 'another object than the local tag',
+          plan.local === undefined || sameAsLocal ? undefined : t('tag.delete.otherObject'),
         value: { remotes: [{ remote, oid }] },
         picked: false,
       });
     }
     // F18.4
     const missing = plan.remotes.filter((remote) => remote.error !== undefined);
-    const unknown =
-      missing.length > 0
-        ? ` (could not ask ${joinAnd(missing.map((remote) => remote.remote))})`
-        : '';
+    const unknown = { tag: name, remotes: listOf(missing.map((remote) => remote.remote)) };
     if (choices.length === 0) {
-      void this.host.showInfo(
-        `Historian: The tag ${name} exists neither locally nor on a remote${unknown}.`,
-      );
+      const nowhere = missing.length > 0 ? 'tag.delete.nowhere.unknown' : 'tag.delete.nowhere';
+      void this.host.showInfo(`Historian: ${t(nowhere, unknown)}`);
       return;
     }
-    const picked = await this.host.pickMany(`Delete tag ${name}${unknown}`, choices);
+    const title = missing.length > 0 ? 'tag.delete.title.unknown' : 'tag.delete.title';
+    const picked = await this.host.pickMany(t(title, unknown), choices);
     if (picked === undefined || picked.length === 0 || this.closed(job)) return;
     const selection: TagDeletion = {};
     const remotes = picked.flatMap((choice) => choice.remotes ?? []);
@@ -627,55 +589,45 @@ export class OperationFlows {
     if (local !== undefined) selection.local = local;
     if (remotes.length > 0) selection.remotes = remotes;
 
-    const sides = joinAnd([
-      ...(local === undefined ? [] : ['locally']),
-      ...remotes.map(({ remote }) => `on ${remote}`),
-    ]);
+    const where = remotes.length === 0 ? 'local' : local === undefined ? 'remote' : 'both';
+    const names = { tag: name, remotes: listOf(remotes.map(({ remote }) => remote)) };
     const detail: string[] = [];
     if (local !== undefined && plan.onlyReachableByTag > 0) {
-      const lost = plan.onlyReachableByTag;
-      detail.push(
-        `${count(lost, 'commit')} ${lost === 1 ? 'is' : 'are'} reachable only from this tag ` +
-          'and will no longer be reachable.',
-      );
+      detail.push(t('tag.delete.lost', { count: plan.onlyReachableByTag }));
     }
     if (remotes.length > 0) {
-      detail.push('A tag deleted on a remote is gone for everybody who uses that remote.');
+      detail.push(t('tag.delete.onRemote'));
     }
     if (missing.length > 0) {
-      detail.push(
-        'Not asked: ' +
-          missing.map((remote) => `${remote.remote} (${remote.error ?? ''})`).join(', '),
-      );
+      const reasons = missing.map((remote) => `${remote.remote} (${remote.error ?? ''})`);
+      detail.push(t('tag.delete.notAsked', { remotes: reasons.join(', ') }));
     }
     const yes = await this.host.confirm({
-      message: `Delete the tag ${name} ${sides}?`,
+      message: t(`tag.delete.ask.${where}`, names),
       detail: detail.length > 0 ? detail.join('\n\n') : undefined,
-      button: 'Delete Tag',
+      button: t('tag.delete.button'),
     });
     if (!yes || this.closed(job)) return;
-    await this.ctx.execute(job, `Deleting the tag ${name}…`, () =>
+    await this.ctx.execute(job, t('tag.delete.progress', { tag: name }), () =>
       job.tags.deleteTag(name, selection),
     );
-    void this.host.showInfo(`Historian: Deleted the tag ${name} ${sides}.`);
+    void this.host.showInfo(`Historian: ${t(`tag.delete.done.${where}`, names)}`);
   }
 }
 
 /** The notification after a cherry-pick or revert. */
 function applied(result: ApplyResult, onto: string, mode: ApplyMode): string {
-  const what =
-    result.applied.length === 1 ? short(result.applied[0] ?? '') : commits(result.applied);
-  const left =
-    result.skipped.length > 0
-      ? ` ${commits(result.skipped)} ${result.skipped.length === 1 ? 'was' : 'were'} already part of ${onto}.`
-      : '';
-  if (mode === 'noCommit') {
-    return result.unchanged === true
-      ? `The ${result.operation} of ${what} changed nothing.`
-      : `Applied the ${result.operation} of ${what} to the index and working tree without ` +
-          `committing.${left}`;
+  const { operation, skipped } = result;
+  const names = { commits: commits(result.applied), branch: onto };
+  if (mode === 'noCommit' && result.unchanged === true) {
+    return t(`apply.unchanged.${operation}`, names);
   }
-  const done =
-    result.operation === 'cherry-pick' ? `Cherry-picked ${what} onto` : `Reverted ${what} on`;
-  return `${done} ${onto}.${left}`;
+  const sentences = [
+    t(mode === 'noCommit' ? `apply.doneNoCommit.${operation}` : `apply.done.${operation}`, names),
+  ];
+  if (skipped.length > 0) {
+    const left = { count: skipped.length, commits: commits(skipped), branch: onto };
+    sentences.push(t('apply.skipped', left));
+  }
+  return sentences.join(' ');
 }

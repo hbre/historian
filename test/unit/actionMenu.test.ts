@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '../../src/shared/l10n';
 import {
   commitActions,
   defaultRemote,
@@ -11,6 +12,8 @@ import {
 const context = { canWrite: true, localBranches: ['main'], remotes: ['origin', 'up/stream'] };
 const labels = (entries: { label: string; disabled: boolean }[] | undefined) =>
   entries?.map((entry) => (entry.disabled ? `(${entry.label})` : entry.label));
+
+afterEach(() => setLanguage('en'));
 
 describe('localNameOf', () => {
   it('strips the longest remote name', () => {
@@ -90,6 +93,24 @@ describe('operationEntries (SPEC F14.1, F15.1, F17.1, F18.1)', () => {
       'Reset main to this…',
       'New tag here…',
     ]);
+  });
+
+  it('has German labels, also for two commits, and the same actions', () => {
+    const inBranch = { ...context, currentBranch: 'main' };
+    const english = operationEntries(inBranch, 2);
+    setLanguage('de');
+    expect(labels(operationEntries(inBranch))).toEqual([
+      'Cherry-Pick auf main…',
+      'Revert…',
+      'Reset von main auf diesen Commit…',
+      'Neues Tag hier…',
+    ]);
+    const german = operationEntries(inBranch, 2);
+    expect(labels(german)?.slice(0, 2)).toEqual([
+      'Cherry-Pick von 2 Commits auf main…',
+      'Revert von 2 Commits…',
+    ]);
+    expect(german.map((entry) => entry.action)).toEqual(english.map((entry) => entry.action));
   });
 
   it('says HEAD when HEAD is detached', () => {

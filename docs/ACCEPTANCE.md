@@ -333,3 +333,38 @@ SPEC F19 and F20. "UI" names a test of `test/ui/columns.test.mjs` (real VS Code,
 - [x] Without a connection the names stay, without an image or a message. UI: 'without a connection the names stay…'.
 - [ ] With the real Gravatar: known addresses show their image, unknown ones a generated pattern.
 - [ ] In the app: the images show.
+
+# Iteration 6: Localization (T52, T53)
+
+SPEC F21. "UI" names a test of `test/ui/language.test.mjs` (real VS Code; run `npm run test:ui`), "unit" the unit test file. Ticked is what a test proves. For the manual items set `"historian.language": "de"` in the user settings.
+
+## 1. Acceptance criteria of the iteration
+
+- [x] Toolbar, header, detail area, the menus of commits, files and "View", the operation bar, a pick list and two confirmations are German. UI: 'the setting chooses the language…', 'menus, list header and detail area are German…', 'a stopped cherry-pick and its confirmation are German'.
+- [x] A test fails if a translation lacks a text, a placeholder or a plural form, or if the manifest lacks a language. Unit: `l10n.test.ts`.
+- [x] With `auto` in an English VS Code the texts are English and the dates are in the language of the user. UI: 'with "auto" the texts follow VS Code and the dates the user'. Choice for other languages: unit `l10n.test.ts`.
+- [x] A change of the setting while logs are open changes their texts without a restart and keeps the filter and the view options. UI: 'a change counts in all open logs…'.
+- [x] Names from the repository appear literally in a text, also `<b>`, `{path}` and `$&`. Unit: `l10n.test.ts`.
+- [ ] No English text is left in the dialogs and messages that no German test opens: new branch, new worktree, "Delete branch…", tags, "Go to…", "Select…", the errors.
+
+## 2. Dialogs and layout
+
+- [x] The answer to a question counts although the language changed while it was open: "Stash, dann Reset" stashes and resets. UI: 'the answer to a question counts…'; unit `actionController.test.ts`.
+- [x] No label of the toolbar, the header, the details, the bar and the menus is cut off at 1065 px and 560 px, except "Autor" in the header at 560 px: the author column gives way first in a narrow view. UI: 'menus, list header and detail area are German and fit into a narrow window', for the bar 'a stopped cherry-pick and its confirmation are German'.
+- [ ] With the German language pack of VS Code and `auto`: commands, the view "Repositories" and the settings of Historian are German, and so is the log.
+- [ ] On Windows with `auto`, the dates are in the display language of VS Code, whatever the language of the system is.
+- [ ] A German screen reader reads the toolbar, the header and the list in German.
+
+## 3. The standalone app
+
+"App" names a test of `test/app/language.test.mjs` (real app on macOS; run `npm run app:test`). For the manual items choose "Deutsch" in "Historian > Settings…".
+
+- [x] Without a choice the app has the language of the system, and English with the dates of the system if there is no translation. App: 'without a choice the app has the language of the system', 'a system in a language without texts gets English…'.
+- [x] With a chosen language the log, "Go to…", "Select…", the settings window, the diff window and the menu bar have it. App: 'with a chosen language every window…'.
+- [x] The question about trust is in the chosen language and starts with the path in a line of its own. App: the same test; unit `appPages.test.ts`.
+- [x] A change in the settings counts at once in the open windows and the menu bar; the filter and the shown diff stay. App: 'a change counts at once…'.
+- [x] An error before the first window is in the chosen language. App: 'an error before the first window…'.
+- [x] A test fails if the settings or diff page has a text of its own, or if a page or Rust uses one that is not in the catalog. Unit: `appPages.test.ts`.
+- [ ] The menu bar on the screen after a change: every menu opens, "Fenster" lists the open windows, `Cmd+,`, `Cmd++` and `Cmd+0` still work.
+- [ ] The native question about trust on the screen: "Vertrauen" trusts, "Nicht vertrauen" does not.
+- [ ] The built app (`npm run app:build`) on a German system with "Same as system": texts, menu bar and the dialog "Git-Repository öffnen" are German.

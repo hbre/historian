@@ -1,14 +1,15 @@
 // Columns and relative dates (SPEC F19): the pure part. No DOM, so it is testable with Vitest.
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from '../core/displayOptions';
+import { t } from '../shared/l10n';
 import type { ColumnId, DisplayChange, DisplayOptions } from '../shared/types';
 
-/** Titles of the columns, in the order of the list; the message cannot be hidden or resized. */
-export const COLUMN_TITLES: readonly (readonly [ColumnId | 'message', string])[] = [
-  ['graph', 'Graph'],
-  ['message', 'Message'],
-  ['author', 'Author'],
-  ['date', 'Date'],
-  ['hash', 'Hash'],
+/** The columns in the order of the list; the message cannot be hidden or resized. */
+export const COLUMNS: readonly (ColumnId | 'message')[] = [
+  'graph',
+  'message',
+  'author',
+  'date',
+  'hash',
 ];
 
 /** One of the display entries of the View menu and of the menu of the header. */
@@ -27,43 +28,43 @@ export function displayMenuEntries(display: DisplayOptions): DisplayMenuEntry[] 
   const shown = (column: ColumnId) => !display.hiddenColumns.includes(column);
   return [
     {
-      label: 'Show graph',
+      label: t('view.column.graph'),
       checked: shown('graph'),
       separated: true,
       change: { hidden: { graph: shown('graph') } },
     },
     {
-      label: 'Show author',
+      label: t('view.column.author'),
       checked: shown('author'),
       separated: false,
       change: { hidden: { author: shown('author') } },
     },
     {
-      label: 'Show date',
+      label: t('view.column.date'),
       checked: shown('date'),
       separated: false,
       change: { hidden: { date: shown('date') } },
     },
     {
-      label: 'Show hash',
+      label: t('view.column.hash'),
       checked: shown('hash'),
       separated: false,
       change: { hidden: { hash: shown('hash') } },
     },
     {
-      label: 'Relative dates',
+      label: t('view.relativeDates'),
       checked: display.relativeDates,
       separated: true,
       change: { relativeDates: !display.relativeDates },
     },
     {
-      label: 'Gravatar images',
+      label: t('view.gravatar'),
       checked: display.gravatar,
       separated: false,
       change: { gravatar: !display.gravatar },
     },
     {
-      label: 'Reset columns',
+      label: t('view.resetColumns'),
       separated: true,
       // All columns, also those with the default here: another window may have changed them.
       change: {

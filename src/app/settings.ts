@@ -1,5 +1,6 @@
 // The settings of the app: stored by src-tauri/src/settings.rs, changed in the settings window.
 // The keys that the extension has too keep their names (src/vscode/config.ts).
+import { LANGUAGES, type Language, type LanguageSetting } from '../shared/l10n';
 import { DEFAULT_PAGE_SIZE } from '../vscode/config';
 import { TOOL_NAME_RE } from '../vscode/toolName';
 
@@ -15,6 +16,8 @@ export interface Appearance {
 }
 
 export interface Settings extends Appearance {
+  /** Of the texts; `auto`: that of the system. */
+  language: LanguageSetting;
   theme: 'system' | 'light' | 'dark';
   /** Diff tool used on double-click. */
   defaultDiff: 'internal' | 'external';
@@ -25,6 +28,7 @@ export interface Settings extends Appearance {
 }
 
 export const DEFAULTS: Readonly<Settings> = {
+  language: 'auto',
   theme: 'system',
   fontFamily: '',
   fontSize: 13,
@@ -41,6 +45,11 @@ export const LIMITS = {
   editorFontSize: [8, 32],
   pageSize: [50, 10_000],
 } as const;
+
+const LANGUAGE_SETTINGS: readonly LanguageSetting[] = [
+  'auto',
+  ...(Object.keys(LANGUAGES) as Language[]),
+];
 
 /** One font: in complete quotes, or a plain name. */
 const FONT = String.raw`(?: *"[^"\\\p{Cc}]*" *| *'[^'\\\p{Cc}]*' *|[\p{L}\p{N} ._-]+)`;
@@ -64,6 +73,7 @@ export function parseSettings(raw: unknown, fallback: Readonly<Settings> = DEFAU
       : fallback[key];
   };
   return {
+    language: oneOf('language', LANGUAGE_SETTINGS, fallback.language),
     theme: oneOf('theme', ['system', 'light', 'dark'], fallback.theme),
     fontFamily: text('fontFamily', FONT_RE, fallback.fontFamily),
     fontSize: number('fontSize'),

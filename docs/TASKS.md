@@ -25,6 +25,8 @@ Iteration 3 (filter, navigate, look up): waves 6 to 8, see below.
 
 Iteration 4 (cherry-pick, revert, reset, tags): waves 9 to 11, see below.
 
+Iteration 6 (localization): wave 14, see below.
+
 Review gates: R0 after T01, R1 after wave 1, R2 after wave 2, R3 final acceptance (each Opus).
 
 ______________________________________________________________________
@@ -319,6 +321,26 @@ Order: T44, then T45.
 SPEC F19 and F20 in the webview, unit tests and UI tests, README, CHANGELOG, ACCEPTANCE.md for iteration 5.
 
 **Review R15** after T44 and T45. Done: a window no longer undoes or misses the display options of another one (only the change is sent, the stored options are read each time), sideways scrolling does not jump back, `aria-valuenow` of every border follows its width, the CSP is the same everywhere in DESIGN.
+
+______________________________________________________________________
+
+## Wave 14: Localization (iteration 6)
+
+Order: T51, T52, T53. The rules for every text are in DESIGN "Localization", the list of places in "Where the texts are".
+
+### [x] T51 Foundation
+
+`src/shared/l10n/`: list of languages, choice of the language, typed catalog, `t`; setting `historian.language`; the way of the language into the log page and the reload of open logs after a change (SPEC F21.2 to F21.5). The manifest with `package.nls.json` and `package.nls.de.json` (F21.6). First texts as a pattern: the markup and the status of the log page, `repository.ts`. Tests: completeness of every translation and of the manifest, compile-time checks, one UI test in German.
+
+### [x] T52 Texts of the extension and the log view
+
+Every other text of `src/core/`, `src/vscode/`, `src/extension.ts` and `src/webview/` into the catalog, with the German translation. Constants with texts become functions, sentences made of fragments become whole ones. UI tests in German for menus, a dialog and a confirmation; README, CHANGELOG, ACCEPTANCE.md for iteration 6.
+
+### [x] T53 Texts of the app
+
+SPEC F21 in the app: language in the settings window, one set of pages per language, quick pick, settings, diff window and host; menu bar, dialogs and messages of `src-tauri/` from the same catalog. The tests of the app run in English on every computer, one of them in German. README, CHANGELOG, ACCEPTANCE.md.
+
+**Review R16** after T51 to T53: left-over English texts, fragments, texts evaluated before the language is known, and whether the confirmations for reset, deletion and trust say the same in both languages (F21.9). Done: two German messages that referred to nothing, the layout check no longer demands the full title of the author at 560 px and includes the operation bar, the remote UI run holds one lock from the copy to the end and has a time limit per test, a UI test no longer types into the editor behind the quick open, the language of the dates on Windows and the size of the catalog named in README, SPEC and DESIGN.
 
 ______________________________________________________________________
 

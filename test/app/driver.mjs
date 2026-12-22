@@ -35,14 +35,19 @@ export function createFolder(name) {
   };
 }
 
-/** Runs the app until the probe script reports its result; returns all reports in one object. `trust` answers the question. */
-export async function runApp({ folder, args, script, trust, cwd, env = {} }) {
+/**
+ * Runs the app until the probe script reports its result; returns all reports in one object.
+ * `trust` answers the question. `system` is the language of the system for this start (macOS), so
+ * that the tests are the same on every computer.
+ */
+export async function runApp({ folder, args, script, trust, cwd, system = 'en', env = {} }) {
   const page = join(folder, 'probe.js');
   writeFileSync(
     page,
     ['pageTools.js', script].map((name) => readFileSync(resolve('test/app', name))).join('\n'),
   );
-  const { stdout } = await promisify(execFile)(APP, args, {
+  const language = process.platform === 'darwin' ? ['-AppleLanguages', `(${system})`] : [];
+  const { stdout } = await promisify(execFile)(APP, [...args, ...language], {
     timeout: 60_000,
     cwd,
     env: {

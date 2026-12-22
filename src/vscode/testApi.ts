@@ -3,7 +3,7 @@
 // VS Code runs extension tests (`ExtensionMode.Test`). No runtime `vscode` import.
 import type { UriHandler } from 'vscode';
 import type { ToHost, ToWebview } from '../shared/protocol';
-import type { ActionHost } from './actionController';
+import type { ActionHost, Button } from './actionController';
 import type { PanelWebview } from './logPanel';
 
 export interface PostedMessage {
@@ -88,11 +88,15 @@ export function scriptedHost(real: ActionHost, dialogs: ScriptedDialogs): Action
       ? (answer as (asked: AskedDialog) => unknown)(dialog)
       : answer;
   };
-  const notify = (kind: Notification['kind'], message: string, buttons: string[]) => {
-    dialogs.notifications.push({ kind, message, buttons });
+  const notify = <T extends string>(
+    kind: Notification['kind'],
+    message: string,
+    buttons: Button<T>[],
+  ): T | undefined => {
+    dialogs.notifications.push({ kind, message, buttons: buttons.map(({ label }) => label) });
     if (buttons.length === 0) return undefined;
     const click = dialogs.clicks.shift();
-    return click !== undefined && buttons.includes(click) ? click : undefined;
+    return buttons.find(({ label }) => label === click)?.value;
   };
   return {
     ...real,
@@ -125,8 +129,9 @@ export function scriptedHost(real: ActionHost, dialogs: ScriptedDialogs): Action
     confirm: async ({ message, detail, button }) =>
       ask({ kind: 'confirm', title: message, detail, labels: [button] }) === button,
     confirmWith: async ({ message, detail, buttons }) => {
-      const answer = ask({ kind: 'confirmWith', title: message, detail, labels: buttons });
-      return typeof answer === 'string' && buttons.includes(answer) ? answer : undefined;
+      const labels = buttons.map(({ label }) => label);
+      const answer = ask({ kind: 'confirmWith', title: message, detail, labels });
+      return buttons.find(({ label }) => label === answer)?.value;
     },
     showError: async (message, ...buttons) => notify('error', message, buttons),
     showInfo: async (message, ...buttons) => notify('info', message, buttons),

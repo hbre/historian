@@ -69,7 +69,9 @@ To build the installer from source, run `npm ci && npm run app:build` (needs [Ru
 
 `hist` opens the log of the current repository, `hist <path>` that of a file or directory. The first time, the app asks whether you trust the repository; "Repository > Change Trust…" changes the answer.
 
-"Historian > Settings…" (`Cmd+,`; on Windows "Repository > Settings…", `Ctrl+,`) sets the color theme, the fonts, the diff that a double-click opens and the external diff tool. It offers the tools that are installed, for example Beyond Compare or VS Code, and does not change your Git configuration.
+"Historian > Settings…" (`Cmd+,`; on Windows "Repository > Settings…", `Ctrl+,`) sets the language, the color theme, the fonts, the diff that a double-click opens and the external diff tool. It offers the tools that are installed, for example Beyond Compare or VS Code, and does not change your Git configuration.
+
+The app speaks English and German. It follows the language of your system, and English if there is no translation, until you choose a language in the settings. A change counts at once in all windows and in the menu bar.
 
 `Cmd++` and `Cmd+-` zoom the windows of the app, `Cmd+0` goes back to the actual size (menu "View"; `Ctrl` on Windows). The app remembers the zoom.
 
@@ -175,8 +177,11 @@ These actions change the repository. They are in the context menu of a commit (a
 | `historian.pageSize`                | `500`      | Commits loaded per block                                                     |
 | `historian.worktreeLocation`        | `inside`   | New worktree: `inside` (`.worktrees/<branch>`) or `sibling` folder           |
 | `historian.openWorktreeAfterCreate` | `ask`      | After creating a worktree: `ask`, `newWindow` or `never`                     |
+| `historian.language`                | `auto`     | Language of Historian: `auto` (that of VS Code), `en` or `de`                |
 
 For Beyond Compare set `historian.externalDiffTool` to `bc`, or configure Git with `git config --global diff.tool bc`.
+
+Historian speaks English and German. With `auto` it follows the display language of VS Code, and English if there is no translation; dates and relative times then stay in the language of your system (on Windows VS Code hands on its own display language, so they follow that). If you choose a language, it counts for both. The names of the commands and the texts of the settings always follow VS Code. The [standalone app](#standalone-app-prototype) has its own choice. Output of Git is shown as it is, in English.
 
 ## Restricted Mode
 

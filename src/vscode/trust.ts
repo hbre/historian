@@ -3,10 +3,15 @@
 import { createExecRunner, type ExecRunnerOptions, type Runner } from '../core/exec';
 import { workspaceContains } from '../core/launchRequest';
 import { realPath } from '../core/repository';
+import { t } from '../shared/l10n';
 
-/** Why something is not available; fits an untrusted workspace and a repository outside of it. */
-export const RESTRICTED_REASON =
-  'in Restricted Mode (the workspace is not trusted, or the repository is outside the workspace folders). Open the repository folder and trust it to enable this.';
+/** What Restricted Mode does not allow. */
+export type Restricted = 'actions' | 'workingTree' | 'externalDiff';
+
+/** Why it is not available; fits an untrusted workspace and a repository outside of it. */
+export function restrictedMessage(what: Restricted): string {
+  return `${t(`restricted.${what}`)} ${t('restricted.howTo')}`;
+}
 
 /**
  * Git must not fetch missing objects of a partial clone: the transport can run commands from the

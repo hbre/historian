@@ -197,6 +197,29 @@ pub async fn view_open(
         .map_err(|error| error.to_string())
 }
 
+/// Loads another page in an open view: the same one in another language. Nothing happens if the view
+/// was closed. Not with `navigate`, which would keep the old page in the history of the window.
+#[tauri::command]
+pub async fn view_load(
+    app: AppHandle,
+    label: String,
+    page: String,
+    title: String,
+) -> Result<(), String> {
+    let Some(view) = app.get_webview_window(&label) else {
+        return Ok(());
+    };
+    let url = view
+        .url()
+        .map_err(|error| error.to_string())?
+        .join(&page)
+        .map_err(|error| error.to_string())?;
+    let url = Value::from(url.as_str());
+    view.set_title(&title)
+        .and_then(|()| view.eval(format!("location.replace({url})")))
+        .map_err(|error| error.to_string())
+}
+
 /// Ends the app if it has no window: after a start that opened none, nothing could be done with it.
 #[tauri::command]
 pub async fn exit_without_views(app: AppHandle, views: State<'_, Views>) -> Result<(), ()> {

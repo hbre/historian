@@ -7,7 +7,7 @@
 // VS Code; without it the stable version in .vscode-test/ is used (downloaded if missing).
 import { downloadAndUnzipVSCode } from '@vscode/test-electron';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -262,7 +262,10 @@ class LogView extends Surface {
     await until('the commit list', () =>
       this.run((doc) => {
         const status = doc.getElementById('status').textContent;
-        return /^\d+ commits?$/.test(status) || / \(more on scroll\)$/.test(status);
+        // In every language of the interface (test/ui/language.test.mjs).
+        return (
+          /^\d+ commits?$/i.test(status) || / \((more on|mehr beim) scroll(en)?\)$/i.test(status)
+        );
       }),
     );
   }
@@ -311,9 +314,10 @@ class LogView extends Surface {
 }
 
 class App {
-  constructor(code, port) {
+  constructor(code, port, settingsFile) {
     this.code = code;
     this.port = port;
+    this.settingsFile = settingsFile;
     this.exited = new Promise((done) => code.once('exit', done));
     this.recorders = 0;
   }
@@ -445,6 +449,12 @@ class App {
       session.close();
     }
     return undefined;
+  }
+
+  /** Changes the user settings while VS Code runs; it notices the new file. */
+  changeSettings(changes) {
+    const settings = JSON.parse(readFileSync(this.settingsFile, 'utf8'));
+    writeFileSync(this.settingsFile, JSON.stringify({ ...settings, ...changes }));
   }
 
   /** Runs a command of the command palette by its title. */
@@ -862,8 +872,9 @@ export async function launch(
   const home = join(profile, 'home');
   mkdirSync(home);
   mkdirSync(join(profile, 'u', 'User'), { recursive: true });
+  const settingsFile = join(profile, 'u', 'User', 'settings.json');
   writeFileSync(
-    join(profile, 'u', 'User', 'settings.json'),
+    settingsFile,
     JSON.stringify({
       'workbench.startupEditor': 'none',
       'workbench.enableExperiments': false,
@@ -908,7 +919,7 @@ export async function launch(
     ],
     { env: childEnv, stdio: 'ignore' },
   );
-  const app = new App(code, port);
+  const app = new App(code, port, settingsFile);
   try {
     await app.start();
   } catch (error) {

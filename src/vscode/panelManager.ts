@@ -61,7 +61,7 @@ export interface StampedDisplay extends DisplayOptions {
 export interface PanelManagerDeps {
   createPanel(title: string): PanelHandle;
   createService(repo: string): GitService;
-  /** Read for every new panel. */
+  /** Read for every new panel, and for the language of the dates whenever a page starts. */
   config(): HistorianConfig;
   /** Whether the repository is trusted; without it the log has no row "Working tree changes". */
   isTrusted?: (repo: string) => boolean;
@@ -252,6 +252,10 @@ export class PanelManager {
       },
       onViewChanged: (view) => this.deps.storeView?.(repo, view),
       display: () => this.loadDisplay(logPanel),
+      dateLanguage: () => {
+        const { language } = this.deps.config();
+        return language === 'auto' ? undefined : language;
+      },
       onDisplayChanged: (change) => this.changeDisplay(change, logPanel),
       goTo: this.deps.goTo && this.deps.goTo(repo, panel),
       pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected, panel)),
@@ -333,6 +337,13 @@ export class PanelManager {
   navigateHistory(direction: 'back' | 'forward'): void {
     const panel = [...this.panels.values()].find((p) => p.active);
     void panel?.webview.postMessage({ type: 'navigateHistory', direction } satisfies ToWebview);
+  }
+
+  /** Loads the pages of all views again, after the language was changed (SPEC F21.4). */
+  reloadPages(): void {
+    for (const log of this.logs) {
+      log.reloadPage();
+    }
   }
 
   /** Whether a view of this repository is open. */

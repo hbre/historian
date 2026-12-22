@@ -4,6 +4,7 @@
  * decision whether the graph is shown. Pure functions, no `vscode` import.
  */
 
+import { t } from '../shared/l10n';
 import type { LabelKind, LogFilter, LogSearchInput, Ref, ViewOptions } from '../shared/types';
 import type { LogBlockOptions } from './gitArgs';
 import { parseLogSearch } from './searchQuery';
@@ -38,12 +39,12 @@ const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 function parseDay(text: string): [number, number, number] {
   const m = DAY.exec(text.trim());
   if (!m) {
-    throw new Error(`Date must be YYYY-MM-DD: ${text}`);
+    throw new Error(t('toolbar.dateFormat', { date: text }));
   }
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const check = new Date(year, month - 1, day);
   if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) {
-    throw new Error(`Not a calendar day: ${text}`);
+    throw new Error(t('toolbar.noSuchDay', { date: text }));
   }
   return [year, month, day];
 }
@@ -66,7 +67,7 @@ export function dateRange(
     result.until = endOfLocalDay(...parseDay(to));
   }
   if (result.since !== undefined && result.until !== undefined && result.since > result.until) {
-    throw new Error('"To" is before "From"');
+    throw new Error(t('toolbar.untilBeforeSince'));
   }
   if (result.until !== undefined && result.until < 0) {
     return { empty: true };

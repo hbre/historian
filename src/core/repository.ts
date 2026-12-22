@@ -10,11 +10,12 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { GitNotFound, NotARepository, type Runner } from './exec';
 import { GitService } from './gitService';
 import type { LaunchRequest } from './launchRequest';
+import { t } from '../shared/l10n';
 
 /** The path does not exist (or is no folder where one is needed). */
 export class PathNotFound extends Error {
   constructor(path: string) {
-    super(`The folder "${path}" does not exist.`);
+    super(t('open.folderMissing', { path }));
     this.name = 'PathNotFound';
   }
 }
@@ -22,7 +23,7 @@ export class PathNotFound extends Error {
 /** The path is not inside the work tree of its repository. */
 export class OutsideRepository extends Error {
   constructor(path: string, repo: string) {
-    super(`"${path}" is outside the repository "${repo}".`);
+    super(t('open.outsideRepository', { path, repo }));
     this.name = 'OutsideRepository';
   }
 }
@@ -133,10 +134,10 @@ export async function resolveRequest(
  */
 export function describeError(error: unknown, location: string): string {
   if (error instanceof GitNotFound) {
-    return 'Git was not found. Install Git and make sure it is on the PATH.';
+    return t('git.notFound');
   }
   if (error instanceof NotARepository) {
-    return `"${location}" is not inside a Git repository.`;
+    return t('open.noRepository', { path: location });
   }
   return error instanceof Error ? error.message : String(error);
 }

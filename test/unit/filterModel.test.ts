@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_FILTER, DEFAULT_VIEW_OPTIONS, startOfLocalDay } from '../../src/core/logFilter';
+import { setLanguage } from '../../src/shared/l10n';
 import type { LogFilter, ViewOptions } from '../../src/shared/types';
 import {
   activeFilters,
@@ -145,6 +146,8 @@ describe('fields', () => {
 });
 
 describe('active filters and the empty list (SPEC F9.6)', () => {
+  afterEach(() => setLanguage('en'));
+
   it('has nothing to clear without filters', () => {
     expect(canClear(DEFAULT_FILTER)).toBe(false);
     expect(activeFilters(DEFAULT_FILTER, view())).toEqual([]);
@@ -178,6 +181,14 @@ describe('active filters and the empty list (SPEC F9.6)', () => {
     );
     expect(emptyListMessage(DEFAULT_FILTER, view({ noMerges: true }))).toBe(
       'No commits match the active filters: no merges.',
+    );
+  });
+
+  it('says it in German too', () => {
+    setLanguage('de');
+    expect(emptyListMessage(TWO, view({ noMerges: true }))).toBe(
+      'Kein Commit passt zu den aktiven Filtern: Branches main, topic, keine Merges. ' +
+        '„Leeren“ entfernt die Filter.',
     );
   });
 });

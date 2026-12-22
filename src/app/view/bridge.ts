@@ -1,10 +1,14 @@
 // Loaded before the webview bundle in log.html: provides the part of the VS Code webview runtime
 // that src/webview/main.ts uses.
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { chooseLanguage, setLanguage } from '../../shared/l10n';
 import type { ToWebview } from '../../shared/protocol';
 import { applyAppearance } from '../appearance';
 import type { AppearanceMessage, QuickPickRequest } from '../messages';
 import { showQuickPick } from './quickPick';
+
+// The webview bundle has texts and a language of its own.
+setLanguage(chooseLanguage('auto', document.documentElement.lang));
 
 const STATE_KEY = 'historian.webviewState';
 

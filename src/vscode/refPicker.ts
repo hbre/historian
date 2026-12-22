@@ -1,6 +1,7 @@
 // QuickPick for "Select…" of the branch filter (SPEC F9.1). No runtime `vscode` import: the
 // QuickPick is passed in, so the items are testable with Vitest.
 import type { RefEntry } from '../core/repoParsers';
+import { t } from '../shared/l10n';
 
 /** One entry of the QuickPick; `separator` entries group the refs. */
 export interface RefPickItem {
@@ -12,11 +13,8 @@ export interface RefPickItem {
   separator?: boolean;
 }
 
-const GROUPS: readonly [RefEntry['kind'], string][] = [
-  ['local', 'Local branches'],
-  ['remote', 'Remote branches'],
-  ['tag', 'Tags'],
-];
+/** The groups in the order of the list. */
+const GROUPS: readonly RefEntry['kind'][] = ['local', 'remote', 'tag'];
 
 /**
  * Items of the QuickPick: local branches, remote branches and tags, each group under a separator
@@ -29,7 +27,7 @@ export function refPickItems(
 ): RefPickItem[] {
   const chosen = new Set(selected);
   const items: RefPickItem[] = [];
-  for (const [kind, title] of GROUPS) {
+  for (const kind of GROUPS) {
     const group = refs
       .filter((ref) => ref.kind === kind && ref.symref === undefined)
       .filter((ref) => !(kind === 'remote' && ref.name.endsWith('/HEAD')))
@@ -37,7 +35,7 @@ export function refPickItems(
     if (group.length === 0) {
       continue;
     }
-    items.push({ label: title, separator: true });
+    items.push({ label: t(`refs.${kind}`), separator: true });
     for (const ref of group) {
       items.push({
         label: ref.name,
@@ -67,7 +65,7 @@ export async function pickRefs(
   selected: readonly string[],
 ): Promise<string[] | undefined> {
   const items = refPickItems(await host.refs(), selected);
-  const chosen = await host.pickMany('Show the log of these branches and tags', items);
+  const chosen = await host.pickMany(t('refs.title'), items);
   const refs = (chosen ?? []).flatMap((item) => (item.refName === undefined ? [] : [item.refName]));
   if (refs.length === 0) {
     return undefined;
@@ -100,11 +98,11 @@ export function goToItems(refs: readonly RefEntry[], typed: string): GoToItem[] 
     items.push({
       label: input,
       value: input,
-      description: 'Go to this commit',
+      description: t('goTo.typed'),
       alwaysShow: true,
     });
   }
-  items.push({ label: 'HEAD', value: 'HEAD', description: 'The checked out commit' });
+  items.push({ label: 'HEAD', value: 'HEAD', description: t('goTo.head') });
   for (const item of refPickItems(refs, [])) {
     items.push(
       item.separator === true

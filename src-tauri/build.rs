@@ -18,6 +18,7 @@ fn main() {
         "host_log",
         "exit_without_views",
         "view_open",
+        "view_load",
         "view_post",
         "view_attach",
         "view_send",
@@ -26,6 +27,7 @@ fn main() {
         "pick_save_file",
         "write_picked_file",
         "copy_text",
+        "language_set",
         "reveal_file",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))

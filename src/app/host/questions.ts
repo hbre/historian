@@ -2,6 +2,7 @@
 // F9.1). The entries are those of the extension (src/vscode/refPicker.ts).
 import { GitActions } from '../../core/gitActions';
 import type { RefEntry } from '../../core/repoParsers';
+import { t } from '../../shared/l10n';
 import { goToItems, pickRefs } from '../../vscode/refPicker';
 import type { QuickPick } from '../messages';
 import { gitRunner } from './gitRunner';
@@ -20,10 +21,10 @@ function refsOf(repo: string): Promise<RefEntry[]> {
 export async function askGoTo(repo: string, window: Asker): Promise<string | undefined> {
   const items = goToItems(await refsOf(repo), '');
   const picked = await window.quickPick({
-    title: 'Go to a commit',
-    placeholder: 'Hash, branch, tag or HEAD',
+    title: t('goTo.title'),
+    placeholder: t('goTo.placeholder'),
     items: items.map(({ label, description, separator }) => ({ label, description, separator })),
-    typed: 'Go to this commit',
+    typed: t('goTo.typed'),
   });
   if (picked === undefined) {
     return undefined;
@@ -43,7 +44,7 @@ export function askRefs(
       pickMany: async (title, items) => {
         const picked = await window.quickPick({
           title,
-          placeholder: 'Filter branches and tags',
+          placeholder: t('refs.filter'),
           many: true,
           items: items.map(({ label, description, picked, separator }) => ({
             label,

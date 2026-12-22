@@ -1,4 +1,5 @@
 // Message protocol extension ⇄ webview (see docs/DESIGN.md).
+import type { Language } from './l10n';
 import type {
   Commit,
   CommitDetails,
@@ -86,7 +87,8 @@ export type ToHost =
 
 // Extension → Webview
 export type ToWebview =
-  | { type: 'init'; repoName: string; path?: string; canWrite: boolean }
+  // `dates`: the chosen language, for dates and relative times; missing with `auto` (SPEC F21.5).
+  | { type: 'init'; repoName: string; path?: string; canWrite: boolean; dates?: Language }
   // The display options; after `init` and when another view of the window changed them.
   | { type: 'display'; display: DisplayOptions }
   // The filter and view options the list is loaded with; after `init` and after every change.

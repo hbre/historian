@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use tauri::{AppHandle, State, Theme};
 
 use crate::files::replace_file;
+use crate::texts::{fill, set_language};
 
 pub struct SettingsFile(pub PathBuf);
 
@@ -23,7 +24,12 @@ impl SettingsFile {
         serde_json::to_vec_pretty(settings)
             .map_err(std::io::Error::from)
             .and_then(|data| replace_file(&self.0, &data))
-            .map_err(|error| format!("The settings could not be stored: {error}"))
+            .map_err(|error| {
+                fill(
+                    "native.settings.notStored",
+                    &[("reason", &error.to_string())],
+                )
+            })
     }
 }
 
@@ -39,6 +45,14 @@ fn theme(settings: &Map<String, Value>) -> Option<Theme> {
 /// The pages follow by `prefers-color-scheme`.
 pub fn apply_theme(app: &AppHandle, settings: &Map<String, Value>) {
     app.set_theme(theme(settings));
+}
+
+/// A chosen language, for the time before the host window names it. `auto` needs WebKit, which knows
+/// the language of the system.
+pub fn apply_language(settings: &Map<String, Value>) {
+    if let Some(language) = settings.get("language").and_then(Value::as_str) {
+        set_language(language);
+    }
 }
 
 #[tauri::command]

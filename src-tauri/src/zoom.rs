@@ -5,7 +5,6 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::files::replace_file;
@@ -17,9 +16,9 @@ pub const ACTUAL_SIZE: &str = "zoom-reset";
 /// macOS compares the typed character, so the name of the key on the number pad stands for every
 /// "+". "=" would not work on keyboards with a "+" key of its own, for example German ones.
 #[cfg(target_os = "macos")]
-const ZOOM_IN_KEY: &str = "CmdOrCtrl+NumpadAdd";
+pub const ZOOM_IN_KEY: &str = "CmdOrCtrl+NumpadAdd";
 #[cfg(not(target_os = "macos"))]
-const ZOOM_IN_KEY: &str = "CmdOrCtrl+=";
+pub const ZOOM_IN_KEY: &str = "CmdOrCtrl+=";
 
 const DEFAULT: u32 = 100;
 /// In percent, ascending.
@@ -65,30 +64,7 @@ fn next(item: &str, percent: u32) -> Option<u32> {
     .or(Some(percent))
 }
 
-/// Adds the items to the menu "View", which only macOS has by default.
-pub fn extend_menu(app: &AppHandle, menu: &Menu<tauri::Wry>) -> tauri::Result<()> {
-    let actual = MenuItem::with_id(app, ACTUAL_SIZE, "Actual Size", true, Some("CmdOrCtrl+0"))?;
-    let zoom_in = MenuItem::with_id(app, ZOOM_IN, "Zoom In", true, Some(ZOOM_IN_KEY))?;
-    let zoom_out = MenuItem::with_id(app, ZOOM_OUT, "Zoom Out", true, Some("CmdOrCtrl+-"))?;
-    let view = menu
-        .items()?
-        .iter()
-        .filter_map(|item| item.as_submenu().cloned())
-        .find(|submenu| submenu.text().is_ok_and(|text| text == "View"));
-    match view {
-        Some(view) => {
-            let separator = PredefinedMenuItem::separator(app)?;
-            view.insert_items(&[&actual, &zoom_in, &zoom_out, &separator], 0)
-        }
-        None => {
-            let view = Submenu::with_items(app, "View", true, &[&actual, &zoom_in, &zoom_out])?;
-            // After "File" and "Edit".
-            menu.insert(&view, 2)
-        }
-    }
-}
-
-/// Changes the zoom of all windows if the menu item is one of `extend_menu`.
+/// Changes the zoom of all windows if the menu item is about it.
 pub fn on_menu_item(app: &AppHandle, item: &str) {
     let zoom = app.state::<Zoom>();
     let percent = *zoom.percent.lock().unwrap();

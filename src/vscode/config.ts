@@ -1,6 +1,7 @@
 // Typed access to the settings `historian.*` (DESIGN "Settings"). No runtime `vscode` import:
 // the caller passes `vscode.workspace.getConfiguration('historian')`.
 import type { WorktreeLocation } from '../core/worktreePath';
+import { parseLanguageSetting, type LanguageSetting } from '../shared/l10n';
 
 export interface HistorianConfig {
   /** Diff tool used on double-click. */
@@ -15,6 +16,8 @@ export interface HistorianConfig {
   worktreeLocation: WorktreeLocation;
   /** What happens after a worktree was created. */
   openWorktreeAfterCreate: 'ask' | 'newWindow' | 'never';
+  /** Language of the interface. */
+  language: LanguageSetting;
 }
 
 /** The part of vscode.WorkspaceConfiguration that is used. */
@@ -39,5 +42,6 @@ export function readConfig(configuration: ConfigurationReader): HistorianConfig 
         : DEFAULT_PAGE_SIZE,
     worktreeLocation: configuration.get('worktreeLocation') === 'sibling' ? 'sibling' : 'inside',
     openWorktreeAfterCreate: open === 'newWindow' || open === 'never' ? open : 'ask',
+    language: parseLanguageSetting(configuration.get('language')),
   };
 }

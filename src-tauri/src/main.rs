@@ -5,6 +5,7 @@
 mod files;
 mod git;
 mod git_program;
+mod menu;
 mod paths;
 mod process_group;
 mod settings;
@@ -12,6 +13,7 @@ mod settings;
 mod shortcuts;
 #[cfg(test)]
 mod test_folder;
+mod texts;
 mod trust;
 mod views;
 mod zoom;
@@ -20,16 +22,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use settings::SettingsFile;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use trust::TrustStore;
 use views::{HostEvent, Views};
 use zoom::Zoom;
-
-const CHANGE_TRUST: &str = "change-trust";
-const SETTINGS: &str = "settings";
 
 #[tauri::command]
 fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
@@ -67,38 +65,30 @@ fn launch(app: &AppHandle, args: Vec<String>, cwd: PathBuf) {
     });
 }
 
-/// The default menu, the zoom, the settings and what is about the repository of the front window.
-fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let menu = Menu::default(app)?;
-    zoom::extend_menu(app, &menu)?;
-    let trust = MenuItem::with_id(app, CHANGE_TRUST, "Change Trust…", true, None::<&str>)?;
-    let repository = Submenu::with_items(app, "Repository", true, &[&trust])?;
-    if cfg!(target_os = "macos") {
-        menu.append(&repository)?;
-    } else {
-        // After "File", "Edit" and "View"; "Window" and "Help" stay at the end.
-        menu.insert(&repository, 3)?;
+/// The host names the language of the interface, at the start and after a change.
+#[tauri::command]
+fn language_set(app: AppHandle, language: &str) -> Result<(), String> {
+    if texts::set_language(language) {
+        menu::show(&app).map_err(|error| error.to_string())?;
     }
-    let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    // On macOS after "About" in the menu of the app, which other systems do not have.
-    let app_menu = menu
-        .items()?
-        .first()
-        .and_then(|item| item.as_submenu().cloned());
-    match app_menu {
-        Some(app_menu) if cfg!(target_os = "macos") => {
-            app_menu.insert_items(&[&separator, &settings], 1)?;
-        }
-        _ => repository.append_items(&[&separator, &settings])?,
+    Ok(())
+}
+
+/// With `HISTORIAN_PROBE_NATIVE`, a test build prints texts that no page can read.
+#[cfg(feature = "probe")]
+fn probe_native(what: &str, value: impl FnOnce() -> serde_json::Value) {
+    if std::env::var_os("HISTORIAN_PROBE_NATIVE").is_some() {
+        println!(
+            "{}",
+            serde_json::json!({ format!("{what}.{}", texts::language()): value() })
+        );
     }
-    Ok(menu)
 }
 
 fn on_menu_item(app: &AppHandle, item: &str) {
     match item {
-        SETTINGS => app.state::<Views>().notify_host(HostEvent::Settings),
-        CHANGE_TRUST => {
+        menu::SETTINGS => app.state::<Views>().notify_host(HostEvent::Settings),
+        menu::CHANGE_TRUST => {
             let label = views::focused(app);
             app.state::<Views>()
                 .notify_host(HostEvent::ChangeTrust { label });
@@ -188,19 +178,25 @@ fn main() {
             views::host_log,
             views::exit_without_views,
             views::view_open,
+            views::view_load,
             views::view_post,
             views::view_attach,
             views::view_send,
             copy_text,
+            language_set,
             show_message,
         ])
-        .menu(menu)
+        // Set below, when the language is known.
+        .enable_macos_default_menu(false)
         .on_menu_event(|app, event| on_menu_item(app, event.id().as_ref()))
         .setup(|app| {
             let config = config_folder(app.handle())?;
             let settings = SettingsFile(config.join("settings.json"));
             // Before the first window is there, so that it does not change its colors.
             settings::apply_theme(app.handle(), &settings.read());
+            // With "auto" the menu bar is English until the host names the language.
+            settings::apply_language(&settings.read());
+            menu::show(app.handle())?;
             app.manage(settings);
             app.manage(Zoom::load(config.join("zoom.json")));
             let trust = Arc::new(TrustStore::load(config.join("trust.json")));

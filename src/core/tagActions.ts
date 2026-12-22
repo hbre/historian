@@ -12,6 +12,7 @@
 //   (with `--force-with-lease`), the local tag last, so that a failed push leaves the local tag.
 // - Annotated tags: the oid of a tag is the tag object, not the commit it points to.
 
+import { listOf, t } from '../shared/l10n';
 import { ActionError, NoRemote, RemoteTagDiffers, RemoteTagMoved, TagExists } from './actionErrors';
 import { createExecRunner, GitFailed, type Runner, type RunOptions } from './exec';
 import { assertHash } from './gitActions';
@@ -137,7 +138,7 @@ export class TagActions {
     await this.checkName(name);
     const commit = await this.commitOf(hash);
     if (commit === undefined) {
-      throw new ActionError(`"${hash}" is not a commit of this repository.`);
+      throw new ActionError(t('commit.unknown', { commit: hash }));
     }
     const message = options.message?.trim() ? options.message : undefined;
     try {
@@ -150,7 +151,7 @@ export class TagActions {
       throw error;
     }
     const local = await this.localTag(name);
-    if (local === undefined) throw new ActionError(`The tag "${name}" was not created.`);
+    if (local === undefined) throw new ActionError(t('tag.notCreated', { tag: name }));
     return { name, hash: commit, oid: local.oid, annotated: local.annotated };
   }
 
@@ -208,9 +209,9 @@ export class TagActions {
     await this.assertValidName(name);
     await this.assertRemote(remote);
     const local = await this.localTag(name);
-    if (local === undefined) throw new ActionError(`There is no tag "${name}".`);
+    if (local === undefined) throw new ActionError(t('tag.missing', { tag: name }));
     if (options.expectedOid !== undefined && options.expectedOid !== local.oid) {
-      throw new ActionError(`The tag "${name}" has changed in the meantime. Try again.`);
+      throw new ActionError(t('tag.changed', { tag: name }));
     }
     const remoteOid = await this.remoteOid(remote, name);
     if (remoteOid === local.oid) return { remote, name, oid: local.oid, upToDate: true };
@@ -239,13 +240,13 @@ export class TagActions {
     await this.assertValidName(name);
     const remotes = selection.remotes ?? [];
     if (selection.local === undefined && remotes.length === 0) {
-      throw new ActionError('Nothing is selected to delete.');
+      throw new ActionError(t('tag.delete.nothingSelected'));
     }
     for (const { remote } of remotes) await this.assertRemote(remote);
     if (selection.local !== undefined) {
       const local = await this.localTag(name);
       if (local?.oid !== selection.local) {
-        throw new ActionError(`The tag "${name}" has changed in the meantime. Try again.`);
+        throw new ActionError(t('tag.changed', { tag: name }));
       }
     }
     for (const { remote, oid } of remotes) {
@@ -268,11 +269,11 @@ export class TagActions {
         await this.write(writes.deleteTag(name, selection.local));
       } catch (error) {
         // Leased: the local tag changed while the remotes were deleted.
-        const done = deleted.length > 0 ? ` It was deleted on ${deleted.join(', ')}.` : '';
-        throw new ActionError(
-          `The local tag "${name}" was not deleted; it has changed in the meantime.${done}`,
-          error instanceof GitFailed ? error.stderr : '',
-        );
+        const sentences = [t('tag.delete.localChanged', { tag: name })];
+        if (deleted.length > 0) {
+          sentences.push(t('tag.delete.localChanged.remotes', { remotes: listOf(deleted) }));
+        }
+        throw new ActionError(sentences.join(' '), error instanceof GitFailed ? error.stderr : '');
       }
     }
     return { local: selection.local !== undefined, remotes: deleted };
@@ -281,13 +282,16 @@ export class TagActions {
   private deleteFailure(error: unknown, remote: string, name: string, deleted: string[]): unknown {
     if (!(error instanceof GitFailed)) return error;
     if (/stale info/i.test(error.stderr)) return new RemoteTagMoved(remote, name, error.stderr);
-    const done = deleted.length > 0 ? ` It was deleted on ${deleted.join(', ')} already.` : '';
-    return new ActionError(`Could not delete "${name}" on "${remote}".${done}`, error.stderr);
+    const sentences = [t('tag.delete.failed', { tag: name, remote })];
+    if (deleted.length > 0) {
+      sentences.push(t('tag.delete.failed.remotes', { remotes: listOf(deleted) }));
+    }
+    return new ActionError(sentences.join(' '), error.stderr);
   }
 
   /** @throws ActionError (invalid name) */
   private async assertValidName(name: string): Promise<void> {
-    const invalid = (): ActionError => new ActionError(`"${name}" is not a valid tag name.`);
+    const invalid = (): ActionError => new ActionError(t('tag.invalid', { tag: name }));
     if (name.length === 0 || name.startsWith('-') || name === 'HEAD' || name.includes('\0')) {
       throw invalid();
     }

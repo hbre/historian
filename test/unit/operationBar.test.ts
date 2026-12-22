@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setLanguage } from '../../src/shared/l10n';
 import { operationBarModel } from '../../src/webview/operationBar';
 
 const labels = (model: ReturnType<typeof operationBarModel>) =>
   model?.buttons.map((button) => (button.disabled ? `(${button.label})` : button.label));
 
 describe('operationBarModel (SPEC F16.1)', () => {
+  afterEach(() => setLanguage('en'));
+
   it('is hidden without an operation', () => {
     expect(operationBarModel(undefined, true)).toBeUndefined();
   });
@@ -45,8 +48,23 @@ describe('operationBarModel (SPEC F16.1)', () => {
     );
   });
 
+  it('has German texts', () => {
+    setLanguage('de');
+    const model = operationBarModel({ kind: 'cherry-pick', unresolved: 1 }, false);
+    expect(labels(model)).toEqual([
+      'Quellcodeverwaltung öffnen',
+      '(Fortsetzen)',
+      '(Überspringen)',
+      '(Abbrechen)',
+    ]);
+    expect(model?.text).toBe(
+      'Ein Cherry-Pick ist nicht abgeschlossen. 1 Datei hat ungelöste Konflikte. ' +
+        '„Fortsetzen“, „Überspringen“ und „Abbrechen“ sind im eingeschränkten Modus nicht verfügbar.',
+    );
+  });
+
   it('names another reason in the app', () => {
-    const model = operationBarModel({ kind: 'revert', unresolved: 0 }, false, 'in the app yet');
+    const model = operationBarModel({ kind: 'revert', unresolved: 0 }, false, 'app');
     expect(model?.buttons[1]?.title).toContain('(not available in the app yet)');
     expect(model?.text).toContain('are not available in the app yet.');
   });
@@ -58,5 +76,13 @@ describe('operationBarModel (SPEC F16.1)', () => {
       expect(model?.text).toContain(`A ${kind} is in progress.`);
       expect(model?.text).toContain('not available');
     }
+  });
+
+  it('says in German too until when the actions are refused', () => {
+    setLanguage('de');
+    expect(operationBarModel({ kind: 'merge', unresolved: 2 }, true)?.text).toBe(
+      'Ein Merge ist nicht abgeschlossen. 2 Dateien haben ungelöste Konflikte. ' +
+        'Bis er abgeschlossen ist, sind Cherry-Pick, Revert und Reset nicht verfügbar.',
+    );
   });
 });

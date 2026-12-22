@@ -1,54 +1,63 @@
 <!doctype html>
-<html lang="en">
+<html lang="%language%">
   <head>
     <meta charset="UTF-8" />
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="settings.css" />
-    <title>Settings</title>
+    <title>%settings.title%</title>
   </head>
   <body>
     <p id="notice" role="status" hidden></p>
     <form id="settings">
       <fieldset>
-        <legend>Appearance</legend>
-        <label for="theme">Color theme</label>
-        <select id="theme">
-          <option value="system">Same as system</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
+        <legend>%settings.appearance%</legend>
+        <label for="language">%settings.language%</label>
+        <select id="language">
+          <option value="auto">%settings.language.auto%</option>
         </select>
-        <label for="fontFamily">Font</label>
-        <input id="fontFamily" type="text" maxlength="200" placeholder="System font" />
-        <label for="fontSize">Font size</label>
+        <label for="theme">%settings.theme%</label>
+        <select id="theme">
+          <option value="system">%settings.theme.system%</option>
+          <option value="light">%settings.theme.light%</option>
+          <option value="dark">%settings.theme.dark%</option>
+        </select>
+        <label for="fontFamily">%settings.fontFamily%</label>
+        <input
+          id="fontFamily"
+          type="text"
+          maxlength="200"
+          placeholder="%settings.fontFamily.default%"
+        />
+        <label for="fontSize">%settings.fontSize%</label>
         <input id="fontSize" type="number" required />
-        <label for="editorFontFamily">Code font</label>
+        <label for="editorFontFamily">%settings.editorFontFamily%</label>
         <input
           id="editorFontFamily"
           type="text"
           maxlength="200"
-          placeholder="System monospace font"
+          placeholder="%settings.editorFontFamily.default%"
           aria-describedby="editorFontFamilyNote"
         />
-        <p id="editorFontFamilyNote" class="note">For diffs and hashes.</p>
-        <label for="editorFontSize">Code font size</label>
+        <p id="editorFontFamilyNote" class="note">%settings.editorFontFamily.note%</p>
+        <label for="editorFontSize">%settings.editorFontSize%</label>
         <input id="editorFontSize" type="number" required />
       </fieldset>
       <fieldset>
-        <legend>Diff</legend>
-        <label for="defaultDiff">Double-click opens</label>
+        <legend>%settings.diff%</legend>
+        <label for="defaultDiff">%settings.defaultDiff%</label>
         <select id="defaultDiff">
-          <option value="internal">Diff window of Historian</option>
-          <option value="external">External diff tool</option>
+          <option value="internal">%settings.defaultDiff.internal%</option>
+          <option value="external">%settings.defaultDiff.external%</option>
         </select>
-        <label for="externalDiffTool">External diff tool</label>
+        <label for="externalDiffTool">%settings.externalDiffTool%</label>
         <select id="externalDiffTool" aria-describedby="toolNote"></select>
         <p id="toolNote" class="note"></p>
       </fieldset>
       <fieldset>
-        <legend>Log</legend>
-        <label for="pageSize">Commits per block</label>
+        <legend>%settings.log%</legend>
+        <label for="pageSize">%settings.pageSize%</label>
         <input id="pageSize" type="number" required aria-describedby="pageSizeNote" />
-        <p id="pageSizeNote" class="note">For logs that are opened from now on.</p>
+        <p id="pageSizeNote" class="note">%settings.pageSize.note%</p>
       </fieldset>
     </form>
     <script src="settings.js"></script>

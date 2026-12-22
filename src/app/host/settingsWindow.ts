@@ -1,9 +1,11 @@
 // The settings window. It never shows content of a repository, so its messages may change settings;
 // they are validated all the same (`parseSettings`).
+import { t, type PlainKey } from '../../shared/l10n';
 import type { ToSettings } from '../messages';
+import { pageFile } from '../pages';
 import type { Settings } from '../settings';
 import { toolChoices } from './diffTools';
-import { openView, postToView } from './viewWindow';
+import { loadView, openView, postToView } from './viewWindow';
 
 export const SETTINGS_LABEL = 'settings';
 
@@ -16,14 +18,19 @@ export interface SettingsHost {
 
 export class SettingsWindow {
   /** Why the window was opened, if not by the user. */
-  private notice: string | undefined;
+  private notice: PlainKey | undefined;
 
   constructor(private readonly host: SettingsHost) {}
 
-  async open(notice?: string): Promise<void> {
+  async open(notice?: PlainKey): Promise<void> {
     this.notice = notice;
-    await openView(SETTINGS_LABEL, 'settings.html', 'Settings');
+    await openView(SETTINGS_LABEL, pageFile('settings'), t('settings.title'));
     await this.show();
+  }
+
+  /** For another language; the page asks for its content again (`ready`). */
+  reloadPage(): Promise<void> {
+    return loadView(SETTINGS_LABEL, pageFile('settings'), t('settings.title'));
   }
 
   closed(): void {
@@ -56,7 +63,7 @@ export class SettingsWindow {
     const message: ToSettings = {
       type: 'settings',
       settings: { ...this.host.current() },
-      notice: this.notice,
+      notice: this.notice && t(this.notice),
     };
     return postToView(SETTINGS_LABEL, message);
   }

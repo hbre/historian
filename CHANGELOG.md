@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Historian in German: the log view, its menus, questions and messages. The setting `historian.language` chooses the language: `auto` (default) follows VS Code, `en` and `de` choose one, also for dates and relative times. A change counts at once, in open logs too. Terms of Git (commit, branch, cherry-pick, …) keep their names.
+- The standalone app is in English and German too, with its menu bar and its dialogs. It follows the language of the system; the settings window has a choice.
 - The commit list has a header. Drag its borders (or use the arrow keys) to change the width of the columns, double-click a border for the default width. Graph, author, date and hash can be hidden in the "View" menu or with a right-click on the header; "Reset columns" brings everything back. Remembered for all repositories.
 - "Relative dates" in the same menus: "3 hours ago" instead of date and time.
 - "Gravatar images" in the same menus, off by default: the image of the author in the list and in the details. While it is on, `www.gravatar.com` receives the SHA-256 hash of the email addresses of the authors shown.

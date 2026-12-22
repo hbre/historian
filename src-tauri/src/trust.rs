@@ -12,6 +12,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::files::replace_file;
 use crate::paths;
+use crate::texts::{fill, text};
 
 /// The answers by real repository root; a repository without an entry was never asked about.
 pub struct TrustStore {
@@ -72,26 +73,22 @@ fn is_plain(c: char) -> bool {
 }
 
 fn ask(app: &AppHandle, repo: &Path) -> bool {
+    let title = text("native.trust.title");
+    // Spelled as the system does; the page uses `/`.
+    let path = printable(&paths::real(repo).unwrap_or_else(|_| repo.to_owned()));
+    let message = fill("native.trust.message", &[("path", &path)]);
+    let (yes, no) = (text("native.trust.yes"), text("native.trust.no"));
+    #[cfg(feature = "probe")]
+    crate::probe_native("trust", || [title, message.as_str(), yes, no].into());
     #[cfg(feature = "probe")]
     if let Some(answer) = std::env::var_os("HISTORIAN_PROBE_TRUST") {
         return answer == "yes";
     }
     app.dialog()
-        .message(format!(
-            "{}\n\nGit can run commands that are configured in a repository, for example filters and \
-             diff tools. Trust it only if you know where it comes from; the answer is kept for this \
-             folder.\n\nWithout trust you can \
-             still see the log and the diffs between commits, but not the changes in the working \
-             tree or the external diff.",
-            // Spelled as the system does; the page uses `/`.
-            printable(&paths::real(repo).unwrap_or_else(|_| repo.to_owned()))
-        ))
-        .title("Do you trust this repository?")
+        .message(message)
+        .title(title)
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "Trust".into(),
-            "Don't Trust".into(),
-        ))
+        .buttons(MessageDialogButtons::OkCancelCustom(yes.into(), no.into()))
         .blocking_show()
 }
 
@@ -113,7 +110,7 @@ pub async fn trust_ask(
         let trusted = ask(&app, &repo);
         trust
             .set(&repo, trusted)
-            .map_err(|error| format!("The answer could not be stored: {error}"))?;
+            .map_err(|error| fill("native.trust.notStored", &[("reason", &error.to_string())]))?;
         Ok(trusted)
     })
     .await

@@ -7,6 +7,8 @@
  * Whether the repo exists and is a Git repo is checked only by the VS Code layer.
  */
 
+import { t } from '../shared/l10n';
+
 /** A request to open the log view for a repo (and optionally a path within it). */
 export interface LaunchRequest {
   /** Absolute path to the repo (POSIX `/…`, Windows `C:\…`/`C:/…` or UNC `\\server\share…`). */
@@ -74,13 +76,13 @@ function isWindowsPath(p: string): boolean {
 /** Validates the repo path; returns it unchanged or an error. */
 function validateRepo(repo: string | undefined): string | Error {
   if (repo === undefined || repo === '') {
-    return new Error('The parameter "repo" is missing in the start URI.');
+    return new Error(t('link.repo.missing'));
   }
   if (repo.includes(NUL)) {
-    return new Error('The repo path contains an invalid NUL character.');
+    return new Error(t('link.repo.nul'));
   }
   if (!isAbsolutePath(repo)) {
-    return new Error(`The repo path "${repo}" is not an absolute path.`);
+    return new Error(t('link.repo.relative', { path: repo }));
   }
   return repo;
 }
@@ -100,14 +102,14 @@ function normalizeRelativePath(
     return undefined;
   }
   if (path.includes(NUL)) {
-    return new Error('The path contains an invalid NUL character.');
+    return new Error(t('link.path.nul'));
   }
   // Drive letters only for Windows repos: on POSIX `a:b.txt` is a legal file name.
   if (
     path.startsWith('/') ||
     (windows && (path.startsWith('\\') || WINDOWS_DRIVE_PREFIX.test(path)))
   ) {
-    return new Error(`The path "${path}" must be relative to the repo.`);
+    return new Error(t('link.path.absolute', { path }));
   }
   const segments: string[] = [];
   for (const segment of path.split(windows ? /[\\/]/ : '/')) {
@@ -116,7 +118,7 @@ function normalizeRelativePath(
     }
     if (segment === '..') {
       if (segments.length === 0) {
-        return new Error(`The path "${path}" leads outside the repo.`);
+        return new Error(t('link.path.outside', { path }));
       }
       segments.pop();
       continue;
@@ -146,7 +148,7 @@ function decodeComponent(raw: string): string | Error {
   try {
     return decodeURIComponent(raw);
   } catch {
-    return new Error(`The start URI contains an invalid encoding: "${raw}".`);
+    return new Error(t('link.encoding', { text: raw }));
   }
 }
 
@@ -165,7 +167,7 @@ function decodeComponent(raw: string): string | Error {
  * (unlike `URLSearchParams`/form encoding), because the URI is not a form and `+` is a legal
  * character in file names. Unknown parameters are ignored; duplicate `repo`/`path` is an error.
  *
- * Errors are returned as an `Error` with an English message, not thrown.
+ * Errors are returned as an `Error` with a message for the user, not thrown.
  * The existence of the repo is not checked here.
  */
 export function parseLaunchUri(query: string): LaunchRequest | Error {
@@ -186,7 +188,7 @@ export function parseLaunchUri(query: string): LaunchRequest | Error {
       continue;
     }
     if (values.has(key)) {
-      return new Error(`The parameter "${key}" occurs more than once in the start URI.`);
+      return new Error(t('link.duplicate', { name: key }));
     }
     const value = decodeComponent(rawValue);
     if (value instanceof Error) {
