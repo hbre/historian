@@ -331,3 +331,7 @@ Settings window: color theme, fonts, default diff, external diff tool, commits p
 ### [x] T41 Release of the app
 
 Universal `.dmg` in a GitHub release for tags `app-v<version>`, `bin/historian` in the bundle, signature and notarization as soon as the secrets exist (PUBLISHING.md).
+
+### [x] T42 Zoom of the app
+
+"Zoom In", "Zoom Out" and "Actual Size" in the menu "View", for all windows, kept for the next start (DESIGN "Standalone app").

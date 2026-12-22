@@ -7,6 +7,7 @@ mod git;
 mod settings;
 mod trust;
 mod views;
+mod zoom;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use trust::TrustStore;
 use views::{HostEvent, Views};
+use zoom::Zoom;
 
 const CHANGE_TRUST: &str = "change-trust";
 const SETTINGS: &str = "settings";
@@ -51,9 +53,10 @@ fn launch(app: &AppHandle, args: Vec<String>, cwd: PathBuf) {
     });
 }
 
-/// The default menu, the settings and what is about the repository of the front window.
+/// The default menu, the zoom, the settings and what is about the repository of the front window.
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::default(app)?;
+    zoom::extend_menu(app, &menu)?;
     let trust = MenuItem::with_id(app, CHANGE_TRUST, "Change Trust…", true, None::<&str>)?;
     let repository = Submenu::with_items(app, "Repository", true, &[&trust])?;
     menu.append(&repository)?;
@@ -143,6 +146,7 @@ fn main() {
             show_message,
         ])
         .menu(menu)
+        .on_menu_event(|app, event| zoom::on_menu_item(app, event.id().as_ref()))
         .on_menu_event(|app, event| {
             if event.id() == SETTINGS {
                 app.state::<Views>().notify_host(HostEvent::Settings);
@@ -159,6 +163,7 @@ fn main() {
             // Before the first window is there, so that it does not change its colors.
             settings::apply_theme(app.handle(), &settings.read());
             app.manage(settings);
+            app.manage(Zoom::load(config.join("zoom.json")));
             let trust = Arc::new(TrustStore::load(config.join("trust.json")));
             app.manage(Arc::new(git::Processes::new(Arc::clone(&trust))));
             app.manage(trust);
