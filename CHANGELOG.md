@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Cherry-pick and revert from the commit menu (one or two commits; as a commit, with the origin recorded, or without committing). Confirmations for merge commits and for a revert of a commit that is not on the branch.
 - Operation bar above the list while a cherry-pick or revert is in progress (also one started elsewhere): "Open Source Control", "Continue", "Skip", "Abort". "Abort" and "Undo" ask first and list what they discard.
