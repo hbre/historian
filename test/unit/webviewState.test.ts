@@ -67,6 +67,25 @@ describe('applyMessage', () => {
     expect(state).toMatchObject({ filter, view, graph: false });
   });
 
+  it('stores the display options from display and keeps the list and the selection', () => {
+    expect(initialState().display).toEqual({
+      widths: {},
+      hiddenColumns: [],
+      relativeDates: false,
+      gravatar: false,
+    });
+    const start = select(applyMessage(initialState(), commitsMessage(0, 2)), [hash(1)]);
+    const display = {
+      widths: { author: 200 },
+      hiddenColumns: ['graph' as const],
+      relativeDates: true,
+      gravatar: true,
+    };
+    const state = applyMessage(start, { type: 'display', display });
+    expect(state).toEqual({ ...start, display });
+    expect(requestAfter(state, { type: 'display', display })).toBeUndefined();
+  });
+
   it('replaces the list on skip 0 and clears loading and error', () => {
     const start: ListState = { ...initialState(), loading: true, error: 'old' };
     const state = applyMessage(start, commitsMessage(0, 3));

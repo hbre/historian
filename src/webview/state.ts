@@ -1,10 +1,12 @@
 // Webview state and its reducer. Pure: no DOM, no VS Code API.
 import { WORKTREE } from '../core/gitArgs';
 import type { OperationInfo, ToHost, ToWebview } from '../shared/protocol';
+import { DEFAULT_DISPLAY_OPTIONS } from '../core/displayOptions';
 import { DEFAULT_FILTER, DEFAULT_VIEW_OPTIONS } from '../core/logFilter';
 import type {
   Commit,
   CommitDetails,
+  DisplayOptions,
   FileChange,
   GraphRow,
   LogFilter,
@@ -38,6 +40,8 @@ export interface ListState {
   filter: LogFilter;
   /** The view options (SPEC F10), likewise. */
   view: ViewOptions;
+  /** Columns, relative dates and Gravatar (SPEC F19, F20). */
+  display: DisplayOptions;
   /** Whether the host sends graph rows for this filter (SPEC F10.6). */
   graph: boolean;
   /** Writing actions are allowed (SPEC G2). */
@@ -86,6 +90,7 @@ export function initialState(): ListState {
     repoName: '',
     filter: DEFAULT_FILTER,
     view: DEFAULT_VIEW_OPTIONS,
+    display: DEFAULT_DISPLAY_OPTIONS,
     graph: true,
     canWrite: false,
     localBranches: [],
@@ -110,6 +115,7 @@ export function initialState(): ListState {
  *
  * - `init` sets repo name, path and whether writing is allowed.
  * - `filter` sets filter, view options and graph visibility.
+ * - `display` sets the display options; the list stays as it is.
  * - `repoState` updates that, the branch and remote names and the current branch.
  * - `operation` sets or clears the operation in progress.
  * - `commits` with `skip === 0` replaces the list (refresh, search, scope change). The selected
@@ -133,6 +139,8 @@ export function applyMessage(state: ListState, message: ToWebview): ListState {
       };
     case 'filter':
       return { ...state, filter: message.filter, view: message.view, graph: message.graph };
+    case 'display':
+      return { ...state, display: message.display };
     case 'workingTree': {
       // The row is gone (changes committed, filter changed, …): so is its selection.
       const lost = !message.present && state.workingSelected;
@@ -334,6 +342,11 @@ export function setFilter(state: ListState, filter: LogFilter): ListState {
 /** New view options, before they are sent. */
 export function setView(state: ListState, view: ViewOptions): ListState {
   return { ...state, view };
+}
+
+/** New display options, before they are sent. The list stays as it is. */
+export function setDisplay(state: ListState, display: DisplayOptions): ListState {
+  return { ...state, display };
 }
 
 /** Marks a request for a new list (refresh, view options) as in flight or finished. */

@@ -24,6 +24,7 @@ export const WEBVIEW_IDS = {
   operationBar: 'operation-bar',
   error: 'error',
   empty: 'empty',
+  listHeader: 'list-header',
   list: 'list',
   splitter: 'splitter',
   detail: 'detail',

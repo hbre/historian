@@ -11,7 +11,7 @@
     "windows": [],
     "security": {
       "capabilities": ["host", "views"],
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; worker-src 'self'; connect-src ipc: http://ipc.localhost",
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https://www.gravatar.com; worker-src 'self'; connect-src ipc: http://ipc.localhost",
       "dangerousDisableAssetCspModification": ["style-src"],
       "freezePrototype": false
     }

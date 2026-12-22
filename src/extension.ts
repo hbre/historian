@@ -32,6 +32,8 @@ import { createUriHandler } from './vscode/uriHandler';
 const VIEW_TYPE = 'historian.log';
 /** `workspaceState`: the open logs, for the next extension host of this window. */
 const OPEN_LOGS_KEY = 'historian.openLogs';
+/** `globalState`: columns, relative dates and Gravatar (SPEC F19.6), for all repositories. */
+const DISPLAY_KEY = 'historian.display';
 
 /**
  * A window that is focused by `openFolder` can get the focus before the stored request of the
@@ -366,6 +368,8 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     },
     loadView: (repo) => context.workspaceState.get<Partial<ViewOptions>>(viewKey(repo)),
     storeView: (repo, view) => void context.workspaceState.update(viewKey(repo), view),
+    loadDisplay: () => context.globalState.get(DISPLAY_KEY),
+    storeDisplay: (display) => void context.globalState.update(DISPLAY_KEY, display),
     pickRefs: (repo, selected) =>
       pickRefs(
         { refs: () => new GitActions(repo, runner).refs(), pickMany: pickManyRefs },

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The commit list has a header. Drag its borders (or use the arrow keys) to change the width of the columns, double-click a border for the default width. Graph, author, date and hash can be hidden in the "View" menu or with a right-click on the header; "Reset columns" brings everything back. Remembered for all repositories.
+- "Relative dates" in the same menus: "3 hours ago" instead of date and time.
+- "Gravatar images" in the same menus, off by default: the image of the author in the list and in the details. While it is on, `www.gravatar.com` receives the SHA-256 hash of the email addresses of the authors shown.
 - Fixed: the row "Working tree changes" was missing after the page of the log was loaded again.
 
 ## 0.4.1
