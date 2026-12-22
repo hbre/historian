@@ -4,9 +4,10 @@
 use tauri::menu::{
     AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
 };
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
 use crate::texts::text;
+use crate::views;
 use crate::zoom;
 
 pub const CHANGE_TRUST: &str = "change-trust";
@@ -144,7 +145,20 @@ pub fn show(app: &AppHandle) -> tauri::Result<()> {
     let menu = build(app)?;
     #[cfg(feature = "probe")]
     crate::probe_native("menu", || labels(&menu.items().unwrap_or_default()).into());
-    app.set_menu(menu).map(|_| ())
+    app.set_menu(menu)?;
+    // The new menu bar was put into every window.
+    match app.get_webview_window(views::SETTINGS) {
+        Some(window) => remove(&window),
+        None => Ok(()),
+    }
+}
+
+/// A dialog has no menu bar. On macOS it belongs to the app and not to a window, so it stays.
+pub fn remove(window: &WebviewWindow) -> tauri::Result<()> {
+    if !MACOS {
+        window.remove_menu()?;
+    }
+    Ok(())
 }
 
 /// "Menu > Entry" for every entry that is no separator, for the tests.

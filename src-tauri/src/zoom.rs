@@ -8,6 +8,8 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::files::replace_file;
+#[cfg(target_os = "linux")]
+use crate::{menu, views};
 
 pub const ZOOM_IN: &str = "zoom-in";
 pub const ZOOM_OUT: &str = "zoom-out";
@@ -33,6 +35,17 @@ fn item_for_key(key: gtk::gdk::keys::Key) -> Option<&'static str> {
     }
 }
 
+/// The keys of the menu "File" in the window of the settings, which has no menu bar.
+#[cfg(target_os = "linux")]
+fn file_item_for_key(key: gtk::gdk::keys::Key) -> Option<&'static str> {
+    use gtk::gdk::keys::constants as keys;
+    match key {
+        keys::w | keys::W => Some(menu::CLOSE_WINDOW),
+        keys::q | keys::Q => Some(menu::QUIT),
+        _ => None,
+    }
+}
+
 /// Before the menu sees the key, so nothing happens twice.
 #[cfg(target_os = "linux")]
 pub fn connect_keys(window: &WebviewWindow) -> tauri::Result<()> {
@@ -41,6 +54,7 @@ pub fn connect_keys(window: &WebviewWindow) -> tauri::Result<()> {
     use gtk::prelude::WidgetExt;
 
     let view = window.clone();
+    let has_menu = window.label() != views::SETTINGS;
     window.run_on_main_thread(move || {
         let app = view.app_handle().clone();
         // Fails only if the window is gone.
@@ -49,13 +63,15 @@ pub fn connect_keys(window: &WebviewWindow) -> tauri::Result<()> {
         };
         window.connect_key_press_event(move |_, event| {
             let pressed = event.state();
-            let item = item_for_key(event.keyval()).filter(|_| {
+            let key = event.keyval();
+            let item = item_for_key(key).or_else(|| file_item_for_key(key).filter(|_| !has_menu));
+            let item = item.filter(|_| {
                 pressed.contains(ModifierType::CONTROL_MASK)
                     && !pressed.contains(ModifierType::MOD1_MASK)
             });
             match item {
                 Some(item) => {
-                    on_menu_item(&app, item);
+                    crate::on_menu_item(&app, item);
                     Propagation::Stop
                 }
                 None => Propagation::Proceed,

@@ -998,7 +998,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 ### Settings of the app
 
-"Historian > Settings…" (`Cmd+,`; in the menu "Repository" where the app has no menu of its own). A window of its own, because it belongs to no repository; it also opens, with a notice, when an external diff is asked for and no tool is configured.
+"Historian > Settings…" (`Cmd+,`; in the menu "Repository" where the app has no menu of its own). A window of its own without a menu bar (except on macOS, where the menu bar belongs to the app), because it belongs to no repository; it also opens, with a notice, when an external diff is asked for and no tool is configured.
 
 | Key (`settings.json`)                         | Values                                       | Default                   |
 | --------------------------------------------- | -------------------------------------------- | ------------------------- |
@@ -1029,6 +1029,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 - `src-tauri/tauri.linux.conf.json` is merged into `tauri.conf.json`. The program is called `historian-app`, so that `/usr/bin/historian` can be the script `bin/historian`. The `.deb` needs WebKitGTK 2.44 (`light-dark()`).
 - Tauri has no function for "Minimize", "Maximize", "Close Window" and "Quit" with GTK 3; the items would always be disabled. There is no menu "Window", and "File" has its own "Close Window" (`Ctrl+W`) and "Quit" (`Ctrl+Q`).
+- The window `settings` has no menu bar, so `zoom.rs` also reads `Ctrl+W` and `Ctrl+Q` there.
 - A menu item has one key, named by its place on a US keyboard. `zoom.rs` therefore reads the zoom keys from the GTK window: `+`, `=` and `-` of any keyboard layout and the number pad.
 - GTK has one color theme for the whole app, and every new window without a theme sets it back to that of the system. `settings::keep_theme` sets the chosen one again, also after a change of the system.
 - AppImage (`src-tauri/src/appimage.rs`): it starts the app in its mounted folder, with variables that lead to its libraries.

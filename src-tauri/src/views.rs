@@ -17,7 +17,7 @@ use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWi
 use crate::zoom::Zoom;
 
 const HOST: &str = "host";
-const SETTINGS: &str = "settings";
+pub const SETTINGS: &str = "settings";
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -130,6 +130,9 @@ fn window(app: &AppHandle, label: &str, page: &str) -> tauri::Result<WebviewWind
         builder = builder.initialization_script(std::fs::read_to_string(script)?);
     }
     let window = builder.build()?;
+    if label == SETTINGS {
+        crate::menu::remove(&window)?;
+    }
     #[cfg(target_os = "linux")]
     {
         crate::settings::keep_theme(app, None);

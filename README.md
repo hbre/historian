@@ -76,7 +76,7 @@ ln -s /usr/bin/historian ~/.local/bin/hist
 
 The AppImage runs without installation. For the commands, save it as `~/.local/bin/historian-app`, make it executable (`chmod +x`), and link `bin/historian` of this repository as for macOS.
 
-To build both from source, run `npm ci && npm run app:build` (needs [Rust](https://rustup.rs) 1.94 or newer; on Ubuntu, Linux Mint and Debian, `sh scripts/install-linux-deps.sh` installs the other packages).
+To build both from source, run `npm ci && npm run app:build` (needs [Rust](https://rustup.rs) 1.94 or newer; on Ubuntu, Linux Mint and Debian, `sh scripts/install-linux-deps.sh` installs the other packages). `sh scripts/install-app-deb.sh` builds only the `.deb` and installs it with `dpkg`.
 
 #### Use
 
