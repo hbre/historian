@@ -165,6 +165,11 @@ fn expand_variable(name: &str) -> Option<PathBuf> {
 /// `name` is a program in one of the folders, an absolute path, a path in the home folder (`~/`) or
 /// one in the folder that a variable names (`%ProgramFiles%/`).
 fn find_program(name: &str, folders: &[PathBuf], home: Option<&Path>) -> Option<PathBuf> {
+    // A path of another system. Here it would mean the root of a drive, where every user can create
+    // folders.
+    if cfg!(windows) && name.starts_with('/') {
+        return None;
+    }
     let candidates = if let Some(path) = name.strip_prefix("~/") {
         vec![home?.join(path)]
     } else if name.starts_with('%') {
@@ -177,20 +182,12 @@ fn find_program(name: &str, folders: &[PathBuf], home: Option<&Path>) -> Option<
     candidates.into_iter().find_map(program_file)
 }
 
-fn path_folders() -> Vec<PathBuf> {
-    std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect())
-        .unwrap_or_default()
-}
-
-pub fn find_in_path(name: &str) -> Option<PathBuf> {
-    find_program(name, &path_folders(), None)
-}
-
 /// The path of each program, `None` if it is not installed.
 #[tauri::command]
 pub async fn fs_programs(app: AppHandle, names: Vec<String>) -> Vec<Option<PathBuf>> {
-    let folders = path_folders();
+    let folders: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
     let home = app.path().home_dir().ok();
     names
         .iter()
@@ -221,8 +218,8 @@ pub async fn fs_locate(cwd: PathBuf, target: PathBuf) -> Location {
 }
 
 fn locate(target: &Path) -> Location {
-    // With `/.` or `/` at the end, or as the current folder, a link is followed by the system.
-    let is_link = std::fs::symlink_metadata(target).is_ok_and(|data| data.is_symlink());
+    let is_link = !names_content(target)
+        && std::fs::symlink_metadata(target).is_ok_and(|data| data.is_symlink());
     match (target.parent(), target.file_name()) {
         (Some(parent), Some(name)) if is_link => {
             let parent = locate_real(parent);
@@ -234,6 +231,15 @@ fn locate(target: &Path) -> Location {
         }
         _ => locate_real(target),
     }
+}
+
+/// With `/` or `/.` at the end, or as the current folder, a link stands for what it leads to.
+/// Windows does not follow it by itself.
+fn names_content(target: &Path) -> bool {
+    let text = target.to_string_lossy();
+    text.strip_suffix('.')
+        .unwrap_or(&text)
+        .ends_with(std::path::is_separator)
 }
 
 fn locate_real(target: &Path) -> Location {
@@ -344,6 +350,9 @@ mod tests {
         assert_eq!(find("%TEMP%/no such program"), None);
         assert_eq!(find("%no such variable%/tool"), None);
         assert!(find("%SystemRoot%/System32/cmd.exe").is_some());
+        // Exists on the drive of the system folder.
+        let system = [std::env::var_os("SystemRoot").unwrap().into()];
+        assert_eq!(find_program("/Windows/System32/cmd", &system, None), None);
         for refused in ["batch", "text", "Cargo.toml"] {
             assert_eq!(find(refused), None);
         }
@@ -378,6 +387,11 @@ mod tests {
         assert_eq!((found.dir, found.path), (root.clone(), link.clone()));
         assert_eq!(found.linked, Some(root.join("real")));
         assert_eq!(locate(&link.join("gone")).path, root.join("real/gone"));
+        // `hist` in the junction, and with a separator at the end.
+        for end in [".", ""] {
+            let found = locate(&link.join(end));
+            assert_eq!((found.path, found.linked), (root.join("real"), None));
+        }
         std::fs::remove_dir(link).unwrap();
     }
 

@@ -7,9 +7,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ use tauri::State;
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
-use crate::files::find_in_path;
+use crate::git_program::git_program;
 use crate::process_group::Group;
 use crate::trust::TrustStore;
 
@@ -55,20 +55,6 @@ fn git_command(args: &[String], cwd: &str) -> Command {
         .env_remove("GIT_INDEX_FILE")
         .env("GIT_TERMINAL_PROMPT", "0");
     command
-}
-
-/// Git from an absolute folder in `PATH`, never from the repository (as `gitExecutable.ts`); by its
-/// name if there is none, for the error.
-fn git_program() -> PathBuf {
-    static FOUND: OnceLock<PathBuf> = OnceLock::new();
-    if let Some(found) = FOUND.get() {
-        return found.clone();
-    }
-    match find_in_path("git") {
-        Some(found) => FOUND.get_or_init(|| found).clone(),
-        // Git may be installed while the app is running.
-        None => "git".into(),
-    }
 }
 
 fn start_error(error: std::io::Error) -> GitError {

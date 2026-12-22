@@ -1,6 +1,6 @@
 // Windows and processes of the real app: a start that fails, one diff window, the end of the app.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmdirSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createFolder, runApp } from './driver.mjs';
@@ -22,6 +22,21 @@ test('a start that opens no window ends after its message', async () => {
   mkdirSync(outside);
   const result = await runApp({ folder, args: [outside], script: 'windowsProbe.js', trust: 'no' });
   assert.deepEqual(result, { message: `"${outside}" is not inside a Git repository.` });
+});
+
+test('the folder of the start is not locked', { skip: process.platform !== 'win32' }, async () => {
+  const start = join(folder, 'start');
+  mkdirSync(start);
+  const running = runApp({
+    folder,
+    args: [repo],
+    script: 'windowsProbe.js',
+    trust: 'no',
+    cwd: start,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  rmdirSync(start);
+  await running;
 });
 
 test('two quick requests share one diff window, which survives a reload', async () => {

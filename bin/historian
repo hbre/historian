@@ -2,7 +2,7 @@
 # historian: start the standalone Historian app from the terminal.
 #
 # It is also part of the app (Contents/Resources). Install by symlinking it into a directory on PATH, as `historian` and, if
-# you like, under a shorter name such as `hist`. On Windows it is for Git Bash and in the folder bin of the app.
+# you like, under a shorter name such as `hist`.
 set -eu
 unset CDPATH
 
@@ -17,8 +17,7 @@ Opens the log of the Git repository that contains the current directory, or the
 log of a file or directory, in a window of the Historian app.
 
 The app is searched in this order: \$HISTORIAN_APP, the app or the build of the
-repository this script belongs to, /Applications, ~/Applications. On Windows:
-\$HISTORIAN_APP (path of historian.exe), the app or the build, %LOCALAPPDATA%.
+repository this script belongs to, /Applications, ~/Applications.
 USAGE
 }
 
@@ -44,30 +43,6 @@ script_dir() {
     esac
   done
   cd -P -- "$(dirname -- "$file")" && pwd -P
-}
-
-windows=0
-case $(uname -s) in
-MINGW* | MSYS* | CYGWIN*) windows=1 ;;
-esac
-
-# Prints the path of historian.exe.
-find_windows_program() {
-  if [ -n "${HISTORIAN_APP-}" ]; then
-    printf '%s' "$HISTORIAN_APP"
-    return
-  fi
-  dir=$(script_dir)
-  for program in \
-    "$dir/../historian.exe" \
-    "$dir/../src-tauri/target/release/historian.exe" \
-    "${LOCALAPPDATA-}/Historian/historian.exe"; do
-    if [ -f "$program" ]; then
-      printf '%s' "$program"
-      return
-    fi
-  done
-  die 'historian.exe not found. Install the app or set HISTORIAN_APP.'
 }
 
 find_app() {
@@ -123,12 +98,8 @@ if [ "$have_target" = 0 ]; then
   git rev-parse --show-toplevel >/dev/null 2>&1 || die "not inside a Git working tree: $PWD"
 fi
 
-if [ "$windows" = 1 ]; then
-  binary=$(find_windows_program)
-else
-  app=$(find_app)
-  binary=$app/Contents/MacOS/historian
-fi
+app=$(find_app)
+binary=$app/Contents/MacOS/historian
 [ -x "$binary" ] || die "cannot run $binary"
 
 # Started directly instead of with `open`, which passes no arguments to a running app.

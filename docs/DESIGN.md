@@ -900,11 +900,13 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 ### Windows
 
 - Paths have `/` in the pages, as on the other systems. `src-tauri/src/paths.rs` converts them and removes the prefix `\\?\` of real paths; `src/app/shims/path.ts` knows drives and shares (`C:/`, `//server/share`).
-- Git is taken from an absolute folder in `PATH`, as in the extension. Each call runs in a job object (`process_group.rs`), because `cmd\git.exe` is only a wrapper: ending it alone would leave Git and its shells running. The process starts suspended, so that no child is missing in the job. The job does not end what is left when a call is done (the file system monitor of Git).
-- WebView2 has its own process for the keyboard, so the menu does not see its keys while a page has the focus. `shortcuts.rs` gets them from WebView2 and runs the menu item. A new menu item with a key has to be added there.
-- Diff tools: an `.exe`, or a shell script such as `code` of VS Code. Never a `.cmd`: `cmd.exe` would interpret the names of the compared files.
+- Git is `git.exe` from an absolute folder in `PATH`, as in the extension (`git_program.rs`). Each call runs in a job object (`process_group.rs`), because `cmd\git.exe` is only a wrapper: ending it alone would leave Git and its shells running. The process starts suspended, so that no child is missing in the job. The job does not end what is left when a call is done (the file system monitor of Git).
+- WebView2 has its own process for the keyboard, so the menu does not see its keys while a page has the focus. `shortcuts.rs` gets them from WebView2 and runs the menu item on the main thread. A new menu item with a key has to be added there.
+- Diff tools: an `.exe`, or a shell script such as `code` of VS Code. Never a `.cmd`: `cmd.exe` would interpret the names of the compared files. The macOS paths of the tool table are skipped: `/Applications` would be a folder in the root of a drive, which every user can create.
+- After the start, the app leaves the folder it was started in, because Windows locks the current folder of a process.
+- A driver that cannot tell the real path of a file (some RAM disks) gets the full path instead.
 - `src-tauri/tauri.windows.conf.json`: NSIS installer for the current user, without administrator rights. It installs WebView2 if it is missing or older than 123 (`light-dark()`).
-- The folder `bin` of the installed app has `historian.cmd` and `hist.cmd` (cmd, PowerShell) and `historian` (Git Bash). The installer does not change `PATH`.
+- `hist.exe` (`src-tauri/src/bin/hist.rs`, feature `hist`, only in the Windows bundle) starts the app from cmd, PowerShell and Git Bash. Not a `.cmd`: `cmd.exe` interprets `&` in file names and looks for `git` in the repository first. Not a `.ps1`: Windows PowerShell does not run scripts by default. The installer does not change `PATH`.
 
 ### Security
 

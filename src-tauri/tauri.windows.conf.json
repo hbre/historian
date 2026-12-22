@@ -1,12 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "features": ["hist"]
+  },
   "bundle": {
     "targets": ["nsis"],
-    "resources": {
-      "../bin/historian": "bin/historian",
-      "../bin/historian.cmd": "bin/historian.cmd",
-      "../bin/hist.cmd": "bin/hist.cmd"
-    },
+    "resources": { "../bin/historian": null },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

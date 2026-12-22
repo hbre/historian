@@ -56,14 +56,14 @@ ln -s "$PWD/bin/historian" ~/.local/bin/hist
 
 #### Windows
 
-Download the `-setup.exe` from the same releases and run it; it needs no administrator rights. The installer is not signed yet, so SmartScreen warns: choose "More info", then "Run anyway". To use the commands `historian` and `hist` in cmd and PowerShell, add the folder `bin` of the app to your `PATH`:
+Download the `-setup.exe` from the same releases and run it; it needs no administrator rights. The installer is not signed yet, so SmartScreen warns: choose "More info", then "Run anyway". To use the command `hist` in cmd, PowerShell and Git Bash, add the folder of the app to your `PATH`:
 
 ```powershell
-$bin = "$env:LOCALAPPDATA\Historian\bin"
-[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$bin", 'User')
+$app = "$env:LOCALAPPDATA\Historian"
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$app", 'User')
 ```
 
-Git Bash finds `historian` there too. To build the installer from source, run `npm ci && npm run app:build` (needs [Rust](https://rustup.rs) and the C++ build tools of Visual Studio).
+To build the installer from source, run `npm ci && npm run app:build` (needs [Rust](https://rustup.rs) and the C++ build tools of Visual Studio).
 
 #### Use
 

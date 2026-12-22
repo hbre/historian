@@ -4,6 +4,7 @@
 
 mod files;
 mod git;
+mod git_program;
 mod paths;
 mod process_group;
 mod settings;
@@ -131,7 +132,24 @@ fn extend_path() {
     }
 }
 
+/// Windows locks the current folder of a process and of WebView2, which inherits it: the folder in
+/// which the user started the app could not be deleted or renamed. Everything here uses full paths.
+#[cfg(windows)]
+fn leave_current_folder() {
+    let program = std::env::current_exe().ok();
+    if let Some(folder) = program.as_deref().and_then(std::path::Path::parent) {
+        let _ = std::env::set_current_dir(folder);
+    }
+}
+
 fn main() {
+    // The paths of a test may be relative, and the current folder changes.
+    #[cfg(feature = "probe")]
+    for name in ["HISTORIAN_PROBE", "HISTORIAN_PROBE_CONFIG"] {
+        if let Some(path) = std::env::var_os(name).and_then(|path| std::path::absolute(path).ok()) {
+            std::env::set_var(name, path);
+        }
+    }
     // Before any thread is started.
     #[cfg(target_os = "macos")]
     extend_path();
@@ -195,6 +213,8 @@ fn main() {
                 launch(app.handle(), vec![String::new(), second], cwd.clone());
             }
             launch(app.handle(), std::env::args().collect(), cwd);
+            #[cfg(windows)]
+            leave_current_folder();
             views::open_host(app.handle())?;
             Ok(())
         })

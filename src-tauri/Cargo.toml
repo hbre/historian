@@ -5,8 +5,20 @@ description = "Historian as a standalone app (prototype)"
 license = "GPL-3.0-only"
 edition = "2021"
 publish = false
+default-run = "historian"
+
+[[bin]]
+name = "historian"
+path = "src/main.rs"
+
+# The command for the terminal on Windows; macOS has bin/historian.
+[[bin]]
+name = "hist"
+path = "src/bin/hist.rs"
+required-features = ["hist"]
 
 [features]
+hist = []
 # Test builds only: injects the script named by HISTORIAN_PROBE into the views (test/app).
 probe = []
 

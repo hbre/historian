@@ -54,8 +54,12 @@ pub fn listen(window: &WebviewWindow) -> tauri::Result<()> {
                 // SAFETY: as above.
                 unsafe { event.SetHandled(true)? };
                 // Not inside of the event: WebView2 must not be called again before it has ended.
+                // On the main thread, so that one item runs after the other, as from the menu.
                 let app = app.clone();
-                tauri::async_runtime::spawn(async move { on_menu_item(&app, item) });
+                tauri::async_runtime::spawn(async move {
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || on_menu_item(&handle, item));
+                });
             }
             Ok(())
         }));

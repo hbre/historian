@@ -36,7 +36,7 @@ export function createFolder(name) {
 }
 
 /** Runs the app until the probe script reports its result; returns all reports in one object. `trust` answers the question. */
-export async function runApp({ folder, args, script, trust, env = {} }) {
+export async function runApp({ folder, args, script, trust, cwd, env = {} }) {
   const page = join(folder, 'probe.js');
   writeFileSync(
     page,
@@ -44,6 +44,7 @@ export async function runApp({ folder, args, script, trust, env = {} }) {
   );
   const { stdout } = await promisify(execFile)(APP, args, {
     timeout: 60_000,
+    cwd,
     env: {
       ...process.env,
       HISTORIAN_PROBE: page,

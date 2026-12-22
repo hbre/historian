@@ -112,7 +112,7 @@ jobs:
       # The Tauri build script needs dist-app/
       - run: node esbuild.app.mjs --production
 
-      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked --features hist --manifest-path src-tauri/Cargo.toml
 
       - run: npm run app:build
 
@@ -123,8 +123,8 @@ jobs:
           Start-Process -Wait $setup -ArgumentList /S
           $app = "$env:LOCALAPPDATA\Historian"
           if (-not (Test-Path "$app\historian.exe")) { throw 'historian.exe is missing' }
-          & "$app\bin\hist.cmd" --help
-          if ($LASTEXITCODE -ne 0) { throw 'hist.cmd failed' }
+          & "$app\hist.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw 'hist.exe failed' }
 
       - uses: actions/upload-artifact@v7
         with:

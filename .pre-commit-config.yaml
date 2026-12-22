@@ -17,8 +17,6 @@ repos:
       - id: mixed-line-ending
         args:
           - --fix=lf
-        # CRLF, see .gitattributes
-        exclude: \.(bat|cmd)$
       - id: trailing-whitespace
         args:
           - --markdown-linebreak-ext=md

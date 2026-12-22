@@ -362,4 +362,4 @@ Paths with drives and shares, Git with its children in a job object, no console 
 
 ### [x] T47 Installer and terminal commands for Windows
 
-NSIS installer in the GitHub release next to the `.dmg`, `historian` and `hist` for cmd, PowerShell and Git Bash (PUBLISHING.md).
+NSIS installer in the GitHub release next to the `.dmg`, `hist` for cmd, PowerShell and Git Bash (PUBLISHING.md).

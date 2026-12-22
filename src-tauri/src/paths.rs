@@ -6,7 +6,19 @@ use std::path::{Path, PathBuf};
 
 /// The real path (links resolved, spelled as on the disk).
 pub fn real(path: &Path) -> io::Result<PathBuf> {
-    path.canonicalize().map(plain)
+    path.canonicalize()
+        .or_else(|error| without_real_path(path, error))
+        .map(plain)
+}
+
+/// Some drivers, for example of RAM disks, cannot tell the real path of a file that exists. Then it
+/// is the full path, with its links.
+fn without_real_path(path: &Path, error: io::Error) -> io::Result<PathBuf> {
+    if cfg!(windows) && path.exists() {
+        std::path::absolute(path)
+    } else {
+        Err(error)
+    }
 }
 
 #[cfg(not(windows))]
@@ -46,6 +58,14 @@ pub fn for_page(path: PathBuf) -> PathBuf {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn falls_back_to_the_full_path_only_for_what_exists() {
+        let fallback = |path: &Path| without_real_path(path, io::Error::other("driver")).ok();
+        let folder = std::env::temp_dir();
+        assert_eq!(fallback(&folder.join(".")), Some(folder.join("")));
+        assert_eq!(fallback(&folder.join("no such file")), None);
+    }
 
     #[test]
     fn removes_the_prefix_of_real_paths() {
