@@ -801,6 +801,42 @@ Integration tests (T35), `test/integration/operations.test.ts`, run in a real VS
 - `helpers.git` no longer passes the stderr of Git to the log; a failing call still carries it in the error.
 - Covered: cherry-pick (modes, origin, already on the branch, conflict with Continue, Abort, Skip, "Apply without committing" with and without conflict and "Undo"), revert (merge commit and not-on-branch confirmations), an operation started outside and the refusal of F16.4, reset (order of the pick, counted confirmation, Cancel, stash first, notification and "Copy old hash"), tags (create, push offer, push refusal for a moved remote tag, delete with both sides, a tag moved while the confirmation was open, a remote that cannot be asked) and the trust gating. Not covered: the real menus and dialogs, conflict resolution in Source Control (docs/ACCEPTANCE.md).
 
+## Columns and Gravatar (iteration 5, SPEC F19 and F20)
+
+### Types and storage
+
+```ts
+export type ColumnId = 'graph' | 'author' | 'date' | 'hash'; // the message has no entry
+export interface DisplayOptions {
+  widths: Partial<Record<ColumnId, number>>; // CSS pixels; missing = default width
+  hiddenColumns: ColumnId[];
+  relativeDates: boolean;
+  gravatar: boolean;
+}
+```
+
+- `DisplayOptions` is separate from `ViewOptions`: it does not depend on the repository and never reloads the list. `src/core/displayOptions.ts` has `DEFAULT_DISPLAY_OPTIONS`, `normalizeDisplay` (stored, possibly partial data) and `parseDisplayOptions` (untrusted message; wrong types → `undefined`). Widths are integers from `MIN_COLUMN_WIDTH` (24) to `MAX_COLUMN_WIDTH` (2000).
+- Stored under the key `historian.display`: `globalState` in the extension, `localStorage` in the app (`PanelManagerDeps.loadDisplay`, `storeDisplay`).
+
+### Protocol
+
+- `{ type: 'display', display }` (extension → webview): after `init` and when another view of the window changed the options.
+- `{ type: 'setDisplay', display }` (webview → extension): replaces the options. `PanelManager` stores them and sends them to the other open views, not back to the sender. A drag sends one message, at its end.
+
+### Webview
+
+- `columnHeader.ts`: header row `#list-header` between the messages and `#list`, outside the scroller. It uses the cell classes of the rows. Its right padding includes the width of the scroll bar, and it follows the horizontal scroll position of the list.
+- Every border is a `role="separator"` element with `tabindex="0"`. The border right of the graph changes the graph; the borders left of author, date and hash change the column to their right, and the message gives or takes the difference. The nearest visible column counts, so a hidden column has no border.
+- Widths are CSS variables on `body` (`--col-author`, …), with the defaults in `styles.css`. Rows are not rendered again during a drag. The graph has its automatic width (lanes, at most 40 %) until the user sets one.
+- In a narrow view the author gives way first, then date and hash; the stored widths stay as they are.
+- `displayModel.ts` (pure): menu entries, clamping of widths, relative time (`Intl.RelativeTimeFormat`, `numeric: 'always'` except "now"). The texts of the date cells are updated once per minute in place.
+- `avatar.ts`: URL `https://www.gravatar.com/avatar/<sha256 of the trimmed, lower-case address>?s=<px>&d=identicon` with `crypto.subtle`, cached per address. The space of the image is reserved, so nothing moves when it arrives. An address whose image failed is not requested again until the option is turned on again or the list is refreshed. Images have an empty `alt` and `referrerPolicy = 'no-referrer'`.
+
+### Security
+
+- The CSP of the webview and of the app (`tauri.conf.json`) allows `img-src https://www.gravatar.com` and nothing else from outside. It is fixed when the page is created, so it does not depend on the option; the option decides whether an image element exists.
+- The email address is content of the repository. It only reaches the URL as a hexadecimal hash.
+
 ## Standalone app (prototype)
 
 Historian without VS Code, built with Tauri 2: the log and the diffs in windows of their own. It shares `src/core/`, `src/shared/`, `src/webview/` and the VS Code-free modules of `src/vscode/` with the extension. The prototype only reads.

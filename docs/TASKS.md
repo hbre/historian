@@ -306,6 +306,22 @@ Integration tests for the message flow (`test/integration/operations.test.ts`, w
 
 ______________________________________________________________________
 
+## Wave 13: Columns and Gravatar (iteration 5)
+
+Order: T44, then T45.
+
+### [ ] T44 Display options in core and host
+
+`DisplayOptions`, `displayOptions.ts`, protocol, `LogPanel`, `PanelManager`, storage in the extension and the app, CSP. Unit tests.
+
+### [ ] T45 Header, columns, relative dates and Gravatar in the webview
+
+SPEC F19 and F20 in the webview, unit tests and UI tests, README, CHANGELOG, ACCEPTANCE.md for iteration 5.
+
+**Review R15** after T44 and T45.
+
+______________________________________________________________________
+
 ## Standalone app
 
 ### [x] T36 Tauri prototype

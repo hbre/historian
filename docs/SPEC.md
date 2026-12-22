@@ -77,9 +77,9 @@ A lean VS Code extension that replicates the log dialog of TortoiseGit: commit g
 
 ## Non-functional requirements
 
-- N1 No telemetry. Network access only for actions the user starts that need it: fetch (F6.6), deleting a remote branch (F8) and pushing or deleting a remote tag (F18).
+- N1 No telemetry. Network access only for actions the user starts that need it: fetch (F6.6), deleting a remote branch (F8) and pushing or deleting a remote tag (F18). The only other access is the Gravatar images of F20, which are off until the user turns them on.
 - N2 Viewing uses only read-only Git commands; writing commands only for the actions of F6 to F8 and F14 to F18. All Git calls via `execFile`/`spawn` without shell (no injection via file names or refs).
-- N3 Webview with a strict Content Security Policy (nonce, no external resources).
+- N3 Webview with a strict Content Security Policy (nonce). The only external resources allowed are images from `https://www.gravatar.com` (F20).
 - N4 Unit test coverage of at least 80 % for parsers, graph layout and URI logic.
 - N5 Supported platforms: macOS (primary), Linux, Windows (best effort).
 - N6 Minimum VS Code version: 1.95.
@@ -210,7 +210,7 @@ A "View" menu in the toolbar. The options are remembered per repository.
 
 ### Out of scope (later iterations)
 
-Revert, cherry-pick, reset, tag creation and deletion, merge, rebase, format patch, export, notes, bisect, blame, statistics, unified diff, Gravatar (needs network access) and selecting more than two commits.
+Revert, cherry-pick, reset, tag creation and deletion, merge, rebase, format patch, export, notes, bisect, blame, statistics, unified diff and selecting more than two commits.
 
 ### Acceptance criteria (iteration 3)
 
@@ -281,3 +281,36 @@ Merge, rebase, squash, ranges of more than two commits, editing commit messages,
 3. After "Apply without committing" no operation is left in progress.
 4. Creating, pushing and deleting a tag work with a bare repository as remote; a tag moved on the remote is neither overwritten nor deleted.
 5. In Restricted Mode none of these actions can be triggered.
+
+## Iteration 5: Columns and Gravatar
+
+The sections above stay valid. Everything in this iteration is display only.
+
+### User stories
+
+| ID   | Story                                                                                 |
+| ---- | ------------------------------------------------------------------------------------- |
+| US30 | I change the width of the columns of the commit list and hide columns I do not need.  |
+| US31 | I switch the date column between date and time and the relative time ("3 hours ago"). |
+| US32 | I see the Gravatar image next to the name of the author, if I turn it on.             |
+
+### F19 Columns
+
+- F19.1 The commit list has a header row: Graph, Message, Author, Date, Hash. It stays in place while the list scrolls, and its columns line up with the rows.
+- F19.2 The width of Graph, Author, Date and Hash is changed by dragging the border in the header, or with the left and right arrow keys while the border has the focus. The border follows the pointer. The message takes the remaining width and always keeps a minimum. A double-click on a border restores the default width of that column.
+- F19.3 Graph, Author, Date and Hash can each be hidden and shown again, in the "View" menu and in the context menu of the header. The message is always shown. Hiding the graph does not change which commits are listed.
+- F19.4 "Relative dates" (same menus, default off): the date column shows the time since the commit ("3 hours ago"), kept current while the view is open. The tooltip shows date and time. The detail area always shows date and time.
+- F19.5 "Reset columns" (same menus) restores the default widths and shows all columns.
+- F19.6 Widths, hidden columns, "Relative dates" and "Gravatar images" are remembered for all repositories. A change also applies to the other open logs of the window.
+
+### F20 Gravatar
+
+- F20.1 "Gravatar images" (same menus as F19.3, default off): the image of the author is shown next to the name in the author column and in the detail area.
+- F20.2 While the option is off, nothing is requested. While it is on, `https://www.gravatar.com` receives the SHA-256 hash of the email address of the authors shown, never the address itself, and no referrer.
+- F20.3 Without a network connection the name stays, without an image and without an error message. An address unknown to Gravatar gets a generated pattern.
+
+### Acceptance criteria (iteration 5)
+
+1. After changing widths, hiding a column and closing the view, a new log (also of another repository) looks the same.
+2. Header and rows line up at every width of the view, also with a visible scroll bar.
+3. With "Gravatar images" off, the page contains no image element and requests nothing.
