@@ -193,7 +193,7 @@ export function createNonce(): string {
 }
 
 /** Escapes text for an attribute in double quotes and for the content of an element. */
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 

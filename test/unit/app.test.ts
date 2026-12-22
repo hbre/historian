@@ -1,5 +1,6 @@
 // The app side of the Git runner and of the start (src/app/host), with a fake of the Rust commands.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '../../src/shared/l10n';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 const commands = new Map<string, Handler>();
@@ -31,6 +32,7 @@ beforeEach(() => {
   commands.clear();
   calls.length = 0;
 });
+afterEach(() => setLanguage('en'));
 
 describe('gitRunner', () => {
   it('returns output that decodes like a Buffer', async () => {
@@ -65,6 +67,19 @@ describe('gitRunner', () => {
       gitRunner.run(['log'], { cwd: '/repo', signal: abort.signal }),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(called('git_stop')[0]?.[1].id).toBe(called('git_run')[0]?.[1].id);
+  });
+
+  it.each([
+    [{ kind: 'notFound' }, 'Git wurde nicht gefunden.'],
+    [{ kind: 'missingDirectory' }, 'Der Arbeitsordner existiert nicht: /repo'],
+    [{ kind: 'timeout' }, 'Zeitüberschreitung beim Git-Aufruf: git log -1'],
+    [{ kind: 'limit' }, 'Die Ausgabe von Git ist größer als 67108864 Bytes: git log -1'],
+    [{ kind: 'readFailed', reason: 'x' }, 'Die Ausgabe von Git konnte nicht gelesen werden: x'],
+    [{ kind: 'untrusted' }, 'Das Repository ist nicht vertrauenswürdig: /repo'],
+  ])('words %j in the current language', async (error, message) => {
+    setLanguage('de');
+    commands.set('git_run', reject(error));
+    await expect(gitRunner.run(['log', '-1'], { cwd: '/repo' })).rejects.toThrow(message);
   });
 
   it('refuses an environment, which Rust would not apply', async () => {
@@ -244,5 +259,26 @@ describe('DiffWindow', () => {
     await slow;
     expect(posted()).toEqual(['appearance', 'new']);
     expect(called('view_open').map(([, { title }]) => title)).toEqual(['new']);
+  });
+
+  it('shows its content again in the page of another language', async () => {
+    const window = new DiffWindow(() => appearance);
+    setLanguage('de');
+    await window.reloadPage();
+    expect(called('view_load')).toEqual([]);
+    setLanguage('en');
+    await window.show(async () => content('a'));
+    await window.loaded();
+    setLanguage('de');
+    await window.reloadPage();
+    expect(called('view_open').map(([, args]) => args.page)).toEqual(['diff.html']);
+    expect(called('view_load').map(([, args]) => args)).toEqual([
+      { label: 'diff', page: 'diff.de.html', title: 'a' },
+    ]);
+    // Until the page is there, the old one gets nothing.
+    await window.show(async () => content('b'));
+    expect(posted()).toEqual(['appearance', 'a']);
+    await window.loaded();
+    expect(posted().slice(2)).toEqual(['appearance', 'b']);
   });
 });

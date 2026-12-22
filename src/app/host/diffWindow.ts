@@ -1,6 +1,7 @@
 // The one diff window; the next diff replaces its content.
 import type { AppearanceMessage, ToDiff } from '../messages';
-import { openView, postToView } from './viewWindow';
+import { pageFile } from '../pages';
+import { loadView, openView, postToView } from './viewWindow';
 
 export const DIFF_LABEL = 'diff';
 
@@ -34,7 +35,7 @@ export class DiffWindow {
         return;
       }
       this.content = content;
-      await openView(DIFF_LABEL, 'diff.html', content.title);
+      await openView(DIFF_LABEL, pageFile('diff'), content.title);
       if (this.ready) {
         await postToView(DIFF_LABEL, content.message);
       }
@@ -49,6 +50,14 @@ export class DiffWindow {
     await postToView(DIFF_LABEL, this.appearance());
     if (this.content !== undefined) {
       await postToView(DIFF_LABEL, this.content.message);
+    }
+  }
+
+  /** For another language. The title stays that of the content. */
+  async reloadPage(): Promise<void> {
+    this.ready = false;
+    if (this.content !== undefined) {
+      await loadView(DIFF_LABEL, pageFile('diff'), this.content.title);
     }
   }
 

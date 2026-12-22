@@ -1,6 +1,6 @@
 // Build script of the standalone app (DESIGN "Standalone app"): the pages that src-tauri embeds.
 // Usage: node esbuild.app.mjs [--production]
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as esbuild from 'esbuild';
 
@@ -20,43 +20,21 @@ const common = {
   logLevel: 'warning',
 };
 
-/** The page of the log view, as the extension creates it, without the parts for VS Code. */
-async function logPage() {
+/** The pages in all languages and the texts of Rust: file name → content (src/app/buildPages.ts). */
+async function pages() {
   const { outputFiles } = await esbuild.build({
-    entryPoints: ['src/vscode/logPanel.ts'],
+    entryPoints: ['src/app/buildPages.ts'],
     bundle: true,
     format: 'esm',
     platform: 'node',
     write: false,
   });
   const code = Buffer.from(outputFiles[0].contents).toString('base64');
-  const { buildHtml } = await import(`data:text/javascript;base64,${code}`);
-  const page = buildHtml({
-    cspSource: '',
-    nonce: 'none',
-    scriptUri: 'log.js',
-    styleUri: 'log.css',
+  const { buildPages } = await import(`data:text/javascript;base64,${code}`);
+  return buildPages({
+    diff: readFileSync('src/app/diff/diff.html', 'utf8'),
+    settings: readFileSync('src/app/settingsPage/settings.html', 'utf8'),
   });
-  const replace = (text, from, to) => {
-    if (text.split(from).length !== 2) {
-      throw new Error(`log.html: expected exactly one ${String(from)}`);
-    }
-    return text.replace(from, to);
-  };
-  // The Content Security Policy comes from tauri.conf.json.
-  const open = replace(page, /<meta http-equiv="Content-Security-Policy"[^>]*>\n/, '');
-  const themed = replace(
-    open,
-    '<link ',
-    '<link rel="stylesheet" href="theme.css">\n<link rel="stylesheet" href="bridge.css">\n<link ',
-  );
-  // The buttons of the bar are not available for another reason than in VS Code.
-  const reasoned = replace(
-    themed,
-    'class="operation-bar"',
-    'class="operation-bar" data-unavailable="app"',
-  );
-  return replace(reasoned, '<script nonce="none" ', '<script src="bridge.js"></script>\n<script ');
 }
 
 rmSync(outdir, { recursive: true, force: true });
@@ -84,14 +62,25 @@ await Promise.all([
       'editor.worker': 'monaco-editor/editor/editor.worker.js',
     },
   }),
-  logPage().then((page) => writeFileSync(`${outdir}/log.html`, page)),
+  pages().then((files) => {
+    for (const [name, content] of Object.entries(files)) {
+      writeFileSync(`${outdir}/${name}`, content);
+    }
+    // The texts of Monaco; in a language that it does not have, it stays English.
+    for (const language of Object.keys(JSON.parse(files['native.json']))) {
+      const texts = `node_modules/monaco-editor/esm/vs/nls/lang/${language}.js`;
+      const target = `${outdir}/editor.${language}.js`;
+      if (existsSync(texts)) {
+        cpSync(texts, target);
+      } else {
+        writeFileSync(target, '');
+      }
+    }
+  }),
 ]);
 writeFileSync(
   `${outdir}/host.html`,
   '<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>Historian</title></head>\n<body><script src="host.js"></script></body></html>\n',
 );
-cpSync('src/app/diff/diff.html', `${outdir}/diff.html`);
-for (const file of ['settings.html', 'settings.css']) {
-  cpSync(`src/app/settingsPage/${file}`, `${outdir}/${file}`);
-}
+cpSync('src/app/settingsPage/settings.css', `${outdir}/settings.css`);
 cpSync('src/app/view/theme.css', `${outdir}/theme.css`);

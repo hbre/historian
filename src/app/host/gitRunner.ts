@@ -3,18 +3,22 @@
 import { invoke } from '@tauri-apps/api/core';
 import {
   abortError,
+  commandOf,
   DEFAULT_TIMEOUT_MS,
   exitError,
   GitFailed,
   GitNotFound,
+  MAX_BUFFER_BYTES,
   type RecordStream,
   type Runner,
   type RunOptions,
 } from '../../core/exec';
+import { t } from '../../shared/l10n';
 
 /** `GitError` in git.rs. */
 type RustError =
   | { kind: 'notFound' | 'missingDirectory' | 'aborted' | 'timeout' | 'limit' | 'untrusted' }
+  | { kind: 'readFailed'; reason: string }
   | { kind: 'failed'; code: number | null; stderr: string };
 
 function isRustError(error: unknown): error is RustError {
@@ -30,15 +34,17 @@ function toError(error: unknown, args: readonly string[], cwd: string): Error {
     case 'notFound':
       return new GitNotFound();
     case 'missingDirectory':
-      return new Error(`Working directory does not exist: ${cwd}`);
+      return new Error(t('git.noDirectory', { path: cwd }));
     case 'aborted':
       return abortError();
     case 'timeout':
-      return failed(`Git call timed out: git ${args.join(' ')}`);
+      return failed(t('git.timeout', { command: commandOf(args) }));
     case 'limit':
-      return failed(`Git output is too large: git ${args.join(' ')}`);
+      return failed(t('git.tooMuchOutput', { bytes: MAX_BUFFER_BYTES, command: commandOf(args) }));
     case 'untrusted':
-      return new Error(`The repository is not trusted: ${cwd}`);
+      return new Error(t('app.notTrusted', { path: cwd }));
+    case 'readFailed':
+      return failed(t('git.readFailed', { reason: error.reason }));
     case 'failed':
       return exitError(args, error.code, error.stderr);
   }

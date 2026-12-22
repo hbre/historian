@@ -12,7 +12,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_OEM_MINUS, VK_OEM_PLUS, VK_SUBTRACT,
 };
 
-use crate::{on_menu_item, zoom, SETTINGS};
+use crate::menu::SETTINGS;
+use crate::{on_menu_item, zoom};
 
 /// The menu item for a key that is pressed together with Ctrl (Shift does not matter: on some
 /// keyboards "+" needs it).

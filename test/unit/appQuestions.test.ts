@@ -1,12 +1,15 @@
 // The quick pick of the app: rows for a filter text, the answer of a window and its validation.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QuickPick } from '../../src/app/messages';
+import { setLanguage } from '../../src/shared/l10n';
 import { MAX_ROWS, nextRow, TYPED, visibleRows } from '../../src/app/view/quickPickModel';
 
 const posted: { label: string; message: { type: string; id: number } & QuickPick }[] = [];
+const views: [string, unknown][] = [];
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (command: string, args: never) => {
     if (command === 'view_post') posted.push(args);
+    if (command.startsWith('view_')) views.push([command, args]);
     return undefined;
   },
 }));
@@ -122,6 +125,27 @@ describe('LogWindow.quickPick', () => {
     const picked = window.quickPick(pick);
     act(window);
     expect(await picked).toBeUndefined();
+  });
+});
+
+describe('page of a LogWindow', () => {
+  afterEach(() => setLanguage('en'));
+
+  it('opens with the first page and loads that of another language', async () => {
+    views.length = 0;
+    const window = new LogWindow('log-7', 'Log: a', '/repo', () => undefined);
+    expect(views).toEqual([]);
+    window.webview.html = 'not used';
+    setLanguage('de');
+    window.webview.html = 'not used';
+    window.reveal();
+    const args = { label: 'log-7', title: 'Log: a' };
+    await vi.waitFor(() => expect(views).toHaveLength(3));
+    expect(views).toEqual([
+      ['view_open', { ...args, page: 'log.html' }],
+      ['view_load', { ...args, page: 'log.de.html' }],
+      ['view_open', { ...args, page: 'log.de.html' }],
+    ]);
   });
 });
 

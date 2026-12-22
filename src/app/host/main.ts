@@ -9,7 +9,7 @@ import { GitService } from '../../core/gitService';
 import { readOperationState } from '../../core/operationState';
 import { describeError } from '../../core/repository';
 import type { LaunchRequest } from '../../core/launchRequest';
-import { t } from '../../shared/l10n';
+import { chooseLanguage, setLanguage, t, type PlainKey } from '../../shared/l10n';
 import type { ToHost } from '../../shared/protocol';
 import type { ViewOptions } from '../../shared/types';
 import { readConfig } from '../../vscode/config';
@@ -26,8 +26,6 @@ import { SettingsStore } from './settingsStore';
 import { SETTINGS_LABEL, SettingsWindow } from './settingsWindow';
 import { isSelection, needsTrust, RepoTrust, withoutTrust } from './trust';
 import { LogWindow, postToView } from './viewWindow';
-
-const NOT_IN_PROTOTYPE = 'This is not available in the app yet.';
 
 function logError(error: unknown): void {
   void invoke('host_log', { message: error instanceof Error ? error.stack : String(error) });
@@ -67,7 +65,11 @@ function appearance(): AppearanceMessage {
 const settingsWindow = new SettingsWindow({
   current: () => settings.current,
   change: (changes) => {
+    const { language } = settings.current;
     settings.update(changes).catch((error: unknown) => showError(String(error)));
+    if (settings.current.language !== language) {
+      changeLanguage();
+    }
     for (const label of [...windows.keys(), DIFF_LABEL]) {
       postToView(label, appearance()).catch(logError);
     }
@@ -75,8 +77,24 @@ const settingsWindow = new SettingsWindow({
   onError: logError,
 });
 
-function openSettings(notice?: string): void {
+function openSettings(notice?: PlainKey): void {
   settingsWindow.open(notice).catch(logError);
+}
+
+/** The language of all texts, here and in Rust (menu bar, dialogs). */
+async function applyLanguage(): Promise<void> {
+  // WebKit knows the language of the system.
+  const language = chooseLanguage(settings.current.language, navigator.language);
+  setLanguage(language);
+  await invoke('language_set', { language });
+}
+
+/** The setting was changed: every page is loaded again, also for the dates (SPEC F21.4, F21.5). */
+function changeLanguage(): void {
+  applyLanguage().catch(logError);
+  panels.reloadPages();
+  diffWindow.reloadPage().catch(logError);
+  settingsWindow.reloadPage().catch(logError);
 }
 
 const createService = (repo: string): GitService => new GitService(repo, gitRunner);
@@ -140,10 +158,7 @@ const diffs = new DiffService({
       .catch((error: unknown) => onError(error instanceof Error ? error.message : String(error)));
   },
   showError,
-  showMissingTool: () =>
-    openSettings(
-      'No external diff tool is configured. Choose one below, then open the diff again.',
-    ),
+  showMissingTool: () => openSettings('settings.noTool'),
   showRestricted,
 });
 
@@ -231,7 +246,7 @@ const panels = new PanelManager({
       case 'commitAction':
       case 'tagAction':
       case 'operationAction':
-        showInfo(NOT_IN_PROTOTYPE);
+        showInfo(t('app.notAvailable'));
         return;
       default:
         void handleDetails(message, session).catch(logError);
@@ -292,7 +307,7 @@ function changeTrust(label: string | null): void {
     label === DIFF_LABEL ? diffWindow.repo : label === null ? undefined : windows.get(label)?.repo;
   const repo = front ?? (open.size === 1 ? [...open][0] : undefined);
   if (repo === undefined) {
-    showInfo('Bring the log of the repository to the front, then choose "Change Trust…" again.');
+    showInfo(t('app.changeTrust.noWindow'));
     return;
   }
   trust.ask(repo).catch((error: unknown) => showError(describeError(error, repo)));
@@ -339,6 +354,8 @@ const events = new Channel<HostEvent>((event) => {
 settings
   .load()
   .catch(logError)
-  // The first log is opened with the settings.
+  .then(applyLanguage)
+  .catch(logError)
+  // The first log is opened with the settings and in the language.
   .then(() => invoke('host_attach', { channel: events }))
   .catch(logError);

@@ -3,11 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KNOWN_TOOLS, toolOptions, type KnownTool } from '../../src/core/diffTools';
 import { difftoolFile } from '../../src/core/gitArgs';
 import { GitService } from '../../src/core/gitService';
 import { DEFAULTS, parseSettings } from '../../src/app/settings';
+import { setLanguage } from '../../src/shared/l10n';
 
 type Handler = (args: Record<string, unknown>) => unknown;
 const commands = new Map<string, Handler>();
@@ -54,6 +55,7 @@ beforeEach(() => {
   commands.clear();
   calls.length = 0;
 });
+afterEach(() => setLanguage('en'));
 
 describe('parseSettings', () => {
   it('has a default for everything', () => {
@@ -69,6 +71,14 @@ describe('parseSettings', () => {
       before,
     );
     expect(after).toEqual({ ...before, editorFontFamily: "'Fira Code', Menlo", pageSize: 100 });
+  });
+
+  it('takes only a known language', () => {
+    const before = parseSettings({ language: 'de' });
+    expect(before).toEqual({ ...DEFAULTS, language: 'de' });
+    expect(parseSettings({ language: 'xx' }, before).language).toBe('de');
+    expect(parseSettings({ language: 'auto' }, before).language).toBe('auto');
+    expect(parseSettings({ language: 'constructor' }).language).toBe('auto');
   });
 
   it('can go back to the Git configuration and the default font', () => {
@@ -140,9 +150,10 @@ describe('SettingsWindow', () => {
       onError: (error) => expect.unreachable(String(error)),
     });
     const posted = () => called('view_post').map(({ message }) => message);
-    await window.open('Choose one.');
+    const notice = expect.stringContaining('No external diff tool is configured.') as string;
+    await window.open('settings.noTool');
     expect(posted()).toMatchObject([
-      { type: 'settings', notice: 'Choose one.', settings: DEFAULTS },
+      { type: 'settings', notice, settings: DEFAULTS },
       { type: 'tools', tools: [{ name: 'vscode', filesOnly: true }] },
     ]);
     window.receive({ type: 'change', settings: { fontSize: 14 } });
@@ -150,8 +161,31 @@ describe('SettingsWindow', () => {
     window.receive({ type: 'other', settings: { fontSize: 11 } });
     await vi.waitFor(() => expect(posted()).toHaveLength(4));
     expect(posted().slice(2)).toMatchObject([
-      { notice: 'Choose one.', settings: { fontSize: 14 } },
+      { notice, settings: { fontSize: 14 } },
       { notice: undefined, settings: { fontSize: 14, externalDiffTool: 'vscode' } },
+    ]);
+  });
+
+  it('shows the texts of the host in the language of its page', async () => {
+    gitConfig(['mine']);
+    installed();
+    const window = new SettingsWindow({
+      current: () => DEFAULTS,
+      change: () => undefined,
+      onError: (error) => expect.unreachable(String(error)),
+    });
+    await window.open('settings.noTool');
+    calls.length = 0;
+    setLanguage('de');
+    await window.reloadPage();
+    expect(called('view_load')).toEqual([
+      { label: 'settings', page: 'settings.de.html', title: 'Einstellungen' },
+    ]);
+    window.receive({ type: 'ready' });
+    await vi.waitFor(() => expect(called('view_post')).toHaveLength(2));
+    expect(called('view_post').map(({ message }) => message)).toMatchObject([
+      { notice: expect.stringContaining('Es ist kein externes Diff-Tool konfiguriert.') },
+      { tools: [{ name: 'mine', label: 'mine (in Git definiert)' }] },
     ]);
   });
 });

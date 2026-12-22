@@ -334,7 +334,7 @@ SPEC F19 and F20. "UI" names a test of `test/ui/columns.test.mjs` (real VS Code,
 - [ ] With the real Gravatar: known addresses show their image, unknown ones a generated pattern.
 - [ ] In the app: the images show.
 
-# Iteration 6: Localization (T47)
+# Iteration 6: Localization (T47, T48)
 
 SPEC F21. "UI" names a test of `test/ui/language.test.mjs` (real VS Code; run `npm run test:ui`), "unit" the unit test file. Ticked is what a test proves. For the manual items set `"historian.language": "de"` in the user settings.
 
@@ -353,3 +353,17 @@ SPEC F21. "UI" names a test of `test/ui/language.test.mjs` (real VS Code; run `n
 - [x] No label of the toolbar, the header, the details, the bar and the menus is cut off at 1065 px and 560 px. UI: 'menus, list header and detail area are German and fit into a narrow window'.
 - [ ] With the German language pack of VS Code and `auto`: commands, the view "Repositories" and the settings of Historian are German, and so is the log.
 - [ ] A German screen reader reads the toolbar, the header and the list in German.
+
+## 3. The standalone app
+
+"App" names a test of `test/app/language.test.mjs` (real app on macOS; run `npm run app:test`). For the manual items choose "Deutsch" in "Historian > Settings…".
+
+- [x] Without a choice the app has the language of the system, and English with the dates of the system if there is no translation. App: 'without a choice the app has the language of the system', 'a system in a language without texts gets English…'.
+- [x] With a chosen language the log, "Go to…", "Select…", the settings window, the diff window and the menu bar have it. App: 'with a chosen language every window…'.
+- [x] The question about trust is in the chosen language and starts with the path in a line of its own. App: the same test; unit `appPages.test.ts`.
+- [x] A change in the settings counts at once in the open windows and the menu bar; the filter and the shown diff stay. App: 'a change counts at once…'.
+- [x] An error before the first window is in the chosen language. App: 'an error before the first window…'.
+- [x] A test fails if the settings or diff page has a text of its own, or if a page or Rust uses one that is not in the catalog. Unit: `appPages.test.ts`.
+- [ ] The menu bar on the screen after a change: every menu opens, "Fenster" lists the open windows, `Cmd+,`, `Cmd++` and `Cmd+0` still work.
+- [ ] The native question about trust on the screen: "Vertrauen" trusts, "Nicht vertrauen" does not.
+- [ ] The built app (`npm run app:build`) on a German system with "Same as system": texts, menu bar and the dialog "Git-Repository öffnen" are German.

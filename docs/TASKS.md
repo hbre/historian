@@ -336,7 +336,7 @@ Order: T46, T47, T48. The rules for every text are in DESIGN "Localization", the
 
 Every other text of `src/core/`, `src/vscode/`, `src/extension.ts` and `src/webview/` into the catalog, with the German translation. Constants with texts become functions, sentences made of fragments become whole ones. UI tests in German for menus, a dialog and a confirmation; README, CHANGELOG, ACCEPTANCE.md for iteration 6.
 
-### [ ] T48 Texts of the app
+### [x] T48 Texts of the app
 
 SPEC F21 in the app: language in the settings window, one set of pages per language, quick pick, settings, diff window and host; menu bar, dialogs and messages of `src-tauri/` from the same catalog. The tests of the app run in English on every computer, one of them in German. README, CHANGELOG, ACCEPTANCE.md.
 

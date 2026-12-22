@@ -1,0 +1,155 @@
+//! The menu bar, in the language of the interface. It is built again when the language changes. The
+//! items of the system get texts as well: Tauri has only English ones.
+
+use tauri::menu::{
+    AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
+};
+use tauri::{AppHandle, Wry};
+
+use crate::texts::text;
+use crate::zoom;
+
+pub const CHANGE_TRUST: &str = "change-trust";
+pub const SETTINGS: &str = "settings";
+
+/// Only macOS has a menu of the app; elsewhere its items are in other menus.
+const MACOS: bool = cfg!(target_os = "macos");
+
+fn about(app: &AppHandle) -> tauri::Result<PredefinedMenuItem<Wry>> {
+    let package = app.package_info();
+    let metadata = AboutMetadata {
+        name: Some(package.name.clone()),
+        version: Some(package.version.to_string()),
+        ..Default::default()
+    };
+    PredefinedMenuItem::about(app, Some(text("native.menu.about")), Some(metadata))
+}
+
+fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let separator = || PredefinedMenuItem::separator(app);
+    let submenu = |key| Submenu::new(app, text(key), true);
+    let item = |id, key, keys: Option<&str>| MenuItem::with_id(app, id, text(key), true, keys);
+    let close_window =
+        || PredefinedMenuItem::close_window(app, Some(text("native.menu.closeWindow")));
+    let quit = PredefinedMenuItem::quit(app, Some(text("native.menu.quit")))?;
+    let settings = item(SETTINGS, "native.menu.settings", Some("CmdOrCtrl+,"))?;
+
+    let menu = Menu::new(app)?;
+    if MACOS {
+        menu.append(&Submenu::with_items(
+            app,
+            "Historian",
+            true,
+            &[
+                &about(app)?,
+                &separator()?,
+                &settings,
+                &separator()?,
+                &PredefinedMenuItem::services(app, Some(text("native.menu.services")))?,
+                &separator()?,
+                &PredefinedMenuItem::hide(app, Some(text("native.menu.hide")))?,
+                &PredefinedMenuItem::hide_others(app, Some(text("native.menu.hideOthers")))?,
+                &separator()?,
+                &quit,
+            ],
+        )?)?;
+    }
+
+    let file = submenu("native.menu.file")?;
+    file.append(&close_window()?)?;
+    if !MACOS {
+        file.append(&quit)?;
+    }
+    menu.append(&file)?;
+
+    menu.append(&Submenu::with_items(
+        app,
+        text("native.menu.edit"),
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, Some(text("native.menu.undo")))?,
+            &PredefinedMenuItem::redo(app, Some(text("native.menu.redo")))?,
+            &separator()?,
+            &PredefinedMenuItem::cut(app, Some(text("native.menu.cut")))?,
+            &PredefinedMenuItem::copy(app, Some(text("native.menu.copy")))?,
+            &PredefinedMenuItem::paste(app, Some(text("native.menu.paste")))?,
+            &PredefinedMenuItem::select_all(app, Some(text("native.menu.selectAll")))?,
+        ],
+    )?)?;
+
+    let zoom = |id, key, keys| item(id, key, Some(keys));
+    let view = submenu("native.menu.view")?;
+    view.append_items(&[
+        &zoom(zoom::ACTUAL_SIZE, "native.menu.actualSize", "CmdOrCtrl+0")?,
+        &zoom(zoom::ZOOM_IN, "native.menu.zoomIn", zoom::ZOOM_IN_KEY)?,
+        &zoom(zoom::ZOOM_OUT, "native.menu.zoomOut", "CmdOrCtrl+-")?,
+    ])?;
+    if MACOS {
+        view.append_items(&[
+            &separator()?,
+            &PredefinedMenuItem::fullscreen(app, Some(text("native.menu.fullScreen")))?,
+        ])?;
+    }
+    menu.append(&view)?;
+
+    // What is about the repository of the front window.
+    let repository = submenu("native.menu.repository")?;
+    repository.append(&item(CHANGE_TRUST, "native.menu.changeTrust", None)?)?;
+    if !MACOS {
+        repository.append_items(&[&separator()?, &settings])?;
+        menu.append(&repository)?;
+    }
+
+    // By their IDs, Tauri tells macOS which menus list the windows and have the search field.
+    menu.append(&Submenu::with_id_and_items(
+        app,
+        WINDOW_SUBMENU_ID,
+        text("native.menu.window"),
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, Some(text("native.menu.minimize")))?,
+            &PredefinedMenuItem::maximize(app, Some(text("native.menu.maximize")))?,
+            &separator()?,
+            &close_window()?,
+        ],
+    )?)?;
+    let help = Submenu::with_id(app, HELP_SUBMENU_ID, text("native.menu.help"), true)?;
+    if !MACOS {
+        help.append(&about(app)?)?;
+    }
+    menu.append(&help)?;
+    // Elsewhere before "Window" and "Help", which stay at the end.
+    if MACOS {
+        menu.append(&repository)?;
+    }
+    Ok(menu)
+}
+
+/// Shows the menu bar in the current language.
+pub fn show(app: &AppHandle) -> tauri::Result<()> {
+    let menu = build(app)?;
+    #[cfg(feature = "probe")]
+    crate::probe_native("menu", || labels(&menu.items().unwrap_or_default()).into());
+    app.set_menu(menu).map(|_| ())
+}
+
+/// "Menu > Entry" for every entry that is no separator, for the tests.
+#[cfg(feature = "probe")]
+fn labels(items: &[tauri::menu::MenuItemKind<Wry>]) -> Vec<String> {
+    use tauri::menu::MenuItemKind::{MenuItem, Predefined, Submenu};
+    items
+        .iter()
+        .flat_map(|item| match item {
+            Submenu(menu) => {
+                let title = menu.text().unwrap_or_default();
+                let entries = labels(&menu.items().unwrap_or_default());
+                let entries = entries.iter().map(|entry| format!("{title} > {entry}"));
+                std::iter::once(title.clone()).chain(entries).collect()
+            }
+            MenuItem(item) => vec![item.text().unwrap_or_default()],
+            Predefined(item) => vec![item.text().unwrap_or_default()],
+            _ => vec![],
+        })
+        .filter(|label| !label.is_empty() && !label.ends_with("> "))
+        .collect()
+}

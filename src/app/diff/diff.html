@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="%language%">
   <head>
     <meta charset="UTF-8" />
     <link rel="stylesheet" href="theme.css" />
@@ -9,14 +9,15 @@
   <body>
     <header>
       <span id="path"></span>
-      <button id="previous" type="button" title="Previous change (Shift+F7)">↑</button>
-      <button id="next" type="button" title="Next change (F7)">↓</button>
-      <button id="inline" type="button" aria-pressed="false" title="One column instead of two">
-        Inline
+      <button id="previous" type="button" title="%diffWindow.previous.hint%">↑</button>
+      <button id="next" type="button" title="%diffWindow.next.hint%">↓</button>
+      <button id="inline" type="button" aria-pressed="false" title="%diffWindow.inline.hint%">
+        %diffWindow.inline%
       </button>
     </header>
     <div id="note" hidden></div>
     <main id="editor"></main>
+    <script src="editor.%language%.js"></script>
     <script src="diff.js"></script>
   </body>
 </html>

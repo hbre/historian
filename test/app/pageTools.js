@@ -22,6 +22,8 @@ const probe = (() => {
       new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }),
     );
   return {
+    /** `log`, `diff`, `settings` or `host`, in any language. */
+    page: location.pathname.match(/\w+/)?.[0],
     $,
     sleep,
     until,
@@ -29,7 +31,12 @@ const probe = (() => {
     fire,
     key,
     /** All commits of the list are there. */
-    listLoaded: () => until('list', () => /^\d+ commits?$/.test($('#status')?.textContent ?? '')),
+    listLoaded: () => until('list', () => /^\d+ commits?$/i.test($('#status')?.textContent ?? '')),
+    /** Date and time of the first commit. With relative dates (remembered) they are in the tooltip. */
+    firstDate: () => {
+      const cell = $('.commit-row:not(.working-row) .cell-date');
+      return cell.title || cell.textContent;
+    },
     /** Opens the context menu of a row and chooses an entry. */
     async menu(row, label) {
       fire(row, 'contextmenu');
@@ -40,7 +47,7 @@ const probe = (() => {
     },
     /** Runs `test` in the log window; its result (or error) ends the app. */
     inLog(test) {
-      if (location.pathname !== '/log.html') return;
+      if (probe.page !== 'log') return;
       document.addEventListener('DOMContentLoaded', () => {
         test().then(
           (result) => result !== undefined && send(result, true),

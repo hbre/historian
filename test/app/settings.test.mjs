@@ -50,6 +50,7 @@ test('without a diff tool the settings open, and what is chosen counts everywher
   });
   assert.equal(readFileSync(toolRan, 'utf8'), 'one\ntwo\n');
   assert.deepEqual(JSON.parse(readFileSync(settingsFile, 'utf8')), {
+    language: 'auto',
     theme: darkAtStart ? 'light' : 'dark',
     fontFamily: '',
     fontSize: 15,

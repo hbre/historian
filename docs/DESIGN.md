@@ -916,9 +916,12 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 ### App (T48)
 
 - Setting `language` in `src/app/settings.ts`, with the entries of `LANGUAGES` in the settings window under their own names.
-- `esbuild.app.mjs` writes one set of pages per language (`log.html` in English, `log.<language>.html`, the same for `settings` and `diff`), all with the same scripts. The host opens the page of its language and opens the others again after a change. The CSP stays in `tauri.conf.json`.
-- Rust has no texts of its own except for errors before the host runs: the texts `native.*` of the same catalog are written to `dist-app/native.json` at build time and embedded with the pages. The host only names the language; the question about trust is still worded by Rust, a page cannot change it. Rust replaces `{path}` with the printable path as today and takes English for a language it does not know.
-- The menu bar is built again after a change. The predefined items (Copy, Quit, …) need texts of their own, as Tauri has only English ones. File dialogs of the system follow the system; `CFBundleAllowMixedLocalizations` in `Info.plist` allows that.
+- `src/app/buildPages.ts` runs at build time (`esbuild.app.mjs`) and writes one set of pages per language (`log.html` in English, `log.<language>.html`, the same for `settings` and `diff`), all with the same scripts. `log.html` comes from `buildHtml`; `diff.html` and `settings.html` are templates with `%key%` instead of texts, and an unknown key ends the build. `pageFile` names the page of the current language. The CSP stays in `tauri.conf.json`.
+- **Change:** the host sets the language, names it to Rust (`language_set`) and loads the page of every open window again (`view_load`, which replaces the entry in the history of the window). Each page gets its content after its `ready`, as after a reload: filter, view options and the shown diff stay. The settings window keeps the focus on the choice, and its notice is kept as a key, so it changes too. A question of a page is cancelled, a native dialog keeps its language.
+- Rust has no texts of its own, except for the developer (standard error). The texts `native.*` of the same catalog are written to `dist-app/native.json` and compiled in (`texts.rs`), so `cargo test` needs the pages as well. The host only names the language; the question about trust is still worded by Rust, a page cannot change it. Rust replaces `{path}` with the printable path, in one pass, and takes English for a language it does not know. `git.rs` reports the kind of an error, and `gitRunner.ts` finds the words.
+- The menu bar (`menu.rs`) is built again after a change. The predefined items (Copy, Quit, …) need texts of their own, as Tauri has only English ones; the German ones are those of macOS. A chosen language counts from the start. With `auto` the menu bar is English until the host page is there, because only WebKit knows the language of the system.
+- File dialogs of the system and what macOS adds to the menus follow the system; `CFBundleAllowMixedLocalizations` in `src-tauri/Info.plist` allows that.
+- Monaco has translations of its own (`monaco-editor/esm/vs/nls/lang/`). The build copies the one of the language to `editor.<language>.js`; in a language that it does not have, the editor stays English. The settings window words its own hints for invalid values, because those of WebKit follow the system.
 
 ### Manifest
 
@@ -926,17 +929,18 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 
 ### What stays English, and why
 
-| Text                                                 | Reason                                                                        |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Output of Git (`LC_ALL=C`), also inside our messages | The code evaluates it; it is also easier to look up                           |
-| `Log: <name>` (tab title)                            | `OrphanedLogs` compares it with tabs of another extension host                |
-| "Copy commit info"                                   | The format of `git log`; the same text for every reader                       |
-| `author:`, names and values of settings              | Input, not text                                                               |
-| Assertions (`gitArgs.ts`, parsers), console          | For developers; the interface never leads there                               |
-| `bin/tgit`, `bin/historian`                          | Shell scripts without access to the catalog, used next to Git in the terminal |
-| Date fields (`<input type="date">`)                  | Drawn by the browser; the page cannot choose their language                   |
-| "Cancel" in a question, "OK" of a pick list          | Added by VS Code, in its display language                                     |
-| Messages of a stash (`historian: switch to …`)       | Content of the repository, the same for everybody who works in it             |
+| Text                                                 | Reason                                                                          |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Output of Git (`LC_ALL=C`), also inside our messages | The code evaluates it; it is also easier to look up                             |
+| `Log: <name>` (tab title)                            | `OrphanedLogs` compares it with tabs of another extension host                  |
+| "Copy commit info"                                   | The format of `git log`; the same text for every reader                         |
+| `author:`, names and values of settings              | Input, not text                                                                 |
+| Assertions (`gitArgs.ts`, parsers), console          | For developers; the interface never leads there                                 |
+| `bin/tgit`, `bin/historian`                          | Shell scripts without access to the catalog, used next to Git in the terminal   |
+| Errors of the operating system ("Permission denied") | Node and Rust have them only in English; our sentence around them is translated |
+| Date fields (`<input type="date">`)                  | Drawn by the browser; the page cannot choose their language                     |
+| "Cancel" in a question, "OK" of a pick list          | Added by VS Code, in its display language                                       |
+| Messages of a stash (`historian: switch to …`)       | Content of the repository, the same for everybody who works in it               |
 
 ### Where the texts are
 
@@ -944,8 +948,8 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 - `src/vscode/`: `actionController.ts`, `operationFlows.ts`, `detailController.ts`, `diffService.ts`, `launchService.ts`, `logPanel.ts`, `refPicker.ts`, `trust.ts`, `gitContentProvider.ts`, `repositoryView.ts`.
 - `src/core/` (errors that reach the user): `actionErrors.ts`, `gitActions.ts`, `applyActions.ts`, `resetActions.ts`, `tagActions.ts`, `repository.ts`, `launchRequest.ts`, `exec.ts`, `externalGit.ts`, `gitService.ts`, `logFilter.ts` (`dateRange`).
 - `src/webview/`: `main.ts`, `actionMenu.ts`, `operationBar.ts`, `filterModel.ts`, `displayModel.ts`, `columnHeader.ts`, `detailView.ts`, `detailModel.ts`, `commitList.ts`.
-- `src/app/`: `host/main.ts`, `host/questions.ts`, `host/launch.ts`, `host/diffTools.ts`, `host/gitRunner.ts`, `host/settingsWindow.ts`, `settingsPage/`, `diff/`, `view/quickPick.ts`. `esbuild.app.mjs` only names the reason for the disabled buttons (`data-unavailable="app"`); its sentences are in the catalog (`operation.unavailable.app`), like the refusal of the working tree in the app (`restricted.workingTree.app`).
-- `src-tauri/src/`: `main.rs` (menu), `zoom.rs`, `trust.rs`, `files.rs`, `settings.rs`, `git.rs`.
+- `src/app/`: `host/main.ts`, `host/questions.ts`, `host/launch.ts`, `host/diffTools.ts`, `host/gitRunner.ts`, `host/settingsWindow.ts`, `settingsPage/`, `diff/`, `view/quickPick.ts`. `buildPages.ts` only names the reason for the disabled buttons (`data-unavailable="app"`); its sentences are in the catalog (`operation.unavailable.app`), like the refusal of the working tree in the app (`restricted.workingTree.app`).
+- `src-tauri/src/`: `menu.rs`, `trust.rs`, `files.rs`, `settings.rs`; all through `texts.rs`.
 
 ### German
 
@@ -959,6 +963,7 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 
 - `test/unit/l10n.test.ts`: for every entry of `LANGUAGES` all keys, the same placeholders and exactly the plural forms of the language; `package.nls*.json` against `package.json`; the `enum` against `LANGUAGES`; choice of language and dates; hostile values. The types are checked with `@ts-expect-error` (`npm run typecheck`).
 - `test/ui/language.test.mjs` starts VS Code with `historian.language: de`: texts of the page, menus, operation bar, a pick list and two confirmations, also that nothing is cut off at 1065 and 560 px. It changes the setting while two logs are open, and while a question is open (`app.changeSettings` of the driver). All other tests run in English: a fresh VS Code has no language pack.
+- App: `test/unit/appPages.test.ts` builds the pages in all languages (no text of their own in the templates, no placeholder left) and compares the keys and placeholders in `src-tauri/src/` with the catalog. `test/app/language.test.mjs` starts the real app: language of the system, a chosen one in every window, and a change while a log, a diff and the settings are open. A test build prints the menu bar and the question about trust (`HISTORIAN_PROBE_NATIVE`), which no page can read. `driver.mjs` sets the language of the system for each start (`-AppleLanguages`), so the other tests are in English on every computer.
 
 ## Standalone app (prototype)
 
@@ -975,7 +980,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 | `src/app/settingsPage/` | window `settings`       | Form for the settings; every change counts at once                                     |
 | `src/app/shims/`        | bundle of the host      | Replacements for `node:path`, `node:crypto`, `node:fs/promises`                        |
 
-- `esbuild.app.mjs` builds the pages into `dist-app/`. `log.html` comes from `buildHtml`, so the two views cannot drift apart.
+- `esbuild.app.mjs` builds the pages into `dist-app/`, one set per language ("Localization"). `log.html` comes from `buildHtml`, so the two views cannot drift apart.
 - `gitRunner.ts` implements `Runner`. A stream is read only on request (`git_read`), so the pipe fills up and Git waits, as with `spawn`.
 - Shared modules of the read path use `node:fs/promises`, because a web page has no synchronous file access. The synchronous `node:fs` calls that are left belong to the writing actions; in the app they throw (`shims/unavailable.ts`).
 - Questions of the log view ("Go to…", "Select…") are a quick pick in the window that asked (`LogWindow.quickPick`, `src/app/view/quickPick.ts`), with the entries of `refPicker.ts`. The bridge keeps its messages from the webview bundle. The answer is validated (`quickPickAnswer.ts`); closing or reloading the window cancels.
@@ -996,6 +1001,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 | Key (`settings.json`)                         | Values                                       | Default                   |
 | --------------------------------------------- | -------------------------------------------- | ------------------------- |
+| `language`                                    | `auto` (that of the system), `en`, `de`      | `auto`                    |
 | `theme`                                       | `system`, `light`, `dark`                    | `system`                  |
 | `fontFamily`, `fontSize`                      | CSS font families, 10 to 16                  | system font, 13           |
 | `editorFontFamily`, `editorFontSize`          | CSS font families, 8 to 32                   | system monospace font, 12 |
@@ -1042,7 +1048,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 ### Tests
 
-- Vitest: `test/unit/app.test.ts`, `test/unit/appPath.test.ts`, `test/unit/appQuestions.test.ts`, `test/unit/appSettings.test.ts`, `test/unit/appFiles.test.ts`. Rust: `cargo test` in `src-tauri/`.
+- Vitest: `test/unit/app.test.ts`, `test/unit/appPath.test.ts`, `test/unit/appQuestions.test.ts`, `test/unit/appSettings.test.ts`, `test/unit/appFiles.test.ts`, `test/unit/appPages.test.ts`. Rust: `cargo test` in `src-tauri/`, after `node esbuild.app.mjs`.
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
 - `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`). Their windows must stay visible: WebKit draws nothing in a covered window, so do not run them next to the VS Code tests.
 - `settings.test.mjs` starts without a diff tool, chooses one (a fake) and other settings, and starts again with stored ones. The menu item is not covered: a page cannot use the menu.

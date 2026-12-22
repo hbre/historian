@@ -1,8 +1,16 @@
 // The settings window. Every change counts at once; the host validates, stores and applies it.
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { chooseLanguage, LANGUAGES, setLanguage, t } from '../../shared/l10n';
 import { applyAppearance, withFallback } from '../appearance';
 import type { FromSettings, ToolChoices, ToSettings } from '../messages';
 import { FONT_RE, LIMITS, type Settings } from '../settings';
+
+setLanguage(chooseLanguage('auto', document.documentElement.lang));
+
+/** Set before the page is loaded again in another language, so that the focus stays there. */
+const LANGUAGE_CHANGED = 'historian.languageChanged';
+let languageChanged = sessionStorage.getItem(LANGUAGE_CHANGED) !== null;
+sessionStorage.removeItem(LANGUAGE_CHANGED);
 
 type Field = HTMLInputElement | HTMLSelectElement;
 
@@ -17,6 +25,8 @@ function byId<T extends HTMLElement>(id: string): T {
 const notice = byId<HTMLElement>('notice');
 const toolNote = byId<HTMLElement>('toolNote');
 const toolSelect = byId<HTMLSelectElement>('externalDiffTool');
+const languageSelect = byId<HTMLSelectElement>('language');
+languageSelect.append(...Object.entries(LANGUAGES).map(([tag, { name }]) => new Option(name, tag)));
 /** The ID of each field is the key of its setting. */
 const fields = [...document.querySelectorAll<Field>('input, select')];
 
@@ -34,27 +44,30 @@ function renderTools(): void {
   const selected = settings?.externalDiffTool ?? '';
   const tools = choices?.tools ?? [];
   const chosen = tools.find(({ name }) => name === selected);
+  const configured =
+    choices === undefined
+      ? t('settings.externalDiffTool.git')
+      : choices.configured === undefined
+        ? t('settings.externalDiffTool.git.none')
+        : t('settings.externalDiffTool.git.tool', { tool: choices.configured });
   const options = [
-    new Option(
-      choices === undefined
-        ? 'From the Git configuration'
-        : `From the Git configuration (${choices.configured ?? 'none'})`,
-      '',
-    ),
+    new Option(configured, ''),
     ...tools.map(({ name, label }) => new Option(label, name)),
   ];
   if (selected !== '' && chosen === undefined) {
-    options.push(
-      new Option(choices === undefined ? selected : `${selected} (not found)`, selected),
-    );
+    const label =
+      choices === undefined
+        ? selected
+        : t('settings.externalDiffTool.notFound', { tool: selected });
+    options.push(new Option(label, selected));
   }
   toolSelect.replaceChildren(...options);
   toolSelect.value = selected;
   toolNote.textContent =
     choices?.tools.length === 0
-      ? 'No diff tool was found on this computer.'
+      ? t('settings.externalDiffTool.noneFound')
       : chosen?.filesOnly === true
-        ? 'Compares single files, not entire commits.'
+        ? t('settings.externalDiffTool.filesOnly')
         : '';
 }
 
@@ -81,7 +94,10 @@ function receive(message: ToSettings): void {
   const isNew = notice.hidden && message.notice !== undefined;
   notice.textContent = message.notice ?? '';
   notice.hidden = message.notice === undefined;
-  if (isNew) {
+  if (languageChanged) {
+    languageChanged = false;
+    languageSelect.focus();
+  } else if (isNew) {
     toolSelect.focus();
   }
 }
@@ -93,6 +109,16 @@ function isFontList(text: string): boolean {
   );
 }
 
+/** Why a value cannot be used, in the language of the page; the texts of WebKit follow the system. */
+function problem(field: Field): string {
+  if (field.type === 'text') {
+    return isFontList(field.value) ? '' : t('settings.badFont');
+  }
+  return field instanceof HTMLInputElement && !field.validity.valid
+    ? t('settings.badNumber', { min: field.min, max: field.max })
+    : '';
+}
+
 for (const field of fields) {
   const limits = LIMITS[field.id as keyof typeof LIMITS] as readonly [number, number] | undefined;
   if (field instanceof HTMLInputElement && limits !== undefined) {
@@ -100,10 +126,12 @@ for (const field of fields) {
   }
   // Not only on `change`: that event does not come if the window is closed while a field is edited.
   field.addEventListener('input', () => {
-    if (field.type === 'text') {
-      field.setCustomValidity(isFontList(field.value) ? '' : 'Font names, separated by commas');
-    }
+    field.setCustomValidity('');
+    field.setCustomValidity(problem(field));
     if (field.validity.valid) {
+      if (field === languageSelect) {
+        sessionStorage.setItem(LANGUAGE_CHANGED, 'yes');
+      }
       const value = field.type === 'number' ? Number(field.value) : field.value;
       send({ type: 'change', settings: { [field.id]: value } });
     }

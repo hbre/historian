@@ -130,7 +130,8 @@ export function exitError(
   );
 }
 
-function commandOf(args: readonly string[]): string {
+/** A Git call as the user sees it in an error. */
+export function commandOf(args: readonly string[]): string {
   return `git ${args.join(' ')}`;
 }
 
