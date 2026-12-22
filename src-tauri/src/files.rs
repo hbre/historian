@@ -1,6 +1,7 @@
 //! File access for the host window: only what reading a log needs.
 
-use std::io;
+use std::fs::{File, OpenOptions};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -17,21 +18,63 @@ pub struct Entry {
     is_directory: bool,
 }
 
-/// `None` if there is nothing at this path.
+/// `None` if there is nothing at this path; a file that cannot be reached is an error.
 #[tauri::command]
-pub async fn fs_stat(path: PathBuf) -> Option<Entry> {
-    let data = std::fs::metadata(path).ok()?;
-    Some(Entry {
-        is_file: data.is_file(),
-        is_directory: data.is_dir(),
-    })
+pub async fn fs_stat(path: PathBuf) -> Result<Option<Entry>, String> {
+    stat(&path).map_err(|error| describe(&path, &error))
 }
+
+fn stat(path: &Path) -> io::Result<Option<Entry>> {
+    match std::fs::metadata(path) {
+        Ok(data) => Ok(Some(Entry {
+            is_file: data.is_file(),
+            is_directory: data.is_dir(),
+        })),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn describe(path: &Path, error: &io::Error) -> String {
+    format!("\"{}\" cannot be read: {error}", path.display())
+}
+
+/// Largest file that is read, as `MAX_OUTPUT` in git.rs.
+const MAX_FILE: u64 = 64 * 1024 * 1024;
 
 #[tauri::command]
 pub async fn fs_read(path: PathBuf) -> Result<Response, String> {
-    std::fs::read(path)
+    read(&path, MAX_FILE)
         .map(Response::new)
-        .map_err(|error| error.to_string())
+        .map_err(|error| describe(&path, &error))
+}
+
+/// A repository can contain links to anything: a pipe would block, a device has no end.
+fn read(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let file = open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("it is not a regular file"));
+    }
+    let mut data = Vec::new();
+    // The size of the file can change meanwhile, so the limit is for what is read.
+    file.take(limit + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > limit {
+        return Err(io::Error::other(format!(
+            "it is larger than {} MB",
+            limit / 1024 / 1024
+        )));
+    }
+    Ok(data)
+}
+
+fn open(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    options.open(path)
 }
 
 /// Renamed into place, so that a crash cannot leave half a file.
@@ -87,8 +130,12 @@ pub async fn fs_programs(app: AppHandle, names: Vec<String>) -> Vec<Option<PathB
 pub struct Location {
     /// The nearest existing folder, to ask Git for the repository.
     dir: PathBuf,
-    /// The real path of the target, which need not exist (deleted files).
+    /// The real path of the target, which need not exist (deleted files). A symlink counts as
+    /// itself, because Git tracks the link.
     path: PathBuf,
+    /// The folder a symlink leads to, for a link that is in no repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    linked: Option<PathBuf>,
 }
 
 #[tauri::command]
@@ -97,24 +144,46 @@ pub async fn fs_locate(cwd: PathBuf, target: PathBuf) -> Location {
 }
 
 fn locate(target: &Path) -> Location {
+    // With `/.` or `/` at the end, or as the current folder, a link is followed by the system.
+    let is_link = std::fs::symlink_metadata(target).is_ok_and(|data| data.is_symlink());
+    match (target.parent(), target.file_name()) {
+        (Some(parent), Some(name)) if is_link => {
+            let parent = locate_real(parent);
+            Location {
+                path: parent.path.join(name),
+                dir: parent.dir,
+                linked: target.canonicalize().ok().filter(|path| path.is_dir()),
+            }
+        }
+        _ => locate_real(target),
+    }
+}
+
+fn locate_real(target: &Path) -> Location {
     if let Ok(path) = target.canonicalize() {
         let dir = match path.parent() {
             Some(parent) if !path.is_dir() => parent.to_owned(),
             _ => path.clone(),
         };
-        return Location { dir, path };
+        return Location {
+            dir,
+            path,
+            linked: None,
+        };
     }
     match (target.parent(), target.file_name()) {
         (Some(parent), Some(name)) => {
-            let found = locate(parent);
+            let found = locate_real(parent);
             Location {
                 path: found.path.join(name),
                 dir: found.dir,
+                linked: None,
             }
         }
         _ => Location {
             dir: target.to_owned(),
             path: target.to_owned(),
+            linked: None,
         },
     }
 }
@@ -171,6 +240,7 @@ pub async fn reveal_file(app: AppHandle, path: PathBuf) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_folder::Folder;
 
     #[test]
     #[cfg(unix)]
@@ -206,5 +276,61 @@ mod tests {
             (gone.dir, gone.path),
             (root.clone(), root.join("gone/deep.txt"))
         );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_link_counts_as_itself() {
+        use std::os::unix::fs::symlink;
+        let folder = Folder::new("links");
+        let root = folder.0.canonicalize().unwrap();
+        std::fs::create_dir(root.join("real")).unwrap();
+        symlink("/etc/hosts", root.join("file")).unwrap();
+        symlink("real", root.join("folder")).unwrap();
+        symlink("nowhere", root.join("dangling")).unwrap();
+        for name in ["file", "dangling"] {
+            let found = locate(&root.join(name));
+            assert_eq!((found.dir, found.path), (root.clone(), root.join(name)));
+            assert_eq!(found.linked, None);
+        }
+        let found = locate(&root.join("folder"));
+        assert_eq!(found.path, root.join("folder"));
+        assert_eq!(found.linked, Some(root.join("real")));
+        // The way to a target is followed, and so is a link that is meant as a folder.
+        let gone = locate(&root.join("folder/gone.txt"));
+        assert_eq!(gone.path, root.join("real/gone.txt"));
+        assert_eq!(locate(&root.join("folder/.")).path, root.join("real"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn reads_only_regular_files_up_to_the_limit() {
+        let folder = Folder::new("read");
+        let file = folder.0.join("file");
+        std::fs::write(&file, "12345").unwrap();
+        assert_eq!(read(&file, 5).unwrap(), b"12345");
+        assert!(read(&file, 4).is_err());
+        assert!(read(&folder.0, 5).is_err());
+        let device = folder.0.join("device");
+        std::os::unix::fs::symlink("/dev/zero", &device).unwrap();
+        assert!(read(&device, 5).is_err());
+        let pipe = folder.0.join("pipe");
+        let created = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(created.unwrap().success());
+        // Nobody writes to it, so without O_NONBLOCK this would wait forever.
+        assert!(read(&pipe, 5).is_err());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_missing_file_is_not_an_error_but_an_unreachable_one_is() {
+        let folder = Folder::new("stat");
+        let (file, itself) = (folder.0.join("file"), folder.0.join("itself"));
+        std::fs::write(&file, "").unwrap();
+        std::os::unix::fs::symlink("itself", &itself).unwrap();
+        assert!(stat(&file).unwrap().unwrap().is_file);
+        assert!(stat(&folder.0.join("missing")).unwrap().is_none());
+        assert!(stat(&file.join("below")).unwrap().is_none());
+        assert!(stat(&itself).is_err());
     }
 }

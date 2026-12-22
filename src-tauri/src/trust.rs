@@ -41,11 +41,18 @@ impl TrustStore {
         self.answer(repo) == Some(true)
     }
 
+    /// If the file cannot be written, a "no" still counts until the app ends, a "yes" does not.
     fn set(&self, repo: &Path, trusted: bool) -> io::Result<()> {
         let repo = repo.canonicalize()?;
         let mut answers = self.answers.lock().unwrap();
-        answers.insert(repo, trusted);
-        replace_file(&self.file, &serde_json::to_vec_pretty(&*answers)?)
+        let mut changed = answers.clone();
+        changed.insert(repo.clone(), trusted);
+        if !trusted {
+            answers.insert(repo, false);
+        }
+        replace_file(&self.file, &serde_json::to_vec_pretty(&changed)?)?;
+        *answers = changed;
+        Ok(())
     }
 }
 
@@ -71,7 +78,8 @@ fn ask(app: &AppHandle, repo: &Path) -> bool {
     app.dialog()
         .message(format!(
             "{}\n\nGit can run commands that are configured in a repository, for example filters and \
-             diff tools. Trust it only if you know where it comes from.\n\nWithout trust you can \
+             diff tools. Trust it only if you know where it comes from; the answer is kept for this \
+             folder.\n\nWithout trust you can \
              still see the log and the diffs between commits, but not the changes in the working \
              tree or the external diff.",
             printable(repo)
@@ -113,24 +121,7 @@ pub async fn trust_ask(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// An empty folder of its own, removed at the end.
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new(name: &str) -> Self {
-            let path =
-                std::env::temp_dir().join(format!("historian-{name}-{}", std::process::id()));
-            std::fs::create_dir_all(&path).unwrap();
-            Self(path)
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::test_folder::Folder;
 
     #[test]
     fn remembers_both_answers_and_can_change_them() {
@@ -155,6 +146,22 @@ mod tests {
         assert!(!store.is_trusted(&repo.join("nested")));
         assert!(!store.is_trusted(&folder.0));
         assert!(!store.is_trusted(&folder.0.join("missing")));
+    }
+
+    #[test]
+    fn without_a_stored_answer_only_a_no_counts() {
+        let folder = Folder::new("unwritable");
+        let (config, repo) = (folder.0.join("config"), folder.0.join("repo"));
+        std::fs::create_dir(&repo).unwrap();
+        let store = TrustStore::load(config.join("trust.json"));
+        store.set(&repo, true).unwrap();
+        // A file in place of the folder: nothing can be written there.
+        std::fs::remove_dir_all(&config).unwrap();
+        std::fs::write(&config, "").unwrap();
+        assert!(store.set(&repo, false).is_err());
+        assert!(!store.is_trusted(&repo));
+        assert!(store.set(&repo, true).is_err());
+        assert!(!store.is_trusted(&repo));
     }
 
     #[test]
