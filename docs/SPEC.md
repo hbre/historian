@@ -314,3 +314,41 @@ The sections above stay valid. Everything in this iteration is display only.
 1. After changing widths, hiding a column and closing the view, a new log (also of another repository) looks the same.
 2. Header and rows line up at every width of the view, also with a visible scroll bar.
 3. With "Gravatar images" off, the page contains no image element and requests nothing.
+
+## Iteration 6: Localization
+
+The sections above stay valid. English is the default language, German the first and for now only translation. The texts quoted in this document are the English ones.
+
+### User stories
+
+| ID   | Story                                                                                                            |
+| ---- | ---------------------------------------------------------------------------------------------------------------- |
+| US33 | I use Historian in German if my VS Code is in German; the standalone app follows the language of my system.      |
+| US34 | I choose the language of Historian myself, whatever the language of VS Code or of the system is.                 |
+| US35 | As a contributor, I add another language with new files and an entry in a list, and a test says what is missing. |
+
+### F21 Language
+
+- F21.1 Every text of the interface is translated: toolbar, header, list, detail area, menus, pickers, questions, confirmations, notifications, error messages, tooltips and texts for screen readers. In the app also its settings and diff windows, the menu bar and the native dialogs.
+- F21.2 Setting `historian.language`: `auto` (default), `en`, `de`. `auto` is the display language of VS Code. The app has the same choice in its settings window; there `auto` is the language of the system.
+- F21.3 A language without a translation becomes English. A text that a translation does not have is shown in English.
+- F21.4 A change of the setting counts at once, also in open logs. Filter and view options stay as they are; the list starts at the top without a selection.
+- F21.5 With `auto`, dates and relative times are in the language of the user (that of the system), as before, also if the texts are English. With a chosen language they are in that one, in the regional form the user has set up for it (`en-GB`), if any.
+- F21.6 The names of commands and views and the descriptions of the settings are in the manifest. VS Code translates them itself, so they follow its display language, not `historian.language`.
+- F21.7 Terms of Git stay as they are in German: commit, branch, tag, cherry-pick, reset, revert, merge, rebase, stash, worktree, HEAD, upstream, fetch, push and the like.
+- F21.8 A number and its noun agree ("1 commit", "2 commits") in every language.
+- F21.9 A confirmation says the same in every language: what gets lost, how much of it, and what the button does.
+- F21.10 Not translated: content of the repository, messages of Git itself, the text of "Copy commit info" (the format of `git log`), the tab title `Log: <name>`, the search prefix `author:`, the names of the settings and their values, and the terminal commands `tgit` and `historian`.
+
+### Out of scope (later iterations)
+
+More languages, right-to-left scripts, translated documentation, formatting of numbers (thousands separators).
+
+### Acceptance criteria (iteration 6)
+
+1. With `historian.language` = `de` there is no English text in the log view, its menus and its dialogs, apart from F21.7 and F21.10.
+2. With VS Code in a language without a translation, the texts are English and the dates are in the language of the user.
+3. A change of the setting while a log is open changes its texts without a restart and keeps the filter.
+4. A test fails if a translation lacks a text, a placeholder or a plural form, or if the manifest lacks a language.
+5. Names from the repository appear literally in a translated text, also `<b>`, `{path}` and `$&`.
+6. In the app, the menu bar and the question about trust are in the chosen language.
