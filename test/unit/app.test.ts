@@ -12,6 +12,9 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }));
 
+// As in the bundle of the host (esbuild.app.mjs): `/` on every platform
+vi.mock('node:path', () => import('../../src/app/shims/path'));
+
 const { GitFailed, GitNotFound, NotARepository } = await import('../../src/core/exec');
 const { gitRunner } = await import('../../src/app/host/gitRunner');
 const { needsTrust, RepoTrust } = await import('../../src/app/host/trust');
