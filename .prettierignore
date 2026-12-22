@@ -1,4 +1,7 @@
 dist/
+dist-app/
+src-tauri/target/
+src-tauri/gen/
 out/
 coverage/
 node_modules/

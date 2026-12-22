@@ -1,0 +1,197 @@
+//! Windows and the messages between them.
+//!
+//! The invisible `host` window runs the logic. The visible views (`log-<n>`, `diff`) can only send
+//! messages to it and receive its answers (see `capabilities/`).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::ipc::Channel;
+use tauri::utils::config::BackgroundThrottlingPolicy;
+use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+const HOST: &str = "host";
+
+#[derive(Clone, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum HostEvent {
+    /// Started from the terminal or Finder; also from a second start while the app is running.
+    Launch {
+        cwd: PathBuf,
+        args: Vec<String>,
+    },
+    Message {
+        label: String,
+        message: Value,
+    },
+    Closed {
+        label: String,
+    },
+}
+
+/// A channel to a page, with the messages sent before the page was ready.
+struct Outbox<T> {
+    channel: Option<Channel<T>>,
+    waiting: Vec<T>,
+}
+
+impl<T> Default for Outbox<T> {
+    fn default() -> Self {
+        Self {
+            channel: None,
+            waiting: Vec::new(),
+        }
+    }
+}
+
+impl<T: Serialize + Clone + Send + 'static> Outbox<T> {
+    fn send(&mut self, message: T) {
+        match &self.channel {
+            Some(channel) => {
+                // Fails only if the window is gone.
+                let _ = channel.send(message);
+            }
+            None => self.waiting.push(message),
+        }
+    }
+
+    fn attach(&mut self, channel: Channel<T>) {
+        for message in self.waiting.drain(..) {
+            let _ = channel.send(message);
+        }
+        self.channel = Some(channel);
+    }
+}
+
+#[derive(Default)]
+pub struct Views {
+    host: Mutex<Outbox<HostEvent>>,
+    views: Mutex<HashMap<String, Outbox<Value>>>,
+}
+
+impl Views {
+    pub fn notify_host(&self, event: HostEvent) {
+        self.host.lock().unwrap().send(event);
+    }
+
+    /// Returns whether this was the last view.
+    fn closed(&self, label: &str) -> bool {
+        let empty = {
+            let mut views = self.views.lock().unwrap();
+            views.remove(label);
+            views.is_empty()
+        };
+        self.notify_host(HostEvent::Closed {
+            label: label.to_owned(),
+        });
+        empty
+    }
+}
+
+/// Repository content must not lead a window with a bridge to another site.
+fn is_own_page(url: &Url) -> bool {
+    url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
+}
+
+fn window(app: &AppHandle, label: &str, page: &str) -> tauri::Result<WebviewWindow> {
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .on_navigation(is_own_page)
+        // The host is never visible; without this WebKit may suspend it.
+        .background_throttling(BackgroundThrottlingPolicy::Disabled);
+    if label == HOST {
+        builder = builder.visible(false).skip_taskbar(true);
+    } else {
+        builder = builder
+            .inner_size(1200.0, 800.0)
+            .min_inner_size(600.0, 400.0);
+    }
+    #[cfg(feature = "probe")]
+    if let Some(script) = std::env::var_os("HISTORIAN_PROBE") {
+        builder = builder.initialization_script(std::fs::read_to_string(script)?);
+    }
+    builder.build()
+}
+
+pub fn open_host(app: &AppHandle) -> tauri::Result<()> {
+    window(app, HOST, "host.html").map(|_| ())
+}
+
+#[tauri::command]
+pub fn host_attach(views: State<'_, Views>, channel: Channel<HostEvent>) {
+    views.host.lock().unwrap().attach(channel);
+}
+
+/// Errors of the host page, which has no visible console.
+#[tauri::command]
+pub fn host_log(message: String) {
+    eprintln!("historian: {message}");
+}
+
+/// Opens a view, or brings an open one to the front.
+#[tauri::command]
+pub async fn view_open(
+    app: AppHandle,
+    views: State<'_, Views>,
+    label: String,
+    page: String,
+    title: String,
+) -> Result<(), String> {
+    let open = match app.get_webview_window(&label) {
+        Some(open) => open,
+        None => {
+            views
+                .views
+                .lock()
+                .unwrap()
+                .insert(label.clone(), Outbox::default());
+            let opened = window(&app, &label, &page).map_err(|error| error.to_string())?;
+            let handle = app.clone();
+            opened.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Destroyed)
+                    && handle.state::<Views>().closed(&label)
+                {
+                    handle.exit(0);
+                }
+            });
+            opened
+        }
+    };
+    open.set_title(&title)
+        .and_then(|()| open.unminimize())
+        .and_then(|()| open.set_focus())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn view_post(views: State<'_, Views>, label: String, message: Value) {
+    if let Some(view) = views.views.lock().unwrap().get_mut(&label) {
+        view.send(message);
+    }
+}
+
+#[tauri::command]
+pub fn view_attach(window: WebviewWindow, views: State<'_, Views>, channel: Channel<Value>) {
+    if let Some(view) = views.views.lock().unwrap().get_mut(window.label()) {
+        view.attach(channel);
+    }
+}
+
+/// A message of a view. The label comes from the window, not from the page.
+#[tauri::command]
+pub fn view_send(window: WebviewWindow, views: State<'_, Views>, message: Value) {
+    #[cfg(feature = "probe")]
+    if let Some(line) = message.get("probe") {
+        println!("{line}");
+        if message.get("exit").is_some() {
+            window.app_handle().exit(0);
+        }
+        return;
+    }
+    views.notify_host(HostEvent::Message {
+        label: window.label().to_owned(),
+        message,
+    });
+}

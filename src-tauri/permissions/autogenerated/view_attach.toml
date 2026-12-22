@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-view-attach"
+description = "Enables the view_attach command without any pre-configured scope."
+commands.allow = ["view_attach"]
+
+[[permission]]
+identifier = "deny-view-attach"
+description = "Denies the view_attach command without any pre-configured scope."
+commands.deny = ["view_attach"]

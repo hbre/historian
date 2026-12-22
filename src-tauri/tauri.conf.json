@@ -1,0 +1,25 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Historian",
+  "identifier": "me.henning.historian",
+  "version": "0.1.0",
+  "build": {
+    "beforeBuildCommand": "node esbuild.app.mjs --production",
+    "frontendDist": "../dist-app"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "capabilities": ["host", "views"],
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; worker-src 'self'; connect-src ipc: http://ipc.localhost",
+      "dangerousDisableAssetCspModification": ["style-src"],
+      "freezePrototype": false
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "category": "DeveloperTool",
+    "icon": ["icons/icon.icns", "icons/icon.ico", "icons/128x128.png"]
+  }
+}

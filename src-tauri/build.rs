@@ -1,0 +1,26 @@
+fn main() {
+    // Commands listed here are refused unless a capability of the calling window allows them.
+    let manifest = tauri_build::AppManifest::new().commands(&[
+        "git_run",
+        "git_open",
+        "git_read",
+        "git_stop",
+        "fs_stat",
+        "fs_read",
+        "fs_locate",
+        "host_attach",
+        "host_log",
+        "view_open",
+        "view_post",
+        "view_attach",
+        "view_send",
+        "show_message",
+        "pick_folder",
+        "pick_save_file",
+        "write_picked_file",
+        "copy_text",
+        "reveal_file",
+    ]);
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
+        .expect("failed to run the Tauri build script");
+}
