@@ -30,6 +30,10 @@ pub enum HostEvent {
     Closed {
         label: String,
     },
+    /// Menu item "Change Trust…" while this window had the focus.
+    ChangeTrust {
+        label: String,
+    },
 }
 
 /// A channel to a page, with the messages sent before the page was ready.
@@ -113,6 +117,13 @@ fn window(app: &AppHandle, label: &str, page: &str) -> tauri::Result<WebviewWind
         builder = builder.initialization_script(std::fs::read_to_string(script)?);
     }
     builder.build()
+}
+
+pub fn focused(app: &AppHandle) -> Option<String> {
+    app.webview_windows()
+        .into_values()
+        .find(|window| window.is_focused().unwrap_or(false))
+        .map(|window| window.label().to_owned())
 }
 
 pub fn open_host(app: &AppHandle) -> tauri::Result<()> {

@@ -3,6 +3,7 @@
   "description": "The invisible window that runs the TypeScript logic. Only it may start Git and read files.",
   "windows": ["host"],
   "permissions": [
+    "allow-git-launch",
     "allow-git-run",
     "allow-git-open",
     "allow-git-read",
@@ -10,6 +11,8 @@
     "allow-fs-stat",
     "allow-fs-read",
     "allow-fs-locate",
+    "allow-trust-ask",
+    "allow-trust-get",
     "allow-host-attach",
     "allow-host-log",
     "allow-view-open",

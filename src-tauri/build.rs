@@ -1,6 +1,7 @@
 fn main() {
     // Commands listed here are refused unless a capability of the calling window allows them.
     let manifest = tauri_build::AppManifest::new().commands(&[
+        "git_launch",
         "git_run",
         "git_open",
         "git_read",
@@ -8,6 +9,8 @@ fn main() {
         "fs_stat",
         "fs_read",
         "fs_locate",
+        "trust_ask",
+        "trust_get",
         "host_attach",
         "host_log",
         "view_open",

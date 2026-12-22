@@ -4,15 +4,20 @@
 
 mod files;
 mod git;
+mod trust;
 mod views;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use trust::TrustStore;
 use views::{HostEvent, Views};
+
+const CHANGE_TRUST: &str = "change-trust";
 
 #[tauri::command]
 fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
@@ -43,19 +48,58 @@ fn launch(app: &AppHandle, args: Vec<String>, cwd: PathBuf) {
     });
 }
 
+/// The default menu and what is about the repository of the front window.
+fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::default(app)?;
+    let trust = MenuItem::with_id(app, CHANGE_TRUST, "Change Trust…", true, None::<&str>)?;
+    menu.append(&Submenu::with_items(app, "Repository", true, &[&trust])?)?;
+    Ok(menu)
+}
+
+fn trust_file(app: &AppHandle) -> tauri::Result<PathBuf> {
+    #[cfg(feature = "probe")]
+    if let Some(file) = std::env::var_os("HISTORIAN_PROBE_TRUST_FILE") {
+        return Ok(file.into());
+    }
+    Ok(app.path().app_config_dir()?.join("trust.json"))
+}
+
+/// Finder starts apps with a short `PATH`; diff tools are usually in one of these folders. At the
+/// end, so that they never replace a program that was found before.
+#[cfg(target_os = "macos")]
+fn extend_path() {
+    let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    for folder in ["/opt/homebrew/bin", "/usr/local/bin"] {
+        if !folders.iter().any(|known| known.as_os_str() == folder) {
+            folders.push(folder.into());
+        }
+    }
+    if let Ok(path) = std::env::join_paths(folders) {
+        std::env::set_var("PATH", path);
+    }
+}
+
 fn main() {
-    tauri::Builder::default()
-        // Must be the first plugin: a second start hands its arguments over and ends.
-        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            launch(app, args, cwd.into());
-        }))
+    // Before any thread is started.
+    #[cfg(target_os = "macos")]
+    extend_path();
+    let builder = tauri::Builder::default();
+    // Must be the first plugin: a second start hands its arguments over and ends. A test build
+    // must not end up in the app that the user has open.
+    #[cfg(not(feature = "probe"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+        launch(app, args, cwd.into());
+    }));
+    builder
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Views::default())
         .manage(files::PickedFile::default())
-        .manage(Arc::new(git::Processes::default()))
         .invoke_handler(tauri::generate_handler![
+            git::git_launch,
             git::git_run,
             git::git_open,
             git::git_read,
@@ -67,6 +111,8 @@ fn main() {
             files::pick_save_file,
             files::write_picked_file,
             files::reveal_file,
+            trust::trust_ask,
+            trust::trust_get,
             views::host_attach,
             views::host_log,
             views::view_open,
@@ -76,7 +122,19 @@ fn main() {
             copy_text,
             show_message,
         ])
+        .menu(menu)
+        .on_menu_event(|app, event| {
+            if event.id() == CHANGE_TRUST {
+                if let Some(label) = views::focused(app) {
+                    app.state::<Views>()
+                        .notify_host(HostEvent::ChangeTrust { label });
+                }
+            }
+        })
         .setup(|app| {
+            let trust = Arc::new(TrustStore::load(trust_file(app.handle())?));
+            app.manage(Arc::new(git::Processes::new(Arc::clone(&trust))));
+            app.manage(trust);
             let cwd = std::env::current_dir().unwrap_or_default();
             launch(app.handle(), std::env::args().collect(), cwd);
             views::open_host(app.handle())?;

@@ -1,8 +1,9 @@
 //! Runs `git` for the host window: the Rust half of `src/app/host/gitRunner.ts`, which implements
 //! the `Runner` of `src/core/exec.ts`. No shell; arguments are passed on as an array.
 //!
-//! The prototype trusts no repository, so every call gets the environment of Restricted Mode
-//! (`src/vscode/trust.ts`): Git must not fetch missing objects of a partial clone.
+//! In a repository that the user does not trust, a call gets the environment of Restricted Mode
+//! (`src/vscode/trust.ts`): Git must not fetch missing objects of a partial clone. External diff
+//! tools are refused there.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
@@ -15,6 +16,8 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::State;
+
+use crate::trust::TrustStore;
 
 /// Output limit of `git_run`, as `MAX_BUFFER_BYTES` in exec.ts.
 const MAX_OUTPUT: u64 = 64 * 1024 * 1024;
@@ -29,7 +32,39 @@ pub enum GitError {
     Aborted,
     Timeout,
     Limit,
-    Failed { code: Option<i32>, stderr: String },
+    /// `git_launch` in a repository that the user does not trust.
+    Untrusted,
+    Failed {
+        code: Option<i32>,
+        stderr: String,
+    },
+}
+
+/// `git <args>` without the inherited variables that would redirect it to another repository.
+fn git_command(args: &[String], cwd: &str) -> Command {
+    let mut command = Command::new("git");
+    command
+        .args(args)
+        .current_dir(cwd)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    // A group of its own, so that `terminate` also reaches the children of Git, which would
+    // otherwise keep the pipes open.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    command
+}
+
+fn start_error(error: std::io::Error) -> GitError {
+    match error.kind() {
+        ErrorKind::NotFound => GitError::NotFound,
+        _ => GitError::Failed {
+            code: None,
+            stderr: error.to_string(),
+        },
+    }
 }
 
 struct Process {
@@ -42,37 +77,28 @@ struct Process {
 }
 
 impl Process {
-    fn spawn(args: &[String], cwd: &str, input: Option<String>) -> Result<Self, GitError> {
+    fn spawn(
+        args: &[String],
+        cwd: &str,
+        input: Option<String>,
+        trusted: bool,
+    ) -> Result<Self, GitError> {
         if !Path::new(cwd).is_dir() {
             return Err(GitError::MissingDirectory);
         }
-        let mut command = Command::new("git");
-        // A group of its own, so that `terminate` also reaches the children of Git, which would
-        // otherwise keep the pipes open.
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut command = git_command(args, cwd);
+        command.env("LC_ALL", "C").env("GIT_OPTIONAL_LOCKS", "0");
+        if !trusted {
+            command
+                .env("GIT_NO_LAZY_FETCH", "1")
+                .env("GIT_ALLOW_PROTOCOL", "");
+        }
         let mut child = command
-            .args(args)
-            .current_dir(cwd)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            .env("LC_ALL", "C")
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_NO_LAZY_FETCH", "1")
-            .env("GIT_ALLOW_PROTOCOL", "")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|error| match error.kind() {
-                ErrorKind::NotFound => GitError::NotFound,
-                _ => GitError::Failed {
-                    code: None,
-                    stderr: error.to_string(),
-                },
-            })?;
+            .map_err(start_error)?;
 
         let mut stdin = child.stdin.take().expect("stdin is piped");
         if let Some(input) = input {
@@ -217,8 +243,8 @@ fn terminate(child: &mut Child) {
 }
 
 /// The running Git processes, by the ID that the host window gave them.
-#[derive(Default)]
 pub struct Processes {
+    trust: Arc<TrustStore>,
     state: Mutex<ProcessTable>,
 }
 
@@ -230,6 +256,13 @@ struct ProcessTable {
 }
 
 impl Processes {
+    pub fn new(trust: Arc<TrustStore>) -> Self {
+        Self {
+            trust,
+            state: Mutex::default(),
+        }
+    }
+
     fn start(
         &self,
         id: u64,
@@ -237,7 +270,8 @@ impl Processes {
         cwd: &str,
         input: Option<String>,
     ) -> Result<Arc<Process>, GitError> {
-        let process = Arc::new(Process::spawn(args, cwd, input)?);
+        let trusted = self.trust.is_trusted(Path::new(cwd));
+        let process = Arc::new(Process::spawn(args, cwd, input, trusted)?);
         let mut state = self.state.lock().unwrap();
         if state.cancelled.remove(&id) {
             process.stop(GitError::Aborted);
@@ -341,6 +375,44 @@ pub fn git_stop(processes: State<'_, Arc<Processes>>, id: u64) {
     processes.stop(id);
 }
 
+/// Starts a Git command that opens a window of its own (`git difftool`) and waits for its end.
+/// No timeout; it keeps running if the app ends.
+#[tauri::command]
+pub async fn git_launch(
+    trust: State<'_, Arc<TrustStore>>,
+    args: Vec<String>,
+    cwd: String,
+) -> Result<(), GitError> {
+    if !trust.is_trusted(Path::new(&cwd)) {
+        return Err(GitError::Untrusted);
+    }
+    blocking(move || launch(&args, &cwd)).await
+}
+
+fn launch(args: &[String], cwd: &str) -> Result<(), GitError> {
+    let mut child = git_command(args, cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(start_error)?;
+    let mut tail = Vec::new();
+    let mut chunk = [0; 4096];
+    let mut errors = child.stderr.take().expect("stderr is piped");
+    while let Ok(count @ 1..) = errors.read(&mut chunk) {
+        tail.extend_from_slice(&chunk[..count]);
+        tail.drain(..tail.len().saturating_sub(STDERR_LIMIT));
+    }
+    let status = child.wait().map_err(io_error)?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(GitError::Failed {
+        code: status.code(),
+        stderr: String::from_utf8_lossy(&tail).trim().to_owned(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,7 +428,7 @@ mod tests {
     }
 
     fn start(list: &[String]) -> Result<Arc<Process>, GitError> {
-        Process::spawn(list, "/", None).map(Arc::new)
+        Process::spawn(list, "/", None, false).map(Arc::new)
     }
 
     #[test]
@@ -380,7 +452,7 @@ mod tests {
 
     #[test]
     fn reports_a_missing_directory() {
-        let error = Process::spawn(&args(&["--version"]), "/does/not/exist", None).err();
+        let error = Process::spawn(&args(&["--version"]), "/does/not/exist", None, false).err();
         assert_eq!(error, Some(GitError::MissingDirectory));
     }
 
@@ -388,10 +460,38 @@ mod tests {
     fn passes_input_and_reads_records() {
         let input = "a\0b\0c\0".to_owned();
         let list = args(&["-c", "alias.echo=!cat", "echo"]);
-        let process = Process::spawn(&list, "/", Some(input)).unwrap();
+        let process = Process::spawn(&list, "/", Some(input), false).unwrap();
         assert_eq!(process.read_records(2).unwrap(), b"a\0b\0");
         assert_eq!(process.read_records(2).unwrap(), b"c\0");
         assert_eq!(process.read_records(2).unwrap(), b"");
+    }
+
+    #[test]
+    fn only_a_trusted_repository_may_use_the_network() {
+        let list = args(&[
+            "-c",
+            "alias.print=!echo \"[$GIT_ALLOW_PROTOCOL-]$GIT_NO_LAZY_FETCH\"",
+            "print",
+        ]);
+        let output = |trusted| {
+            let process = Process::spawn(&list, "/", None, trusted).unwrap();
+            String::from_utf8(process.read_all().unwrap()).unwrap()
+        };
+        assert_eq!(output(false).trim(), "[-]1");
+        assert_eq!(output(true).trim(), "[-]");
+    }
+
+    #[test]
+    fn a_launched_command_reports_its_error() {
+        assert_eq!(launch(&args(&["--version"]), "/"), Ok(()));
+        let error = launch(
+            &args(&["-c", "alias.bad=!echo oops >&2; exit 3", "bad"]),
+            "/",
+        );
+        let GitError::Failed { stderr, .. } = error.unwrap_err() else {
+            panic!("expected an exit code");
+        };
+        assert!(stderr.contains("oops"));
     }
 
     #[test]
@@ -411,7 +511,8 @@ mod tests {
 
     #[test]
     fn stop_can_overtake_the_start() {
-        let processes = Processes::default();
+        let trust = TrustStore::load("/does/not/exist".into());
+        let processes = Processes::new(Arc::new(trust));
         processes.stop(7);
         let error = processes.start(7, &endless(), "/", None).err();
         assert_eq!(error, Some(GitError::Aborted));
