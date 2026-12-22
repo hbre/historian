@@ -11,7 +11,7 @@ import { gitRunner } from './gitRunner';
 interface Location {
   dir: string;
   path: string;
-  /** The folder that `path`, a symlink, leads to. */
+  /** Where `path`, a symlink, leads. */
   linked?: string;
 }
 
@@ -29,7 +29,8 @@ export async function resolveTarget(cwd: string, target: string): Promise<Launch
     return await requestIn(dir, path);
   } catch (error) {
     if (error instanceof NotARepository && linked !== undefined) {
-      return requestIn(linked, linked);
+      const real = await locate(dir, linked);
+      return requestIn(real.dir, real.path);
     }
     throw error;
   }

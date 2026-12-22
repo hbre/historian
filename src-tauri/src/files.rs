@@ -133,7 +133,7 @@ pub struct Location {
     /// The real path of the target, which need not exist (deleted files). A symlink counts as
     /// itself, because Git tracks the link.
     path: PathBuf,
-    /// The folder a symlink leads to, for a link that is in no repository.
+    /// Where a symlink leads, for a link that is in no repository.
     #[serde(skip_serializing_if = "Option::is_none")]
     linked: Option<PathBuf>,
 }
@@ -152,7 +152,7 @@ fn locate(target: &Path) -> Location {
             Location {
                 path: parent.path.join(name),
                 dir: parent.dir,
-                linked: target.canonicalize().ok().filter(|path| path.is_dir()),
+                linked: target.canonicalize().ok(),
             }
         }
         _ => locate_real(target),
@@ -288,10 +288,11 @@ mod tests {
         symlink("/etc/hosts", root.join("file")).unwrap();
         symlink("real", root.join("folder")).unwrap();
         symlink("nowhere", root.join("dangling")).unwrap();
-        for name in ["file", "dangling"] {
+        let hosts = Path::new("/etc/hosts").canonicalize().unwrap();
+        for (name, linked) in [("file", Some(hosts)), ("dangling", None)] {
             let found = locate(&root.join(name));
             assert_eq!((found.dir, found.path), (root.clone(), root.join(name)));
-            assert_eq!(found.linked, None);
+            assert_eq!(found.linked, linked);
         }
         let found = locate(&root.join("folder"));
         assert_eq!(found.path, root.join("folder"));

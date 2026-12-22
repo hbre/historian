@@ -829,7 +829,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - `view_open` runs one at a time: Tauri knows a window only after it was created, and two calls for one label would create two.
 - `src/app/host/diffWindow.ts`: the newest request wins, also if an older one takes longer to read. The page gets its content after its `ready`, so it is there again after a reload.
 - `fs_read` reads only regular files up to 64 MB: a repository can contain links to pipes and devices. `fs_stat` answers "missing" only for what is missing; other errors are shown.
-- A path given at the start may be a symlink; it counts as itself, unless only its destination is in a repository (`locateTarget` does the same in the extension).
+- A path given at the start may be a symlink; it counts as itself, unless only its destination is in a repository (`locateTarget` in the extension follows only links to folders).
 
 ### Settings of the app
 

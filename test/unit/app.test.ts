@@ -172,14 +172,17 @@ describe('launch', () => {
   });
 
   it('takes a link as itself, unless only its destination is in a repository', async () => {
-    commands.set('fs_locate', ({ cwd, target }) =>
-      target === '/home/link'
-        ? { dir: '/home', path: '/home/link', linked: '/real/repo/src' }
-        : target === '/real/repo/tracked'
-          ? { dir: '/real/repo', path: '/real/repo/tracked', linked: '/elsewhere' }
-          : { dir: cwd, path: target },
-    );
+    const found: Record<string, unknown> = {
+      '/home/link': { dir: '/home', path: '/home/link', linked: '/real/repo/src' },
+      '/home/.zshrc': { dir: '/home', path: '/home/.zshrc', linked: '/real/repo/zshrc' },
+      '/real/repo/tracked': { dir: '/real/repo', path: '/real/repo/tracked', linked: '/other' },
+      '/real/repo/src': { dir: '/real/repo/src', path: '/real/repo/src' },
+      '/real/repo/zshrc': { dir: '/real/repo', path: '/real/repo/zshrc' },
+      '/real/repo': { dir: '/real/repo', path: '/real/repo' },
+    };
+    commands.set('fs_locate', ({ target }) => found[target as string]);
     expect(await resolveTarget('/', '/home/link')).toEqual({ repo: '/real/repo', path: 'src' });
+    expect(await resolveTarget('/', '/home/.zshrc')).toEqual({ repo: '/real/repo', path: 'zshrc' });
     expect(await resolveTarget('/', '/real/repo/tracked')).toEqual({
       repo: '/real/repo',
       path: 'tracked',
