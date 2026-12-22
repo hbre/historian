@@ -25,6 +25,9 @@ beforeEach(() => {
 });
 after(remove);
 
+// The language of the system can only be set there, and the menu bar is that of macOS.
+const MACOS = { skip: process.platform !== 'darwin' };
+
 const ENGLISH_MENU = [
   'Historian',
   'Historian > About Historian',
@@ -86,7 +89,7 @@ const GERMAN_MENU = [
   'Repository > Vertrauen ändern…',
 ];
 
-test('without a choice the app has the language of the system', async () => {
+test('without a choice the app has the language of the system', MACOS, async () => {
   const german = await start({ script: 'languageStartProbe.js', system: 'de-AT' });
   assert.equal(german.language, 'de');
   assert.equal(german.refresh, 'Aktualisieren');
@@ -95,7 +98,7 @@ test('without a choice the app has the language of the system', async () => {
   assert.equal(german['trust.de'][0], 'Diesem Repository vertrauen?');
 });
 
-test('a system in a language without texts gets English, with its own dates', async () => {
+test('a system in a language without texts gets English, with its own dates', MACOS, async () => {
   const french = await start({ script: 'languageStartProbe.js', system: 'fr' });
   assert.equal(french.language, 'en');
   assert.equal(french.refresh, 'Refresh');
@@ -104,68 +107,72 @@ test('a system in a language without texts gets English, with its own dates', as
   assert.equal(french['menu.de'], undefined);
 });
 
-test('with a chosen language every window, the menu bar and the dialogs have it', async () => {
-  writeFileSync(settingsFile, JSON.stringify({ language: 'de' }));
-  const result = await start({ script: 'languageProbe.js' });
-  // From the start, not only when the host page is there.
-  assert.equal(result['menu.en'], undefined);
-  assert.deepEqual(result['menu.de'], GERMAN_MENU);
-  const [title, message, yes, no] = result['trust.de'];
-  assert.deepEqual(
-    [title, yes, no],
-    ['Diesem Repository vertrauen?', 'Vertrauen', 'Nicht vertrauen'],
-  );
-  assert.ok(message.includes('/repo\n\nGit kann Befehle ausführen'), message);
-  assert.deepEqual(result.log, {
-    language: 'de',
-    refresh: 'Aktualisieren',
-    status: '2 Commits',
-    goTo: [
-      'Zu einem Commit gehen',
-      'Hash, Branch, Tag oder HEAD',
-      'Zu diesem Commit gehen',
-      '0 ausgewählt',
-      'Abbrechen',
-      'OK',
-    ],
-    select: [
-      'Log dieser Branches und Tags anzeigen',
-      'Branches und Tags filtern',
-      'Keine passenden Einträge',
-      '0 ausgewählt',
-      'Abbrechen',
-      'OK',
-    ],
-  });
-  assert.deepEqual(result.settings, {
-    language: 'de',
-    languages: ['Wie im System', 'English', 'Deutsch'],
-    title: 'Einstellungen',
-    legends: ['Darstellung', 'Diff', 'Log'],
-    labels: [
-      'Sprache',
-      'Farbschema',
-      'Schrift',
-      'Schriftgröße',
-      'Code-Schrift',
-      'Größe der Code-Schrift',
-      'Doppelklick öffnet',
-      'Externes Diff-Tool',
-      'Commits pro Block',
-    ],
-    notice:
-      'Es ist kein externes Diff-Tool konfiguriert. Unten eines auswählen und dann den Diff erneut öffnen.',
-    gitTool: 'Aus der Git-Konfiguration (keines)',
-    placeholder: 'Systemschrift',
-    problem: 'Eine ganze Zahl von 10 bis 16',
-    overflow: false,
-  });
-  assert.deepEqual(result.diff, {
-    inline: 'Inline',
-    next: 'Nächste Änderung (F7)',
-    editor: 'Editor',
-  });
-});
+test(
+  'with a chosen language every window, the menu bar and the dialogs have it',
+  MACOS,
+  async () => {
+    writeFileSync(settingsFile, JSON.stringify({ language: 'de' }));
+    const result = await start({ script: 'languageProbe.js' });
+    // From the start, not only when the host page is there.
+    assert.equal(result['menu.en'], undefined);
+    assert.deepEqual(result['menu.de'], GERMAN_MENU);
+    const [title, message, yes, no] = result['trust.de'];
+    assert.deepEqual(
+      [title, yes, no],
+      ['Diesem Repository vertrauen?', 'Vertrauen', 'Nicht vertrauen'],
+    );
+    assert.ok(message.includes('/repo\n\nGit kann Befehle ausführen'), message);
+    assert.deepEqual(result.log, {
+      language: 'de',
+      refresh: 'Aktualisieren',
+      status: '2 Commits',
+      goTo: [
+        'Zu einem Commit gehen',
+        'Hash, Branch, Tag oder HEAD',
+        'Zu diesem Commit gehen',
+        '0 ausgewählt',
+        'Abbrechen',
+        'OK',
+      ],
+      select: [
+        'Log dieser Branches und Tags anzeigen',
+        'Branches und Tags filtern',
+        'Keine passenden Einträge',
+        '0 ausgewählt',
+        'Abbrechen',
+        'OK',
+      ],
+    });
+    assert.deepEqual(result.settings, {
+      language: 'de',
+      languages: ['Wie im System', 'English', 'Deutsch'],
+      title: 'Einstellungen',
+      legends: ['Darstellung', 'Diff', 'Log'],
+      labels: [
+        'Sprache',
+        'Farbschema',
+        'Schrift',
+        'Schriftgröße',
+        'Code-Schrift',
+        'Größe der Code-Schrift',
+        'Doppelklick öffnet',
+        'Externes Diff-Tool',
+        'Commits pro Block',
+      ],
+      notice:
+        'Es ist kein externes Diff-Tool konfiguriert. Unten eines auswählen und dann den Diff erneut öffnen.',
+      gitTool: 'Aus der Git-Konfiguration (keines)',
+      placeholder: 'Systemschrift',
+      problem: 'Eine ganze Zahl von 10 bis 16',
+      overflow: false,
+    });
+    assert.deepEqual(result.diff, {
+      inline: 'Inline',
+      next: 'Nächste Änderung (F7)',
+      editor: 'Editor',
+    });
+  },
+);
 
 test('an error before the first window is in the chosen language', async () => {
   writeFileSync(settingsFile, JSON.stringify({ language: 'de' }));
@@ -175,22 +182,26 @@ test('an error before the first window is in the chosen language', async () => {
   assert.equal(message, `„${outside}“ liegt nicht in einem Git-Repository.`);
 });
 
-test('a change counts at once in all windows, the menu bar and the stored settings', async () => {
-  const result = await start({ script: 'languageChangeProbe.js' });
-  assert.deepEqual(result['menu.en'], ENGLISH_MENU);
-  assert.deepEqual(result['menu.de'], GERMAN_MENU);
-  assert.deepEqual(result.log, {
-    search: 'two',
-    status: '1 Commit',
-    refresh: 'Aktualisieren',
-    germanDate: true,
-  });
-  assert.deepEqual(result.diff, { path: 'a.txt', inline: 'Inline' });
-  assert.deepEqual(result.settings, {
-    language: 'de',
-    focus: 'language',
-    notice:
-      'Es ist kein externes Diff-Tool konfiguriert. Unten eines auswählen und dann den Diff erneut öffnen.',
-  });
-  assert.equal(JSON.parse(readFileSync(settingsFile, 'utf8')).language, 'de');
-});
+test(
+  'a change counts at once in all windows, the menu bar and the stored settings',
+  MACOS,
+  async () => {
+    const result = await start({ script: 'languageChangeProbe.js' });
+    assert.deepEqual(result['menu.en'], ENGLISH_MENU);
+    assert.deepEqual(result['menu.de'], GERMAN_MENU);
+    assert.deepEqual(result.log, {
+      search: 'two',
+      status: '1 Commit',
+      refresh: 'Aktualisieren',
+      germanDate: true,
+    });
+    assert.deepEqual(result.diff, { path: 'a.txt', inline: 'Inline' });
+    assert.deepEqual(result.settings, {
+      language: 'de',
+      focus: 'language',
+      notice:
+        'Es ist kein externes Diff-Tool konfiguriert. Unten eines auswählen und dann den Diff erneut öffnen.',
+    });
+    assert.equal(JSON.parse(readFileSync(settingsFile, 'utf8')).language, 'de');
+  },
+);

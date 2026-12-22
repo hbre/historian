@@ -334,7 +334,7 @@ SPEC F19 and F20. "UI" names a test of `test/ui/columns.test.mjs` (real VS Code,
 - [ ] With the real Gravatar: known addresses show their image, unknown ones a generated pattern.
 - [ ] In the app: the images show.
 
-# Iteration 6: Localization (T47, T48)
+# Iteration 6: Localization (T52, T53)
 
 SPEC F21. "UI" names a test of `test/ui/language.test.mjs` (real VS Code; run `npm run test:ui`), "unit" the unit test file. Ticked is what a test proves. For the manual items set `"historian.language": "de"` in the user settings.
 

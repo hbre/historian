@@ -84,7 +84,7 @@ src/
     columnHeader.ts          header row: titles, borders, widths (T45)
     displayModel.ts          pure helpers: display menu entries, widths, relative dates (T45)
     avatar.ts                Gravatar images (T45)
-    dates.ts                 date and relative time in the language of the user (T46)
+    dates.ts                 date and relative time in the language of the user (T51)
     listModel.ts             pure helpers: virtualization window, load trigger, keys, ref classes (T09)
     graphRenderer.ts
     detailView.ts
@@ -914,7 +914,7 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 
 `buildHtml` writes the static texts in the current language and `<html lang>`; screen readers and hyphenation depend on it. `main.ts` reads it before anything else, so one bundle has all languages (about 35 to 40 KB each, in every bundle that shows a text; if more languages follow, split the catalog, because the log page needs only a part of it) and no text travels in a message, except those that the host creates (errors).
 
-### App (T48)
+### App (T53)
 
 - Setting `language` in `src/app/settings.ts`, with the entries of `LANGUAGES` in the settings window under their own names.
 - `src/app/buildPages.ts` runs at build time (`esbuild.app.mjs`) and writes one set of pages per language (`log.html` in English, `log.<language>.html`, the same for `settings` and `diff`), all with the same scripts. `log.html` comes from `buildHtml`; `diff.html` and `settings.html` are templates with `%key%` instead of texts, and an unknown key ends the build. `pageFile` names the page of the current language. The CSP stays in `tauri.conf.json`.
@@ -937,7 +937,7 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 | "Copy commit info"                                   | The format of `git log`; the same text for every reader                         |
 | `author:`, names and values of settings              | Input, not text                                                                 |
 | Assertions (`gitArgs.ts`, parsers), console          | For developers; the interface never leads there                                 |
-| `bin/tgit`, `bin/historian`                          | Shell scripts without access to the catalog, used next to Git in the terminal   |
+| `bin/tgit`, `bin/historian`, `hist.exe`              | Commands of the terminal without access to the catalog, used next to Git        |
 | Errors of the operating system ("Permission denied") | Node and Rust have them only in English; our sentence around them is translated |
 | Date fields (`<input type="date">`)                  | Drawn by the browser; the page cannot choose their language                     |
 | "Cancel" in a question, "OK" of a pick list          | Added by VS Code, in its display language                                       |

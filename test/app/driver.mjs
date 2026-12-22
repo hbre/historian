@@ -46,7 +46,8 @@ export async function runApp({ folder, args, script, trust, cwd, system = 'en', 
     page,
     ['pageTools.js', script].map((name) => readFileSync(resolve('test/app', name))).join('\n'),
   );
-  const { stdout } = await promisify(execFile)(APP, [...args, '-AppleLanguages', `(${system})`], {
+  const language = process.platform === 'darwin' ? ['-AppleLanguages', `(${system})`] : [];
+  const { stdout } = await promisify(execFile)(APP, [...args, ...language], {
     timeout: 60_000,
     cwd,
     env: {
