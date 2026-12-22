@@ -32,7 +32,17 @@ ln -s "$PWD/historian/bin/tgit" ~/.local/bin/tgit
 
 ### Standalone app (prototype)
 
-Historian also runs without VS Code, in windows of its own. The prototype shows the log and diffs but does not change the repository yet. It is built from source (macOS, needs [Rust](https://rustup.rs)) and started with `historian` or, shorter, `hist`:
+Historian also runs without VS Code, in windows of its own. The prototype shows the log and diffs but does not change the repository yet. It needs macOS 14 or newer.
+
+Download the `.dmg` from the [releases](https://github.com/hbre/historian/releases) whose tag starts with `app-v` and drag Historian to Applications. The app is not notarized by Apple yet, so macOS blocks it at the first start. To allow it, choose "Open Anyway" in System Settings > Privacy & Security, or remove the download mark. The links add the commands `historian` and, shorter, `hist`:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Historian.app
+ln -s /Applications/Historian.app/Contents/Resources/historian ~/.local/bin/historian
+ln -s /Applications/Historian.app/Contents/Resources/historian ~/.local/bin/hist
+```
+
+Or build it from source (needs [Rust](https://rustup.rs)):
 
 ```bash
 npm ci && npm run app:build

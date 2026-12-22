@@ -327,3 +327,7 @@ Quick pick for "Go to…" and "Select…" of the branch filter, in the window th
 ### [x] T40 Settings of the app, with the external diff tool
 
 Settings window: color theme, fonts, default diff, external diff tool, commits per block (DESIGN "Standalone app"). It replaces the hint "No external diff tool is configured" and offers the installed tools (for example Beyond Compare, VS Code).
+
+### [x] T41 Release of the app
+
+Universal `.dmg` in a GitHub release for tags `app-v<version>`, `bin/historian` in the bundle, signature and notarization as soon as the secrets exist (PUBLISHING.md).

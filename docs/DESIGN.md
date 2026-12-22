@@ -822,7 +822,8 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - Questions of the log view ("Go to…", "Select…") are a quick pick in the window that asked (`LogWindow.quickPick`, `src/app/view/quickPick.ts`), with the entries of `refPicker.ts`. The bridge keeps its messages from the webview bundle. The answer is validated (`quickPickAnswer.ts`); closing or reloading the window cancels.
 - A question that protects something (trust, later the confirmation of destructive actions) is a native dialog of Rust, never one of a page.
 - Messages leave each page one after the other; Tauri commands can overtake each other.
-- `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code.
+- `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code. The script is also in the bundle (`Contents/Resources/historian`) and then starts the app it belongs to.
+- `.github/workflows/publish-app.yml` builds a universal `.dmg` for tags `app-v<version>`. The version of the app (`tauri.conf.json`, `Cargo.toml`) is independent of the extension. `minimumSystemVersion` is 14.0, because the pages are built for Safari 17.
 - The app ends with its last window. A second start hands its arguments to the running app.
 
 ### Settings of the app
@@ -860,7 +861,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - Writing actions (their file access has to become asynchronous).
 - Text input and confirmations of the writing actions.
 - Started from Finder, the app has the short `PATH` of macOS; it adds the folders of Homebrew at the end, for diff tools. Git is the one found first.
-- Built and tested on macOS only. No CI job, no signature.
+- Built and tested on macOS only. Not notarized: the app has an ad-hoc signature until the Apple secrets exist (PUBLISHING.md).
 
 ### Tests
 

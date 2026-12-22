@@ -79,6 +79,18 @@ check 'two paths' 2 "$(refused "$repo" a b)"
 check 'empty path' 2 "$(refused "$repo" '')"
 check 'help' 0 "$(refused "$work/outside" --help)"
 check 'help names the command' 'Usage: hist [path]' "$(head -1 "$work/out")"
+
+# The copy in the app starts the app it belongs to, also through a symlink
+bundled="$HISTORIAN_APP/Contents/Resources/historian"
+mkdir "$HISTORIAN_APP/Contents/Resources"
+cp "$project/bin/historian" "$bundled"
+ln -s "$bundled" "$work/bin/bundled"
+hist=$work/bin/bundled
+saved_app=$HISTORIAN_APP
+unset HISTORIAN_APP
+check 'script in the app' "cwd=$repo" "$(started "$repo")"
+export HISTORIAN_APP="$saved_app"
+
 HISTORIAN_APP="$work/none.app"
 check 'missing app' 1 "$(refused "$repo")"
 

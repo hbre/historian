@@ -246,6 +246,7 @@
     "test:ui": "npm run build && node --test --test-concurrency=1 \"test/ui/**/*.test.mjs\"",
     "package": "vsce package",
     "app:build": "tauri build --bundles app",
+    "app:dmg": "tauri build --target universal-apple-darwin --bundles dmg",
     "app:test": "cargo test --manifest-path src-tauri/Cargo.toml && tauri build --debug --no-bundle --features probe && node --test --test-concurrency=1 \"test/app/*.test.mjs\"",
     "install:prerelease": "node scripts/install-prerelease.mjs",
     "install:marketplace": "node scripts/install-marketplace.mjs",
