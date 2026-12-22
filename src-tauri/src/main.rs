@@ -5,6 +5,8 @@
 mod files;
 mod git;
 mod settings;
+#[cfg(test)]
+mod test_folder;
 mod trust;
 mod views;
 mod zoom;
@@ -31,18 +33,25 @@ fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Returns when the message was closed.
 #[tauri::command]
-fn show_message(app: AppHandle, message: String, error: bool) {
+async fn show_message(app: AppHandle, message: String, error: bool) -> Result<(), String> {
+    // Nobody could close it in a test.
+    #[cfg(feature = "probe")]
+    if std::env::var_os("HISTORIAN_PROBE").is_some() {
+        println!("{}", serde_json::json!({ "message": message }));
+        return Ok(());
+    }
     let kind = if error {
         MessageDialogKind::Error
     } else {
         MessageDialogKind::Info
     };
-    app.dialog()
-        .message(message)
-        .title("Historian")
-        .kind(kind)
-        .show(|_| ());
+    let dialog = app.dialog().message(message).title("Historian").kind(kind);
+    tauri::async_runtime::spawn_blocking(move || dialog.blocking_show())
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 fn launch(app: &AppHandle, args: Vec<String>, cwd: PathBuf) {
@@ -138,6 +147,7 @@ fn main() {
             trust::trust_get,
             views::host_attach,
             views::host_log,
+            views::exit_without_views,
             views::view_open,
             views::view_post,
             views::view_attach,
@@ -151,10 +161,9 @@ fn main() {
             if event.id() == SETTINGS {
                 app.state::<Views>().notify_host(HostEvent::Settings);
             } else if event.id() == CHANGE_TRUST {
-                if let Some(label) = views::focused(app) {
-                    app.state::<Views>()
-                        .notify_host(HostEvent::ChangeTrust { label });
-                }
+                let label = views::focused(app);
+                app.state::<Views>()
+                    .notify_host(HostEvent::ChangeTrust { label });
             }
         })
         .setup(|app| {
@@ -177,6 +186,11 @@ fn main() {
             views::open_host(app.handle())?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Historian could not be started");
+        .build(tauri::generate_context!())
+        .expect("Historian could not be started")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<Arc<git::Processes>>().stop_all();
+            }
+        });
 }

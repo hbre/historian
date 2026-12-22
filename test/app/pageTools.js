@@ -8,7 +8,8 @@ const probe = (() => {
       const value = check();
       if (value) return value;
     }
-    throw new Error(`timed out: ${what}`);
+    // WebKit draws nothing in a window that is covered, so the diff has no lines there.
+    throw new Error(`timed out: ${what} (the window is ${document.visibilityState})`);
   };
   const send = (result, exit) =>
     window.__TAURI_INTERNALS__.invoke('view_send', {

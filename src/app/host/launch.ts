@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { isAbsolute, relative } from 'node:path';
 import { NotARepository } from '../../core/exec';
 import { GitService } from '../../core/gitService';
+import { describeError } from '../../core/repository';
 import type { LaunchRequest } from '../../core/launchRequest';
 import { gitRunner } from './gitRunner';
 
@@ -10,15 +11,32 @@ import { gitRunner } from './gitRunner';
 interface Location {
   dir: string;
   path: string;
+  /** Where `path`, a symlink, leads. */
+  linked?: string;
 }
 
 function locate(cwd: string, target: string): Promise<Location> {
   return invoke<Location>('fs_locate', { cwd, target });
 }
 
-/** Repository of `target` and the path in it; the target may be deleted. */
+/**
+ * Repository of `target` and the path in it; the target may be deleted. A symlink counts as
+ * itself, unless only its destination is in a repository (as `locateTarget` in repository.ts).
+ */
 export async function resolveTarget(cwd: string, target: string): Promise<LaunchRequest> {
-  const { dir, path } = await locate(cwd, target);
+  const { dir, path, linked } = await locate(cwd, target);
+  try {
+    return await requestIn(dir, path);
+  } catch (error) {
+    if (error instanceof NotARepository && linked !== undefined) {
+      const real = await locate(dir, linked);
+      return requestIn(real.dir, real.path);
+    }
+    throw error;
+  }
+}
+
+async function requestIn(dir: string, path: string): Promise<LaunchRequest> {
   const { path: repo } = await locate(dir, await GitService.findRoot(dir, gitRunner));
   const within = relative(repo, path);
   if (within === '..' || within.startsWith('../') || isAbsolute(within)) {
@@ -47,5 +65,13 @@ export async function requestedLog(
     }
   }
   const picked = await invoke<string | null>('pick_folder');
-  return picked === null ? undefined : resolveTarget(picked, '.');
+  if (picked === null) {
+    return undefined;
+  }
+  try {
+    return await resolveTarget(picked, '.');
+  } catch (error) {
+    // The caller only knows the folder the app was started in.
+    throw new Error(describeError(error, picked), { cause: error });
+  }
 }

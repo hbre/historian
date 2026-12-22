@@ -114,7 +114,7 @@ jobs:
           SIGNED: ${{ needs.build.outputs.signed }}
         run: |-
           {
-            echo "Historian as a standalone app for macOS 14 or newer (Apple silicon and Intel)."
+            echo "Historian as a standalone app for macOS 14.5 or newer (Apple silicon and Intel)."
             echo
             echo "Open the \`.dmg\` and drag Historian to Applications."
             if [ "$SIGNED" != true ]; then

@@ -16,6 +16,7 @@ fn main() {
         "trust_get",
         "host_attach",
         "host_log",
+        "exit_without_views",
         "view_open",
         "view_post",
         "view_attach",

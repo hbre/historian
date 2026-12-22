@@ -823,9 +823,13 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - A question that protects something (trust, later the confirmation of destructive actions) is a native dialog of Rust, never one of a page.
 - Messages leave each page one after the other; Tauri commands can overtake each other.
 - `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code. The script is also in the bundle (`Contents/Resources/historian`) and then starts the app it belongs to.
-- `.github/workflows/publish-app.yml` builds a universal `.dmg` for tags `app-v<version>`. The version of the app (`tauri.conf.json`, `Cargo.toml`) is independent of the extension. `minimumSystemVersion` is 14.0, because the pages are built for Safari 17.
 - The menu "View" zooms the pages (`Cmd++`, `Cmd+-`, `Cmd+0`; 50 to 200 %). `src-tauri/src/zoom.rs` applies one level to all windows and stores it in `zoom.json` next to `trust.json`. No page takes part, so the views get no new permission.
-- The app ends with its last window. A second start hands its arguments to the running app.
+- `.github/workflows/publish-app.yml` builds a universal `.dmg` for tags `app-v<version>`. The version of the app (`tauri.conf.json`, `Cargo.toml`) is independent of the extension. `minimumSystemVersion` is 14.5: the pages need Safari 17.5 (`light-dark()`).
+- The app ends with its last window, and also after a start that opened none (its message was closed, or no folder was chosen). At the end Rust stops the Git processes that still run (`Processes::stop_all`), but not an external diff tool. A second start hands its arguments to the running app.
+- `view_open` runs one at a time: Tauri knows a window only after it was created, and two calls for one label would create two.
+- `src/app/host/diffWindow.ts`: the newest request wins, also if an older one takes longer to read. The page gets its content after its `ready`, so it is there again after a reload.
+- `fs_read` reads only regular files up to 64 MB: a repository can contain links to pipes and devices. `fs_stat` answers "missing" only for what is missing; other errors are shown.
+- A path given at the start may be a symlink; it counts as itself, unless only its destination is in a repository (`locateTarget` in the extension follows only links to folders).
 
 ### Settings of the app
 
@@ -840,7 +844,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 - `src/app/settings.ts` knows the values and validates them, for the file as well as for the window. `src-tauri/src/settings.rs` stores them next to `trust.json`. The other settings of the extension have no meaning in the app yet.
 - Rust applies the color theme to the whole app (`set_theme`), before the first window opens. The pages follow by `prefers-color-scheme`, so theme.css and Monaco need no message.
-- The host sends the fonts to every log window (`ready`), to the diff window with each diff, and to all of them after a change (`appearance`). `fontSize` ends at 16 because the rows have a fixed height.
+- The host sends the fonts to every log window (`ready`), to the diff window when its page is loaded, and to all of them after a change (`appearance`). `fontSize` ends at 16 because the rows have a fixed height.
 - External diff tools (`src/core/diffTools.ts`, `src/app/host/diffTools.ts`): the window offers the known tools that are installed (in `PATH` or as an app) and those that the Git configuration defines. The choice is a setting of the app; the Git configuration is not changed. `git difftool` gets the path of the tool with `-c`, so that a tool without a command in `PATH` works too. The command for an editor first removes the variables that Git sets for the tool; it would keep them, with the network off (`protocol.allow=never`). If the Git configuration defines the chosen tool, nothing is passed.
 - A double-click in a repository without trust shows the internal diff, whatever the default is.
 
@@ -852,9 +856,11 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - Trust per repository (`src-tauri/src/trust.rs`, `src/app/host/trust.ts`):
   - The user is asked when the log of a repository is opened for the first time. The log is there meanwhile, restricted; a changed answer reads it again.
   - Rust shows the question, stores the answer (`trust.json` in the configuration folder of the app) and checks it for every Git process. A page cannot grant trust.
-  - The answer counts for exactly one real repository root, not for repositories or worktrees inside it.
+  - The answer counts for exactly one real repository root, not for repositories or worktrees inside it. It is kept by path, as in VS Code: another repository that is later put in the same place has it too. The question says that the answer is kept for the folder.
+  - If the answer cannot be stored, a "no" counts until the app ends, a "yes" does not count.
   - Without trust, Git gets the environment of Restricted Mode, and `git_launch` (external diff) is refused. An action that needs trust asks again (`needsTrust`).
-  - "Repository > Change Trust…" asks again for the front window, also to withdraw trust.
+  - "Repository > Change Trust…" asks again for the repository of the front window (log or diff), or for the only one that is open; also to withdraw trust.
+  - The log stays usable during the question. If something else was selected meanwhile, the waiting request is dropped.
 - Only a file that was chosen in the save dialog can be written.
 
 ### Open
@@ -866,9 +872,9 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 ### Tests
 
-- Vitest: `test/unit/app.test.ts`, `test/unit/appSettings.test.ts`. Rust: `cargo test` in `src-tauri/`.
+- Vitest: `test/unit/app.test.ts`, `test/unit/appQuestions.test.ts`, `test/unit/appSettings.test.ts`, `test/unit/appFiles.test.ts`. Rust: `cargo test` in `src-tauri/`.
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
-- `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`).
+- `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`). Their windows must stay visible: WebKit draws nothing in a covered window, so do not run them next to the VS Code tests.
 - `settings.test.mjs` starts without a diff tool, chooses one (a fake) and other settings, and starts again with stored ones. The menu item is not covered: a page cannot use the menu.
 - `zoom.test.mjs` opens a window with a stored zoom. The menu items are not covered: a page cannot use the menu.
-- `dialogs.test.mjs` uses the quick picks with two windows of one repository. `trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust.
+- `dialogs.test.mjs` uses the quick picks with two windows of one repository. `trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust. `windows.test.mjs` covers a start that fails, the one diff window and the end of the running Git processes.

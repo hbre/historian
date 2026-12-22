@@ -18,6 +18,7 @@
     "allow-trust-get",
     "allow-host-attach",
     "allow-host-log",
+    "allow-exit-without-views",
     "allow-view-open",
     "allow-view-post",
     "allow-show-message",

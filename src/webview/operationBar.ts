@@ -35,6 +35,8 @@ function files(count: number): string {
 export function operationBarModel(
   operation: OperationInfo | undefined,
   canWrite: boolean,
+  /** Where or why the buttons are not available without `canWrite`. */
+  unavailable = 'in Restricted Mode',
 ): OperationBarModel | undefined {
   if (operation === undefined) {
     return undefined;
@@ -56,7 +58,7 @@ export function operationBarModel(
       buttons: [scm],
     };
   }
-  const reason = canWrite ? '' : ' (not available in Restricted Mode)';
+  const reason = canWrite ? '' : ` (not available ${unavailable})`;
   const button = (label: string, action: OperationAction, title: string): OperationButton => ({
     label,
     action,
@@ -64,9 +66,7 @@ export function operationBarModel(
     title: `${title}${reason}`,
   });
   // A disabled button's tooltip is not reachable by keyboard or screen reader: the text says why.
-  const restricted = canWrite
-    ? ''
-    : ' Continue, Skip and Abort are not available in Restricted Mode.';
+  const restricted = canWrite ? '' : ` Continue, Skip and Abort are not available ${unavailable}.`;
   return {
     text: `A ${name} is in progress.${conflicts}${restricted}`,
     buttons: [
@@ -92,7 +92,7 @@ export class OperationBar {
   ) {}
 
   render(operation: OperationInfo | undefined, canWrite: boolean): void {
-    const model = operationBarModel(operation, canWrite);
+    const model = operationBarModel(operation, canWrite, this.element.dataset.unavailable);
     if (JSON.stringify(model) === JSON.stringify(this.current)) {
       return;
     }

@@ -7,6 +7,7 @@ import 'monaco-editor/editor/contrib/find/browser/findController.js';
 // The package does not export its icon font.
 import '../../../node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css';
 import './diff.css';
+import './json';
 import { applyAppearance, EDITOR_FALLBACK, withFallback } from '../appearance';
 import type { AppearanceMessage, DiffText, ToDiff } from '../messages';
 import type { Appearance } from '../settings';
@@ -96,6 +97,8 @@ function show(message: Exclude<ToDiff, AppearanceMessage>): void {
     ...OPTIONS,
     ...fonts,
     originalEditable: false,
+    // Changed indentation is a change; the default hides it, and there is no button for it here.
+    ignoreTrimWhitespace: false,
     renderSideBySide: inline.getAttribute('aria-pressed') !== 'true',
   });
   sides.setModel({ original, modified });
@@ -131,4 +134,7 @@ function receive(message: ToDiff): void {
   }
 }
 
-void invoke('view_attach', { channel: new Channel<ToDiff>(receive) });
+// The host answers with the content, also after the page was loaded again.
+void invoke('view_attach', { channel: new Channel<ToDiff>(receive) }).then(() =>
+  invoke('view_send', { message: { type: 'ready' } }),
+);

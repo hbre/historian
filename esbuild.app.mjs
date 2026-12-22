@@ -50,7 +50,13 @@ async function logPage() {
     '<link ',
     '<link rel="stylesheet" href="theme.css">\n<link rel="stylesheet" href="bridge.css">\n<link ',
   );
-  return replace(themed, '<script nonce="none" ', '<script src="bridge.js"></script>\n<script ');
+  // The buttons of the bar are not available for another reason than in VS Code.
+  const reasoned = replace(
+    themed,
+    'class="operation-bar"',
+    'class="operation-bar" data-unavailable="in the app yet"',
+  );
+  return replace(reasoned, '<script nonce="none" ', '<script src="bridge.js"></script>\n<script ');
 }
 
 rmSync(outdir, { recursive: true, force: true });

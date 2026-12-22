@@ -7,6 +7,11 @@ probe.inLog(async () => {
   const row = await until('working row', () => $('.working-row'), 3000).catch(() => undefined);
   fire(commit(), 'click');
   const file = await until('files', () => $('.file-row'));
+  // The submodule entry: an error, but no command.
+  const entry = [...document.querySelectorAll('.file-row')].find((row) =>
+    row.textContent.includes('sub'),
+  );
+  await menu(entry, 'Diff (internal)');
   await menu(file, 'Diff (external)');
   await menu(commit(), 'Compare entire commit externally');
   await menu(commit(), 'Compare with working tree');

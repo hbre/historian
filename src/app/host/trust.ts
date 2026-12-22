@@ -41,12 +41,17 @@ export class RepoTrust {
 
   private async question(repo: string): Promise<boolean> {
     const before = this.isTrusted(repo);
-    const trusted = await invoke<boolean>('trust_ask', { repo });
-    this.answers.set(repo, trusted);
-    if (trusted !== before) {
-      this.onChanged(repo);
+    // Without a stored answer (`trust_ask` failed) there is no trust, as in Rust.
+    let trusted = false;
+    try {
+      trusted = await invoke<boolean>('trust_ask', { repo });
+      return trusted;
+    } finally {
+      this.answers.set(repo, trusted);
+      if (trusted !== before) {
+        this.onChanged(repo);
+      }
     }
-    return trusted;
   }
 }
 
@@ -55,6 +60,11 @@ export function withoutTrust(message: ToHost): ToHost {
   return message.type === 'openDiff' && message.mode === 'default'
     ? { ...message, mode: 'internal' }
     : message;
+}
+
+/** Whether a message replaces the file list, so that only the last one counts. */
+export function isSelection(message: ToHost): boolean {
+  return ['selectCommits', 'compareWorkingTree', 'selectWorkingTree'].includes(message.type);
 }
 
 /** Whether a message of the log view can run commands that are configured in the repository. */

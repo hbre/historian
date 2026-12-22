@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::Value;
+use tauri::async_runtime::Mutex as AsyncMutex;
 use tauri::ipc::Channel;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -35,9 +36,9 @@ pub enum HostEvent {
     },
     /// Menu item "Settings…".
     Settings,
-    /// Menu item "Change Trust…" while this window had the focus.
+    /// Menu item "Change Trust…"; the window that had the focus, if there was one.
     ChangeTrust {
-        label: String,
+        label: Option<String>,
     },
 }
 
@@ -79,6 +80,9 @@ impl<T: Serialize + Clone + Send + 'static> Outbox<T> {
 pub struct Views {
     host: Mutex<Outbox<HostEvent>>,
     views: Mutex<HashMap<String, Outbox<Value>>>,
+    /// One `view_open` at a time: Tauri knows a window only after it was created, so two calls for
+    /// one label would create two windows.
+    opening: AsyncMutex<()>,
 }
 
 impl Views {
@@ -161,6 +165,7 @@ pub async fn view_open(
     page: String,
     title: String,
 ) -> Result<(), String> {
+    let _one = views.opening.lock().await;
     let open = match app.get_webview_window(&label) {
         Some(open) => open,
         None => {
@@ -169,7 +174,10 @@ pub async fn view_open(
                 .lock()
                 .unwrap()
                 .insert(label.clone(), Outbox::default());
-            let opened = window(&app, &label, &page).map_err(|error| error.to_string())?;
+            let opened = window(&app, &label, &page).map_err(|error| {
+                views.views.lock().unwrap().remove(&label);
+                error.to_string()
+            })?;
             let handle = app.clone();
             opened.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::Destroyed)
@@ -185,6 +193,16 @@ pub async fn view_open(
         .and_then(|()| open.unminimize())
         .and_then(|()| open.set_focus())
         .map_err(|error| error.to_string())
+}
+
+/// Ends the app if it has no window: after a start that opened none, nothing could be done with it.
+#[tauri::command]
+pub async fn exit_without_views(app: AppHandle, views: State<'_, Views>) -> Result<(), ()> {
+    let _none = views.opening.lock().await;
+    if views.views.lock().unwrap().is_empty() {
+        app.exit(0);
+    }
+    Ok(())
 }
 
 #[tauri::command]

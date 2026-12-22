@@ -181,7 +181,14 @@ export function showQuickPick(
     finish({});
   });
   dialog.addEventListener('pointerdown', (event) => {
-    if (event.target === dialog) {
+    // The backdrop and the gaps between the elements both report the dialog itself.
+    const box = dialog.getBoundingClientRect();
+    const inside =
+      event.clientX >= box.left &&
+      event.clientX < box.right &&
+      event.clientY >= box.top &&
+      event.clientY < box.bottom;
+    if (event.target === dialog && !inside) {
       finish({});
     }
   });

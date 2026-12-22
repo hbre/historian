@@ -45,6 +45,12 @@ describe('operationBarModel (SPEC F16.1)', () => {
     );
   });
 
+  it('names another reason in the app', () => {
+    const model = operationBarModel({ kind: 'revert', unresolved: 0 }, false, 'in the app yet');
+    expect(model?.buttons[1]?.title).toContain('(not available in the app yet)');
+    expect(model?.text).toContain('are not available in the app yet.');
+  });
+
   it('only opens Source Control during a merge or rebase and says what is refused', () => {
     for (const kind of ['merge', 'rebase'] as const) {
       const model = operationBarModel({ kind, unresolved: 1 }, true);

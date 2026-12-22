@@ -15,30 +15,30 @@ import { readConfig } from '../../vscode/config';
 import { DetailController } from '../../vscode/detailController';
 import { DiffService, type DiffSide } from '../../vscode/diffService';
 import { PanelManager, type LogSession, type PanelHandle } from '../../vscode/panelManager';
-import type { AppearanceMessage, DiffText, HostEvent, ToDiff } from '../messages';
+import type { AppearanceMessage, DiffText, HostEvent } from '../messages';
 import { launchOptions } from './diffTools';
+import { DIFF_LABEL, DiffWindow } from './diffWindow';
 import { gitRunner, launchGit } from './gitRunner';
 import { askGoTo, askRefs } from './questions';
 import { requestedLog } from './launch';
 import { SettingsStore } from './settingsStore';
 import { SETTINGS_LABEL, SettingsWindow } from './settingsWindow';
-import { needsTrust, RepoTrust, withoutTrust } from './trust';
-import { LogWindow, openView, postToView } from './viewWindow';
+import { isSelection, needsTrust, RepoTrust, withoutTrust } from './trust';
+import { LogWindow, postToView } from './viewWindow';
 
 const NOT_IN_PROTOTYPE = 'This is not available in the app yet.';
-/** The one diff window; the next diff replaces its content. */
-const DIFF_LABEL = 'diff';
 
 function logError(error: unknown): void {
   void invoke('host_log', { message: error instanceof Error ? error.stack : String(error) });
 }
 
-function showMessage(message: string, error: boolean): void {
-  invoke('show_message', { message, error }).catch(logError);
+/** Resolves when the user closed the message. */
+async function showMessage(message: string, error: boolean): Promise<void> {
+  await invoke('show_message', { message, error }).catch(logError);
 }
 
-const showError = (message: string): void => showMessage(message, true);
-const showInfo = (message: string): void => showMessage(message, false);
+const showError = (message: string): void => void showMessage(message, true);
+const showInfo = (message: string): void => void showMessage(message, false);
 
 const trust = new RepoTrust((repo) => {
   for (const window of windows.values()) {
@@ -99,25 +99,40 @@ async function readSide(side: DiffSide): Promise<DiffText> {
     : { path, text: new TextDecoder().decode(data) };
 }
 
-async function showInDiffWindow(title: string, message: ToDiff): Promise<void> {
-  await openView(DIFF_LABEL, 'diff.html', title);
-  await postToView(DIFF_LABEL, appearance());
-  await postToView(DIFF_LABEL, message);
+const diffWindow = new DiffWindow(appearance);
+
+/** The repository of a side; a file of the working tree belongs to an open log. */
+function repoOf(side: DiffSide): string | undefined {
+  if (side.kind === 'git') {
+    return side.repo;
+  }
+  // With a repository inside another one, the longest path is the inner one.
+  return [...windows.values()]
+    .map(({ repo }) => repo)
+    .filter((repo) => side.fsPath.startsWith(`${repo}/`))
+    .sort((a, b) => a.length - b.length)
+    .at(-1);
+}
+
+function openDocument(side: DiffSide): Promise<void> {
+  return diffWindow.show(async () => {
+    const document = await readSide(side);
+    const title =
+      side.kind === 'git' ? `${document.path} (${side.ref.slice(0, 7)})` : document.path;
+    return { title, repo: repoOf(side), message: { type: 'document', document } };
+  });
 }
 
 const diffs = new DiffService({
   isTrusted,
   config,
-  openDiff: async (left, right, title) => {
-    const [leftText, rightText] = await Promise.all([readSide(left), readSide(right)]);
-    await showInDiffWindow(title, { type: 'diff', left: leftText, right: rightText });
-  },
-  openDocument: async (side) => {
-    const document = await readSide(side);
-    const title =
-      side.kind === 'git' ? `${document.path} (${side.ref.slice(0, 7)})` : document.path;
-    await showInDiffWindow(title, { type: 'document', document });
-  },
+  openDiff: (left, right, title) =>
+    diffWindow.show(async () => {
+      const [leftText, rightText] = await Promise.all([readSide(left), readSide(right)]);
+      const message = { type: 'diff', left: leftText, right: rightText } as const;
+      return { title, repo: repoOf(left), message };
+    }),
+  openDocument,
   launch: (args, cwd, onError) => {
     launchOptions(config().externalDiffTool, cwd)
       .then((options) => launchGit([...options, ...args], cwd))
@@ -137,16 +152,14 @@ const details = new DetailController(diffs, {
   copy: (text) => invoke('copy_text', { text }),
   showError,
   showRestricted,
+  restrictedReason:
+    'in a repository that you do not trust. Choose "Repository > Change Trust…" to enable this.',
   showLog: (repo, path) => showLog({ repo, path }),
   pickSaveFile: async (defaultName) =>
     (await invoke<string | null>('pick_save_file', { defaultName })) ?? undefined,
   writeFile: (path, data) => invoke('write_picked_file', { path, data: Array.from(data) }),
   // In the diff window: the default program of the system could execute the file.
-  openFile: async (fsPath) =>
-    showInDiffWindow(basename(fsPath), {
-      type: 'document',
-      document: await readSide({ kind: 'file', fsPath }),
-    }),
+  openFile: (fsPath) => openDocument({ kind: 'file', fsPath }),
   reveal: (path) => invoke('reveal_file', { path }),
 });
 
@@ -221,10 +234,21 @@ const panels = new PanelManager({
   },
 });
 
+/** Number of the last message of a log that replaces its file list. */
+const selections = new WeakMap<LogSession, number>();
+
 async function handleDetails(message: ToHost, session: LogSession): Promise<void> {
+  const selection = (selections.get(session) ?? 0) + (isSelection(message) ? 1 : 0);
+  selections.set(session, selection);
   if (needsTrust(message) && !isTrusted(session.repo)) {
-    // After a "no", the shared code still has to tell the view that there is no result.
-    await trust.ask(session.repo);
+    // After a "no" or an error, the shared code still has to tell the view that there is no result.
+    await trust
+      .ask(session.repo)
+      .catch((error: unknown) => showError(describeError(error, session.repo)));
+    if (isSelection(message) && selections.get(session) !== selection) {
+      // The log stays usable during the question; something else is selected now.
+      return;
+    }
   }
   await details.handle(isTrusted(session.repo) ? message : withoutTrust(message), session);
 }
@@ -237,15 +261,36 @@ async function showLog(request: LaunchRequest): Promise<void> {
   trust.askOnce(request.repo).catch((error: unknown) => showError(describeError(error, '')));
 }
 
+let launching = 0;
+
 async function launch(cwd: string, args: readonly string[]): Promise<void> {
+  launching++;
   try {
     const request = await requestedLog(cwd, args);
     if (request !== undefined) {
       await showLog(request);
     }
   } catch (error) {
-    showError(describeError(error, args[0] ?? cwd));
+    await showMessage(describeError(error, args[0] ?? cwd), true);
+  } finally {
+    launching--;
   }
+  if (launching === 0 && windows.size === 0) {
+    await invoke('exit_without_views');
+  }
+}
+
+/** "Change Trust…" for the window in front, or for the only repository that is open. */
+function changeTrust(label: string | null): void {
+  const open = new Set([...windows.values()].map(({ repo }) => repo));
+  const front =
+    label === DIFF_LABEL ? diffWindow.repo : label === null ? undefined : windows.get(label)?.repo;
+  const repo = front ?? (open.size === 1 ? [...open][0] : undefined);
+  if (repo === undefined) {
+    showInfo('Bring the log of the repository to the front, then choose "Change Trust…" again.');
+    return;
+  }
+  trust.ask(repo).catch((error: unknown) => showError(describeError(error, repo)));
 }
 
 window.addEventListener('error', (event) => logError(event.error ?? event.message));
@@ -254,7 +299,7 @@ window.addEventListener('unhandledrejection', (event) => logError(event.reason))
 const events = new Channel<HostEvent>((event) => {
   switch (event.type) {
     case 'launch':
-      void launch(event.cwd, event.args);
+      launch(event.cwd, event.args).catch(logError);
       return;
     case 'message':
       if (event.label === SETTINGS_LABEL) {
@@ -262,6 +307,10 @@ const events = new Channel<HostEvent>((event) => {
         return;
       }
       if ((event.message as { type?: unknown } | null)?.type === 'ready') {
+        if (event.label === DIFF_LABEL) {
+          diffWindow.loaded().catch(logError);
+          return;
+        }
         postToView(event.label, appearance()).catch(logError);
       }
       windows.get(event.label)?.receive(event.message);
@@ -272,16 +321,14 @@ const events = new Channel<HostEvent>((event) => {
     case 'closed':
       if (event.label === SETTINGS_LABEL) {
         settingsWindow.closed();
+      } else if (event.label === DIFF_LABEL) {
+        diffWindow.closed();
       }
       windows.get(event.label)?.dispose();
       windows.delete(event.label);
       return;
-    case 'changeTrust': {
-      const repo = windows.get(event.label)?.repo;
-      if (repo !== undefined) {
-        trust.ask(repo).catch((error: unknown) => showError(describeError(error, repo)));
-      }
-    }
+    case 'changeTrust':
+      changeTrust(event.label);
   }
 });
 settings

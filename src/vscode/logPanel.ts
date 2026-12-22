@@ -609,6 +609,8 @@ export class LogPanel {
     switch (message.type) {
       case 'ready': {
         this.started = true;
+        // The page starts without the row, also when it was loaded again.
+        this.workingTreeShown = false;
         this.post({
           type: 'init',
           repoName: this.options.repoName,

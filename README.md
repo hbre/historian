@@ -30,9 +30,11 @@ ln -s "$PWD/historian/bin/tgit" ~/.local/bin/tgit
 | `tgit log <path>` | Log of a file or directory, relative to the current directory |
 | `tgit --help`     | Usage                                                         |
 
+If the repository is open in the VS Code window that was used last, the log opens there, otherwise in a window with the repository (a new one if needed). VS Code may ask whether the extension may open the link.
+
 ### Standalone app (prototype)
 
-Historian also runs without VS Code, in windows of its own. The prototype shows the log and diffs but does not change the repository yet. It needs macOS 14 or newer.
+Historian also runs without VS Code, in windows of its own. The prototype shows the log and diffs but does not change the repository yet. It needs macOS 14.5 or newer.
 
 Download the `.dmg` from the [releases](https://github.com/hbre/historian/releases) whose tag starts with `app-v` and drag Historian to Applications. The app is not notarized by Apple yet, so macOS blocks it at the first start. To allow it, choose "Open Anyway" in System Settings > Privacy & Security, or remove the download mark. The links add the commands `historian` and, shorter, `hist`:
 
@@ -55,8 +57,6 @@ ln -s "$PWD/bin/historian" ~/.local/bin/hist
 "Historian > Settings…" (`Cmd+,`) sets the color theme, the fonts, the diff that a double-click opens and the external diff tool. It offers the tools that are installed, for example Beyond Compare or VS Code, and does not change your Git configuration.
 
 `Cmd++` and `Cmd+-` zoom the windows of the app, `Cmd+0` goes back to the actual size (menu "View"). The app remembers the zoom.
-
-If the repository is open in the VS Code window that was used last, the log opens there, otherwise in a window with the repository (a new one if needed). VS Code may ask whether the extension may open the link.
 
 ## Usage
 

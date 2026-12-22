@@ -253,6 +253,8 @@ struct ProcessTable {
     running: HashMap<u64, Arc<Process>>,
     /// Stopped before they were started: commands can overtake each other.
     cancelled: HashSet<u64>,
+    /// The app ends; nothing new is started.
+    closed: bool,
 }
 
 impl Processes {
@@ -273,7 +275,7 @@ impl Processes {
         let trusted = self.trust.is_trusted(Path::new(cwd));
         let process = Arc::new(Process::spawn(args, cwd, input, trusted)?);
         let mut state = self.state.lock().unwrap();
-        if state.cancelled.remove(&id) {
+        if state.cancelled.remove(&id) || state.closed {
             process.stop(GitError::Aborted);
             return Err(GitError::Aborted);
         }
@@ -302,6 +304,19 @@ impl Processes {
             process.stop(GitError::Aborted);
             // Reaps the process; nobody may be reading.
             thread::spawn(move || process.finish());
+        }
+    }
+
+    /// At the end of the app: Git has its own process group and would keep running, for example a
+    /// search through the whole history. Not for `git_launch`, whose window stays open.
+    pub fn stop_all(&self) {
+        let running = {
+            let mut state = self.state.lock().unwrap();
+            state.closed = true;
+            std::mem::take(&mut state.running)
+        };
+        for process in running.into_values() {
+            process.stop(GitError::Aborted);
         }
     }
 }
@@ -470,15 +485,15 @@ mod tests {
     fn only_a_trusted_repository_may_use_the_network() {
         let list = args(&[
             "-c",
-            "alias.print=!echo \"[$GIT_ALLOW_PROTOCOL-]$GIT_NO_LAZY_FETCH\"",
+            "alias.print=!echo \"[${GIT_ALLOW_PROTOCOL-unset}]${GIT_NO_LAZY_FETCH-unset}\"",
             "print",
         ]);
         let output = |trusted| {
             let process = Process::spawn(&list, "/", None, trusted).unwrap();
             String::from_utf8(process.read_all().unwrap()).unwrap()
         };
-        assert_eq!(output(false).trim(), "[-]1");
-        assert_eq!(output(true).trim(), "[-]");
+        assert_eq!(output(false).trim(), "[]1");
+        assert_eq!(output(true).trim(), "[unset]unset");
     }
 
     #[test]
@@ -517,5 +532,19 @@ mod tests {
         let error = processes.start(7, &endless(), "/", None).err();
         assert_eq!(error, Some(GitError::Aborted));
         assert!(processes.get(7).is_none());
+    }
+
+    #[test]
+    fn stops_everything_at_the_end_of_the_app() {
+        let trust = TrustStore::load("/does/not/exist".into());
+        let processes = Processes::new(Arc::new(trust));
+        let wait = args(&["-c", "alias.wait=!exec sleep 30", "wait"]);
+        let begin = Instant::now();
+        let running = processes.start(1, &wait, "/", None).unwrap();
+        processes.stop_all();
+        assert_eq!(running.read_records(1), Err(GitError::Aborted));
+        let late = processes.start(2, &wait, "/", None).err();
+        assert_eq!(late, Some(GitError::Aborted));
+        assert!(begin.elapsed() < Duration::from_secs(10));
     }
 }
