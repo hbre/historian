@@ -833,6 +833,7 @@ export interface DisplayChange { // what one action changes; a missing field sta
 - `{ type: 'display', display }` (extension → webview): after `init`, and when another view or another window changed the options.
 - `{ type: 'setDisplay', change }` (webview → extension): `PanelManager` applies the change to the stored options, stores the result and sends it to the other open views. A drag sends one message, at its end.
 - **Deviation (several windows, R15):** the message has only what changed (`DisplayChange`), not all options, and the stored options are read again for every change and every `ready`. Otherwise a window with outdated options would undo the changes of another one. "Reset columns" names all columns for the same reason. A window learns of a change in another one at its next `ready` or `setDisplay`; then its other views get the options too, and the sender as well.
+- VS Code reports every `globalState` write back to the window that made it, late, so a read can return an older write of the same window. The stored value therefore names the window and the number of the write (`StampedDisplay`), and an older own write is ignored. Otherwise it would count as a change of another window and undo the last choice (seen on a slow Linux host).
 
 ### Webview
 

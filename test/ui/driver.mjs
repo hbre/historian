@@ -110,6 +110,8 @@ async function freePort() {
   return port;
 }
 
+const ANSWER_TIMEOUT_MS = 60_000;
+
 /** A DevTools session with one target (the workbench window or a webview). */
 async function connect(url) {
   const socket = new WebSocket(url);
@@ -140,10 +142,18 @@ async function connect(url) {
         fail(new Error(`${method}: target closed`));
         return;
       }
-      pending.set(++id, (m) =>
-        m.error ? fail(new Error(`${method}: ${m.error.message}`)) : done(m.result),
-      );
-      socket.send(JSON.stringify({ id, method, params }));
+      const own = ++id;
+      // Without a limit a lost answer would stop the whole run.
+      const timer = setTimeout(() => {
+        pending.delete(own);
+        fail(new Error(`${method}: no answer`));
+      }, ANSWER_TIMEOUT_MS);
+      pending.set(own, (m) => {
+        clearTimeout(timer);
+        if (m.error) fail(new Error(`${method}: ${m.error.message}`));
+        else done(m.result);
+      });
+      socket.send(JSON.stringify({ id: own, method, params }));
     });
   const evaluate = async (expression) => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {

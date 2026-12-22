@@ -285,17 +285,19 @@ describe('Alt+Left and Alt+Right', () => {
   /**
    * Types `text` into the quick open (a file name, or `:40` for a line) until `done`. The key that
    * opens it and the text typed into it are repeated when they are lost, as the box takes a moment.
+   * It ends when the box is closed: the next call would take it for its own, and type into the
+   * editor that gets the focus meanwhile.
    */
   async function quickOpen(text, done) {
     const input = '.quick-input-widget .quick-input-box input';
     let sent = 0;
     await until(`the quick open of ${text}`, async () => {
-      if (await done()) return true;
       const shown = await app.workbench.run((doc, query) => {
         const box = doc.querySelector(query);
         return box !== null && box.getBoundingClientRect().height > 0 ? box.value : null;
       }, input);
       if (shown === null) {
+        if (await done()) return true;
         if (Date.now() - sent > 3_000) {
           sent = Date.now();
           await app.press('Mod+P');
