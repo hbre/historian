@@ -4,6 +4,8 @@
 use std::path::PathBuf;
 
 use serde_json::{Map, Value};
+#[cfg(target_os = "linux")]
+use tauri::Manager;
 use tauri::{AppHandle, State, Theme};
 
 use crate::files::replace_file;
@@ -52,6 +54,16 @@ pub fn apply_theme(app: &AppHandle, settings: &Map<String, Value>) {
 pub fn apply_language(settings: &Map<String, Value>) {
     if let Some(language) = settings.get("language").and_then(Value::as_str) {
         set_language(language);
+    }
+}
+
+/// GTK has one theme for the whole app, and it goes back to that of the system with every new
+/// window without a theme of its own and with every change of the system.
+#[cfg(target_os = "linux")]
+pub fn keep_theme(app: &AppHandle, now: Option<Theme>) {
+    let chosen = theme(&app.state::<SettingsFile>().read());
+    if chosen.is_some() && chosen != now {
+        app.set_theme(chosen);
     }
 }
 

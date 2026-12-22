@@ -15,7 +15,8 @@ test('a window opens with the stored zoom', async () => {
   const normal = await start();
   writeFileSync(join(folder, 'zoom.json'), '200');
   const zoomed = await start();
-  assert.equal(zoomed.innerWidth, normal.innerWidth / 2);
-  assert.equal(zoomed.innerHeight, normal.innerHeight / 2);
+  // An odd height is rounded down.
+  assert.equal(zoomed.innerWidth, Math.floor(normal.innerWidth / 2));
+  assert.equal(zoomed.innerHeight, Math.floor(normal.innerHeight / 2));
   assert.deepEqual([normal.overflow, zoomed.overflow], [false, false]);
 });

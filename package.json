@@ -263,7 +263,7 @@
     "package": "vsce package",
     "app:build": "tauri build",
     "app:dmg": "tauri build --target universal-apple-darwin --bundles dmg",
-    "app:test": "node esbuild.app.mjs && cargo test --manifest-path src-tauri/Cargo.toml && tauri build --debug --no-bundle --features probe && node --test --test-concurrency=1 \"test/app/*.test.mjs\"",
+    "app:test": "node esbuild.app.mjs && cargo test --manifest-path src-tauri/Cargo.toml && tauri build --debug --no-bundle --features probe && node scripts/app-test.mjs",
     "install:prerelease": "node scripts/install-prerelease.mjs",
     "install:marketplace": "node scripts/install-marketplace.mjs",
     "vscode:prepublish": "npm run typecheck && node esbuild.mjs --production"

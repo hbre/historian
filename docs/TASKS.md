@@ -385,3 +385,7 @@ Paths with drives and shares, Git with its children in a job object, no console 
 ### [x] T47 Installer and terminal commands for Windows
 
 NSIS installer in the GitHub release next to the `.dmg`, `hist` for cmd, PowerShell and Git Bash (PUBLISHING.md).
+
+### [x] T48 The app on Linux
+
+Menu, zoom keys, color theme and the environment of the AppImage (DESIGN "Standalone app", "Linux"). `npm run app:build` builds a `.deb` and an AppImage; `scripts/install-linux-deps.sh` installs what the build and the tests need. The tests of the app run in virtual displays, a new one presses real keys.

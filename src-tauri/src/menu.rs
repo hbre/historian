@@ -11,9 +11,14 @@ use crate::zoom;
 
 pub const CHANGE_TRUST: &str = "change-trust";
 pub const SETTINGS: &str = "settings";
+pub const CLOSE_WINDOW: &str = "close-window";
+pub const QUIT: &str = "quit";
 
 /// Only macOS has a menu of the app; elsewhere its items are in other menus.
 const MACOS: bool = cfg!(target_os = "macos");
+/// With GTK, Tauri has no function for "Close Window", "Quit", "Minimize" and "Maximize": the items
+/// would be there, but always disabled. The first two are our own, the window manager does the rest.
+const LINUX: bool = cfg!(target_os = "linux");
 
 fn about(app: &AppHandle) -> tauri::Result<PredefinedMenuItem<Wry>> {
     let package = app.package_info();
@@ -56,9 +61,16 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     }
 
     let file = submenu("native.menu.file")?;
-    file.append(&close_window()?)?;
-    if !MACOS {
-        file.append(&quit)?;
+    if LINUX {
+        file.append_items(&[
+            &item(CLOSE_WINDOW, "native.menu.closeWindow", Some("Ctrl+W"))?,
+            &item(QUIT, "native.menu.quit", Some("Ctrl+Q"))?,
+        ])?;
+    } else {
+        file.append(&close_window()?)?;
+        if !MACOS {
+            file.append(&quit)?;
+        }
     }
     menu.append(&file)?;
 
@@ -101,18 +113,20 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     }
 
     // By their IDs, Tauri tells macOS which menus list the windows and have the search field.
-    menu.append(&Submenu::with_id_and_items(
-        app,
-        WINDOW_SUBMENU_ID,
-        text("native.menu.window"),
-        true,
-        &[
-            &PredefinedMenuItem::minimize(app, Some(text("native.menu.minimize")))?,
-            &PredefinedMenuItem::maximize(app, Some(text("native.menu.maximize")))?,
-            &separator()?,
-            &close_window()?,
-        ],
-    )?)?;
+    if !LINUX {
+        menu.append(&Submenu::with_id_and_items(
+            app,
+            WINDOW_SUBMENU_ID,
+            text("native.menu.window"),
+            true,
+            &[
+                &PredefinedMenuItem::minimize(app, Some(text("native.menu.minimize")))?,
+                &PredefinedMenuItem::maximize(app, Some(text("native.menu.maximize")))?,
+                &separator()?,
+                &close_window()?,
+            ],
+        )?)?;
+    }
     let help = Submenu::with_id(app, HELP_SUBMENU_ID, text("native.menu.help"), true)?;
     if !MACOS {
         help.append(&about(app)?)?;

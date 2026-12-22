@@ -20,6 +20,50 @@ pub const ZOOM_IN_KEY: &str = "CmdOrCtrl+NumpadAdd";
 #[cfg(not(target_os = "macos"))]
 pub const ZOOM_IN_KEY: &str = "CmdOrCtrl+=";
 
+/// The menu item for a key pressed together with Ctrl. A menu item of Tauri has one key, named by
+/// its place on a US keyboard; "+" and the number pad would be missing.
+#[cfg(target_os = "linux")]
+fn item_for_key(key: gtk::gdk::keys::Key) -> Option<&'static str> {
+    use gtk::gdk::keys::constants as keys;
+    match key {
+        keys::plus | keys::equal | keys::KP_Add => Some(ZOOM_IN),
+        keys::minus | keys::KP_Subtract => Some(ZOOM_OUT),
+        keys::_0 | keys::KP_0 => Some(ACTUAL_SIZE),
+        _ => None,
+    }
+}
+
+/// Before the menu sees the key, so nothing happens twice.
+#[cfg(target_os = "linux")]
+pub fn connect_keys(window: &WebviewWindow) -> tauri::Result<()> {
+    use gtk::gdk::ModifierType;
+    use gtk::glib::Propagation;
+    use gtk::prelude::WidgetExt;
+
+    let view = window.clone();
+    window.run_on_main_thread(move || {
+        let app = view.app_handle().clone();
+        // Fails only if the window is gone.
+        let Ok(window) = view.gtk_window() else {
+            return;
+        };
+        window.connect_key_press_event(move |_, event| {
+            let pressed = event.state();
+            let item = item_for_key(event.keyval()).filter(|_| {
+                pressed.contains(ModifierType::CONTROL_MASK)
+                    && !pressed.contains(ModifierType::MOD1_MASK)
+            });
+            match item {
+                Some(item) => {
+                    on_menu_item(&app, item);
+                    Propagation::Stop
+                }
+                None => Propagation::Proceed,
+            }
+        });
+    })
+}
+
 const DEFAULT: u32 = 100;
 /// In percent, ascending.
 const LEVELS: [u32; 11] = [50, 67, 75, 80, 90, DEFAULT, 110, 125, 150, 175, 200];
