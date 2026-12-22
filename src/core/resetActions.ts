@@ -42,6 +42,7 @@ import {
 import * as writes from './gitWriteArgs';
 import {
   assertNoOperation,
+  parseUnmerged,
   readOperationState,
   splitNul,
   type OperationState,
@@ -193,7 +194,7 @@ export class ResetActions {
     const tracked = await this.list(trackedChanges());
     const staged = new Set(await this.list(stagedChanges()));
     const unstaged = await this.list(unstagedChanges());
-    const unresolved = await this.list(unmergedFiles());
+    const unresolved = parseUnmerged(await this.read(unmergedFiles()));
     const inTheWay = await this.filesInTheWay(await this.list(trackedOnlyByCommit(target)));
     const plan: ResetPlan = {
       target,

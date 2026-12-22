@@ -312,9 +312,9 @@ describe('commitDetails / showFile / configuredDiffTool', () => {
   it('showFile with <rev>:<path>', () => {
     expect(showFile(`${SHA}^1`, 'dir/Grüße mit\tTab.txt')).toEqual([
       ...P,
-      'show',
+      'cat-file',
+      'blob',
       `${SHA}^1:dir/Grüße mit\tTab.txt`,
-      '--',
     ]);
   });
   it.each(BAD_REVS)('showFile/commitDetails throw on %j', (rev) => {
@@ -789,7 +789,7 @@ describe('logBlock with filter options (iteration 3)', () => {
 
 describe('calls of iteration 4', () => {
   it('lists unresolved and changed files NUL-separated, paths after --', () => {
-    expect(unmergedFiles()).toEqual([...P, 'diff', '-z', '--name-only', '--diff-filter=U', '--']);
+    expect(unmergedFiles()).toEqual([...P, 'ls-files', '-z', '--unmerged', '--full-name', '--']);
     expect(trackedChanges()).toEqual([...P, 'diff', '-z', '--name-only', 'HEAD', '--']);
     expect(trackedOnlyByCommit(SHA)).toEqual([
       ...P,
