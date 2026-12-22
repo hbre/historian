@@ -142,7 +142,7 @@ export interface CommitDetails {
 
 ## Git calls (`src/core/gitArgs.ts`)
 
-All calls run without a shell, with the global prefix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never` before the subcommand, and the equivalent of `--no-pager` (`execFile` provides no TTY anyway).
+All calls run without a shell, with the global prefix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never -c fetch.bundleURI=` before the subcommand, and the equivalent of `--no-pager` (`execFile` provides no TTY anyway).
 
 | Purpose                 | Arguments                                                                                                                                                                                                                                                                                                      |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -162,7 +162,7 @@ All calls run without a shell, with the global prefix `--literal-pathspecs -c co
 
 Implementation (T02):
 
-- Every function returns the complete argument list including `GLOBAL_PREFIX` (`--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never`). `protocol.allow=never` enforces N1: Git uses no transport, so a partial clone does not fetch missing objects (also in a trusted repository; such a diff then fails), whatever the Git version. `--literal-pathspecs` makes paths literal (`[ab].txt` does not match `a.txt`, no `:(magic)` prefixes) and, via the environment, also applies to subprocesses of `difftool`; `core.fsmonitor=false` prevents a fsmonitor hook configured in the repo from starting.
+- Every function returns the complete argument list including `GLOBAL_PREFIX` (`--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never -c fetch.bundleURI=`). `protocol.allow=never` enforces N1: Git uses no transport, so a partial clone does not fetch missing objects (also in a trusted repository; such a diff then fails), whatever the Git version. `--literal-pathspecs` makes paths literal (`[ab].txt` does not match `a.txt`, no `:(magic)` prefixes) and, via the environment, also applies to subprocesses of `difftool`; `core.fsmonitor=false` prevents a fsmonitor hook configured in the repo from starting.
 - Paging: `--skip` counts from the start commits, so a new list takes a snapshot of them (`startPoints`) and all its blocks pass it to `log --stdin` (on stdin because of argument length limits) instead of `--all`/`HEAD`. Otherwise commits made while the view is open would cause duplicate rows, gaps and phantom lanes. Ref badges (`%D`) still show the current refs.
 - `log` always sets `--parents`: with a path filter, `%P` would otherwise show the real instead of the rewritten parents, and the file log would create a new graph lane per commit. With `--parents`, `%P` refers only to commits in the same output (or is empty).
 - `--no-show-signature` for `log` and `show -s`, so that `log.showSignature` from the configuration does not disturb the format.

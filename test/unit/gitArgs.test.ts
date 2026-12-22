@@ -55,6 +55,8 @@ const P = [
   'core.fsmonitor=false',
   '-c',
   'protocol.allow=never',
+  '-c',
+  'fetch.bundleURI=',
 ];
 
 /** All arguments after the prefix that start with `-` must be known options. */

@@ -1,9 +1,9 @@
 // Workspace Trust per repository, and what restricted Git may do (real Git).
 import { execFileSync } from 'node:child_process';
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -109,6 +109,17 @@ describe('partial clone with a missing blob', () => {
     const plain = createExecRunner({ env: ISOLATED });
     await expect(new GitService(clone, plain).showFile('HEAD', 'a.txt')).rejects.toThrow(GitFailed);
   });
+
+  it('starts no credential helper with a Git that does not know GIT_NO_LAZY_FETCH', async () => {
+    const helper = join(tmp, 'helper-ran');
+    git(clone, 'config', 'fetch.bundleURI', 'https://127.0.0.1:9/x');
+    // Asks for a password before any connection.
+    git(clone, 'config', 'http.proxy', 'http://user@127.0.0.1:9');
+    git(clone, 'config', 'credential.helper', `!touch "${helper.replaceAll('\\', '/')}"; cat`);
+    const old = createExecRunner({ env: { ...ISOLATED, GIT_ALLOW_PROTOCOL: '' } });
+    await expect(new GitService(clone, old).showFile('HEAD', 'a.txt')).rejects.toThrow(GitFailed);
+    expect(readdirSync(tmp)).not.toContain('helper-ran');
+  });
 });
 
 describe('a repository whose configuration runs commands', () => {
@@ -124,6 +135,17 @@ describe('a repository whose configuration runs commands', () => {
       stdio: ['pipe', 'pipe', 'ignore'],
     }).trim();
 
+  /** A copy of the commit with a signature; showing it with the signature runs gpg.program. */
+  const sign = (rev: string) =>
+    execFileSync('git', ['-C', repo, 'hash-object', '-t', 'commit', '-w', '--stdin'], {
+      input: `${git('cat-file', 'commit', rev).replace(
+        /(committer .*)/,
+        '$1\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----',
+      )}\n`,
+      encoding: 'utf8',
+    }).trim();
+  const ran = () => readdirSync(tmp).filter((name) => name.startsWith('trap-'));
+
   beforeAll(() => {
     repo = join(tmp, 'hostile');
     trap = join(tmp, 'trap');
@@ -134,24 +156,14 @@ describe('a repository whose configuration runs commands', () => {
     git('add', '-A');
     git('commit', '-qm', 'one');
     first = git('rev-parse', 'HEAD');
-    // A "signed" commit as the target of a submodule entry: showing it runs gpg.program.
-    const signed = execFileSync(
-      'git',
-      ['-C', repo, 'hash-object', '-t', 'commit', '-w', '--stdin'],
-      {
-        input: git('cat-file', 'commit', first).replace(
-          /(committer .*)/,
-          '$1\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----',
-        ),
-        encoding: 'utf8',
-      },
-    ).trim();
+    const signed = sign(first);
     writeFileSync(join(repo, '.gitattributes'), '* filter=trap diff=trap merge=trap\n');
     writeFileSync(join(repo, 'a.txt'), 'two\n');
     git('add', '-A');
     git('update-index', '--add', '--cacheinfo', `160000,${signed},sub`);
     git('commit', '-qm', 'two');
-    head = git('rev-parse', 'HEAD');
+    head = sign('HEAD');
+    git('update-ref', 'HEAD', head);
     // An unresolved file in the middle of a merge, and a file whose content has to be compared.
     const blob = git('rev-parse', 'HEAD:a.txt');
     execFileSync('git', ['-C', repo, 'update-index', '--index-info'], {
@@ -160,20 +172,23 @@ describe('a repository whose configuration runs commands', () => {
     writeFileSync(join(repo, '.git', 'MERGE_HEAD'), `${first}\n`);
     writeFileSync(join(repo, 'a.txt'), 'six\n');
 
-    const command = `echo x >>"${trap.replaceAll('\\', '/')}"; cat`;
+    // Each trap leaves a file of its own. gpg.program is started without a shell.
+    const command = (name: string) => `echo x >>"${trap.replaceAll('\\', '/')}-${name}"; cat`;
+    const program = join(tmp, 'gpg-trap');
+    writeFileSync(program, `#!/bin/sh\n${command('gpg')}\n`, { mode: 0o755 });
+    git('config', 'gpg.program', program.replaceAll('\\', '/'));
     for (const key of [
       'filter.trap.clean',
       'filter.trap.smudge',
       'diff.trap.textconv',
       'diff.trap.command',
       'diff.external',
-      'gpg.program',
       'core.fsmonitor',
       'core.pager',
       'core.editor',
       'core.sshCommand',
     ]) {
-      git('config', key, command);
+      git('config', key, command(key));
     }
     git('config', 'log.showSignature', 'true');
     git('config', 'diff.submodule', 'diff');
@@ -203,13 +218,17 @@ describe('a repository whose configuration runs commands', () => {
     await actions.refs();
     await actions.remotes();
     await actions.currentBranch();
-    expect(existsSync(trap)).toBe(false);
+    expect(ran()).toEqual([]);
   });
 
   it('would run them with the calls that need trust', async () => {
-    // Proves that the trap works.
+    // Proves that the traps work.
     const runner = createTrustRunner(() => true, { env: ISOLATED });
     await new GitService(repo, runner).workingTreeFiles();
-    expect(existsSync(trap)).toBe(true);
+    expect(ran()).toContain('trap-filter.trap.clean');
+    git('show', 'HEAD:sub');
+    expect(ran()).toContain('trap-diff.trap.textconv');
+    git('log', '-1');
+    expect(ran()).toContain('trap-gpg');
   });
 });
