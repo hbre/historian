@@ -874,7 +874,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 - Vitest: `test/unit/app.test.ts`, `test/unit/appQuestions.test.ts`, `test/unit/appSettings.test.ts`, `test/unit/appFiles.test.ts`. Rust: `cargo test` in `src-tauri/`.
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
-- `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`).
+- `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`). Their windows must stay visible: WebKit draws nothing in a covered window, so do not run them next to the VS Code tests.
 - `settings.test.mjs` starts without a diff tool, chooses one (a fake) and other settings, and starts again with stored ones. The menu item is not covered: a page cannot use the menu.
 - `zoom.test.mjs` opens a window with a stored zoom. The menu items are not covered: a page cannot use the menu.
 - `dialogs.test.mjs` uses the quick picks with two windows of one repository. `trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust. `windows.test.mjs` covers a start that fails, the one diff window and the end of the running Git processes.
