@@ -12,7 +12,7 @@
 // - The operation of a single `revert --no-commit` (`REVERT_HEAD` without anything to continue)
 //   must not be left behind by the extension: it runs `revert --quit` (gitWriteArgs.revertQuit).
 
-import { existsSync, readFileSync } from 'node:fs';
+import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { OperationInProgress, type OperationKind } from './actionErrors';
 import type { Runner, RunOptions } from './exec';
@@ -70,9 +70,10 @@ export async function readOperationState(
     [...MARKERS.map(([file]) => file), 'sequencer'],
     options,
   );
+  const present = await Promise.all(MARKERS.map((_, i) => exists(files[i] ?? '')));
   const kind =
-    MARKERS.find((_, i) => existsSync(files[i] ?? ''))?.[1] ??
-    readSequencerKind(resolve(files[MARKERS.length] ?? '', 'todo'));
+    MARKERS.find((_, i) => present[i])?.[1] ??
+    (await readSequencerKind(resolve(files[MARKERS.length] ?? '', 'todo')));
   if (kind === undefined) {
     return undefined;
   }
@@ -97,9 +98,16 @@ export async function gitDirPaths(
   return lines.map((path) => resolve(root, path));
 }
 
-function readSequencerKind(todoPath: string): 'cherry-pick' | 'revert' | undefined {
+function exists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+async function readSequencerKind(todoPath: string): Promise<'cherry-pick' | 'revert' | undefined> {
   try {
-    return sequencerKind(readFileSync(todoPath, 'utf8'));
+    return sequencerKind(await readFile(todoPath, 'utf8'));
   } catch {
     return undefined;
   }

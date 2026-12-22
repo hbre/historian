@@ -1,7 +1,7 @@
 // Internal diffs (vscode.diff) and external diffs (git difftool), SPEC F3/F4. No runtime `vscode`
 // import: the editor is passed in as `DiffHost`. The callers pass only validated revisions and
 // files of a delivered file list.
-import { statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { EMPTY_REF, type ContentTarget } from '../core/contentUri';
 import {
@@ -62,6 +62,15 @@ function label(revision: string): string {
   return revision.endsWith('^1') ? `${revision.slice(0, 7)}^1` : revision.slice(0, 7);
 }
 
+/** For `stat`: a missing entry is `undefined`, any other error stays one. */
+export function missingAsUndefined(error: unknown): undefined {
+  const { code } = error as NodeJS.ErrnoException;
+  if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+    throw error;
+  }
+  return undefined;
+}
+
 export class DiffService {
   constructor(private readonly host: DiffHost) {}
 
@@ -78,7 +87,7 @@ export class DiffService {
     if (file.status === 'D') {
       rightSide = empty(file.path);
     } else if (right === WORKTREE) {
-      const side = this.worktreeSide(repo, file.path);
+      const side = await this.worktreeSide(repo, file.path);
       if (side === undefined) {
         return;
       }
@@ -98,7 +107,7 @@ export class DiffService {
     }
     const side: DiffSide | undefined =
       right === WORKTREE
-        ? this.worktreeSide(repo, file.path)
+        ? await this.worktreeSide(repo, file.path)
         : { kind: 'git', repo, ref: right, path: file.path };
     if (side !== undefined) {
       await this.host.openDocument(side);
@@ -137,13 +146,13 @@ export class DiffService {
   }
 
   /** The working tree file, empty if it is gone; `undefined` for a folder (submodule). */
-  private worktreeSide(repo: string, path: string): DiffSide | undefined {
+  private async worktreeSide(repo: string, path: string): Promise<DiffSide | undefined> {
     const fsPath = join(repo, path);
-    const stat = statSync(fsPath, { throwIfNoEntry: false });
-    if (stat === undefined) {
+    const entry = await stat(fsPath).catch(missingAsUndefined);
+    if (entry === undefined) {
       return { kind: 'git', repo, ref: EMPTY_REF, path };
     }
-    if (stat.isDirectory()) {
+    if (entry.isDirectory()) {
       this.host.showError(`"${path}" is a folder (submodule); there is no file to show.`);
       return undefined;
     }
