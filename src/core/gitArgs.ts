@@ -29,6 +29,8 @@ export const WORKTREE = 'WORKTREE';
  * - `core.fsmonitor=false`: no start of a fsmonitor hook configured in the repo configuration.
  * - `protocol.allow=never`: no network access (SPEC N1), e.g. no lazy fetch of a partial clone,
  *   also with a Git that does not know `GIT_NO_LAZY_FETCH` (< 2.44).
+ * - `fetch.bundleURI=` (none): such a Git would start the transport for it without asking
+ *   `protocol.allow`, and with it the credential helper of the repository configuration.
  */
 export const GLOBAL_PREFIX: readonly string[] = [
   '--literal-pathspecs',
@@ -40,6 +42,8 @@ export const GLOBAL_PREFIX: readonly string[] = [
   'core.fsmonitor=false',
   '-c',
   'protocol.allow=never',
+  '-c',
+  'fetch.bundleURI=',
 ];
 
 /** Default block size when loading the log. */

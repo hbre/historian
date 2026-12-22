@@ -1,13 +1,14 @@
 // Long-running Git processes that open a window of their own (`git difftool`, DESIGN "Diffs").
 // Unlike the runner in exec.ts they are detached and have no timeout. No shell, no `vscode`.
 import { spawn } from 'node:child_process';
+import { gitExecutable } from './gitExecutable';
 
 /** Only the end of stderr is kept for the error message. */
 const STDERR_LIMIT = 4096;
 
 export interface DetachedOptions {
   cwd: string;
-  /** Path or name of the `git` executable, default `git`. */
+  /** Path of the `git` executable, default `gitExecutable()`. */
   gitPath?: string;
   /** Additional environment variables. */
   env?: Record<string, string>;
@@ -31,7 +32,12 @@ export function spawnDetached(
   options: DetachedOptions,
   onError: (message: string) => void,
 ): void {
-  const child = spawn(options.gitPath ?? 'git', [...args], {
+  const gitPath = options.gitPath ?? gitExecutable();
+  if (gitPath === undefined) {
+    onError('Git was not found.');
+    return;
+  }
+  const child = spawn(gitPath, [...args], {
     cwd: options.cwd,
     env: environment(options.env),
     detached: true,
