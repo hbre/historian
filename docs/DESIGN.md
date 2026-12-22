@@ -819,6 +819,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - `gitRunner.ts` implements `Runner`. A stream is read only on request (`git_read`), so the pipe fills up and Git waits, as with `spawn`.
 - Shared modules of the read path use `node:fs/promises`, because a web page has no synchronous file access. The synchronous `node:fs` calls that are left belong to the writing actions; in the app they throw (`shims/unavailable.ts`).
 - Messages leave each page one after the other; Tauri commands can overtake each other.
+- `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code.
 - The app ends with its last window. A second start hands its arguments to the running app.
 
 ### Security
@@ -837,7 +838,6 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 - Writing actions (their file access has to become asynchronous).
 - Dialogs for "Go to…", "Select…" and the writing actions; settings.
-- `tgit log` still opens VS Code. The app is started with `Historian.app/Contents/MacOS/historian [path]`.
 - Started from Finder, the app has the short `PATH` of macOS; it adds the folders of Homebrew at the end, for diff tools. Git is the one found first.
 - Built and tested on macOS only. No CI job, no signature.
 

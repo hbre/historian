@@ -1,0 +1,104 @@
+#!/bin/sh
+# historian: start the standalone Historian app from the terminal.
+#
+# Install by symlinking this file into a directory on PATH, as `historian` and, if
+# you like, under a shorter name such as `hist`.
+set -eu
+unset CDPATH
+
+name=$(basename -- "$0")
+
+usage() {
+  cat <<USAGE
+Usage: $name [path]
+       $name --help
+
+Opens the log of the Git repository that contains the current directory, or the
+log of a file or directory, in a window of the Historian app.
+
+The app is searched in this order: \$HISTORIAN_APP, the build of the repository
+this script belongs to, /Applications, ~/Applications.
+USAGE
+}
+
+die() {
+  printf '%s: %s\n' "$name" "$1" >&2
+  exit 1
+}
+
+usage_error() {
+  printf '%s: %s\n\n' "$name" "$1" >&2
+  usage >&2
+  exit 2
+}
+
+# The directory of this file, also if it was started through a symlink.
+script_dir() {
+  file=$0
+  while [ -L "$file" ]; do
+    link=$(readlink -- "$file")
+    case $link in
+    /*) file=$link ;;
+    *) file=$(dirname -- "$file")/$link ;;
+    esac
+  done
+  cd -P -- "$(dirname -- "$file")" && pwd -P
+}
+
+find_app() {
+  if [ -n "${HISTORIAN_APP-}" ]; then
+    [ -d "$HISTORIAN_APP" ] || die "HISTORIAN_APP is not an app: $HISTORIAN_APP"
+    printf '%s' "$HISTORIAN_APP"
+    return
+  fi
+  for app in \
+    "$(script_dir)/../src-tauri/target/release/bundle/macos/Historian.app" \
+    /Applications/Historian.app \
+    "$HOME/Applications/Historian.app"; do
+    if [ -d "$app" ]; then
+      printf '%s' "$app"
+      return
+    fi
+  done
+  die 'Historian.app not found. Build it with "npm run app:build" or set HISTORIAN_APP.'
+}
+
+target=''
+have_target=0
+parse_options=1
+for arg in "$@"; do
+  if [ "$parse_options" = 1 ]; then
+    case $arg in
+    --)
+      parse_options=0
+      continue
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -*) usage_error "unknown option: $arg" ;;
+    esac
+  fi
+  [ "$have_target" = 0 ] || usage_error 'only one path is supported'
+  [ -n "$arg" ] || usage_error 'the path must not be empty'
+  target=$arg
+  have_target=1
+done
+
+command -v git >/dev/null 2>&1 || die 'git not found'
+if [ "$have_target" = 0 ]; then
+  git rev-parse --show-toplevel >/dev/null 2>&1 || die "not inside a Git working tree: $PWD"
+fi
+
+app=$(find_app)
+binary=$app/Contents/MacOS/historian
+[ -x "$binary" ] || die "cannot run $binary"
+
+# Started directly instead of with `open`, which passes no arguments to a running app.
+# It keeps running when the terminal is closed.
+if [ "$have_target" = 1 ]; then
+  nohup "$binary" "$target" </dev/null >/dev/null 2>&1 &
+else
+  nohup "$binary" </dev/null >/dev/null 2>&1 &
+fi

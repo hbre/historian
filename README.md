@@ -30,6 +30,18 @@ ln -s "$PWD/historian/bin/tgit" ~/.local/bin/tgit
 | `tgit log <path>` | Log of a file or directory, relative to the current directory |
 | `tgit --help`     | Usage                                                         |
 
+### Standalone app (prototype)
+
+Historian also runs without VS Code, in windows of its own. The prototype shows the log and diffs but does not change the repository yet. It is built from source (macOS, needs [Rust](https://rustup.rs)) and started with `historian` or, shorter, `hist`:
+
+```bash
+npm ci && npm run app:build
+ln -s "$PWD/bin/historian" ~/.local/bin/historian
+ln -s "$PWD/bin/historian" ~/.local/bin/hist
+```
+
+`hist` opens the log of the current repository, `hist <path>` that of a file or directory. The first time, the app asks whether you trust the repository; "Repository > Change Trust…" changes the answer.
+
 If the repository is open in the VS Code window that was used last, the log opens there, otherwise in a window with the repository (a new one if needed). VS Code may ask whether the extension may open the link.
 
 ## Usage
@@ -153,19 +165,20 @@ The scripts use `code`, `kiro` or `codium`, depending on the integrated terminal
 
 In VS Code, `F5` starts an Extension Development Host (`npm run watch` runs automatically beforehand).
 
-| Script                       | Purpose                                 |
-| ---------------------------- | --------------------------------------- |
-| `npm run build`              | Build both bundles into `dist/`         |
-| `npm run watch`              | Build in watch mode                     |
-| `npm run lint`               | ESLint and typecheck (`tsc --noEmit`)   |
-| `npm run typecheck`          | Typecheck only                          |
-| `npm run format`             | Apply Prettier to all files             |
-| `npm test`                   | Unit tests (Vitest)                     |
-| `npm run test:coverage`      | Unit tests with coverage                |
-| `npm run test:integration`   | Integration tests in the Extension Host |
-| `sh test/shell/tgit_test.sh` | Tests for `bin/tgit`                    |
-| `npm run package`            | Create a `.vsix` with `vsce`            |
-| `pre-commit run -a`          | Run all formatting and lint hooks       |
+| Script                            | Purpose                                 |
+| --------------------------------- | --------------------------------------- |
+| `npm run build`                   | Build both bundles into `dist/`         |
+| `npm run watch`                   | Build in watch mode                     |
+| `npm run lint`                    | ESLint and typecheck (`tsc --noEmit`)   |
+| `npm run typecheck`               | Typecheck only                          |
+| `npm run format`                  | Apply Prettier to all files             |
+| `npm test`                        | Unit tests (Vitest)                     |
+| `npm run test:coverage`           | Unit tests with coverage                |
+| `npm run test:integration`        | Integration tests in the Extension Host |
+| `sh test/shell/tgit_test.sh`      | Tests for `bin/tgit`                    |
+| `sh test/shell/historian_test.sh` | Tests for `bin/historian`               |
+| `npm run package`                 | Create a `.vsix` with `vsce`            |
+| `pre-commit run -a`               | Run all formatting and lint hooks       |
 
 With `VSCODE_PATH=<executable>` the integration tests use an installed VS Code instead of downloading one. They open a VS Code window. In the test host, dialogs of the writing actions are answered by the test (`src/vscode/testApi.ts`); the real menus and dialogs are in the manual checklist.
 

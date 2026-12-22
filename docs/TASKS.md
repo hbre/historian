@@ -311,3 +311,11 @@ ______________________________________________________________________
 ### [x] T36 Tauri prototype
 
 Log and diff windows without VS Code, reading only (DESIGN "Standalone app"). Checks whether the logic can run in an invisible window and how fast the list is in a large repository.
+
+### [x] T37 Trust in the app
+
+Question, storage and enforcement of trust per repository; with it external diffs and the working tree row (DESIGN "Standalone app").
+
+### [x] T38 Terminal commands of the app
+
+`historian [path]` and the short form `hist`; `tgit log` still opens VS Code.
