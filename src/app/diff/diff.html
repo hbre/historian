@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="diff.css" />
+    <title>Diff</title>
+  </head>
+  <body>
+    <header>
+      <span id="path"></span>
+      <button id="previous" type="button" title="Previous change (Shift+F7)">↑</button>
+      <button id="next" type="button" title="Next change (F7)">↓</button>
+      <button id="inline" type="button" aria-pressed="false" title="One column instead of two">
+        Inline
+      </button>
+    </header>
+    <div id="note" hidden></div>
+    <main id="editor"></main>
+    <script src="diff.js"></script>
+  </body>
+</html>

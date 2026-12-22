@@ -1,0 +1,204 @@
+// Host page of the app (DESIGN "Standalone app"): the counterpart of src/extension.ts. It runs in
+// an invisible window and wires the shared modules to the commands of src-tauri. Only this page
+// may start Git; the log and diff windows can only exchange messages with it.
+import { Channel, invoke } from '@tauri-apps/api/core';
+import { basename } from 'node:path';
+import { EMPTY_REF } from '../../core/contentUri';
+import { GitActions } from '../../core/gitActions';
+import { GitService } from '../../core/gitService';
+import { readOperationState } from '../../core/operationState';
+import { describeError } from '../../core/repository';
+import type { ViewOptions } from '../../shared/types';
+import { readConfig } from '../../vscode/config';
+import { DetailController } from '../../vscode/detailController';
+import { DiffService, type DiffSide } from '../../vscode/diffService';
+import { PanelManager } from '../../vscode/panelManager';
+import type { DiffText, HostEvent, ToDiff } from '../messages';
+import { gitRunner } from './gitRunner';
+import { requestedLog } from './launch';
+import { LogWindow, openView, postToView } from './viewWindow';
+
+const NOT_IN_PROTOTYPE = 'This is not available in the app yet.';
+/** The one diff window; the next diff replaces its content. */
+const DIFF_LABEL = 'diff';
+
+function logError(error: unknown): void {
+  void invoke('host_log', { message: error instanceof Error ? error.stack : String(error) });
+}
+
+function showMessage(message: string, error: boolean): void {
+  invoke('show_message', { message, error }).catch(logError);
+}
+
+const showError = (message: string): void => showMessage(message, true);
+const showInfo = (message: string): void => showMessage(message, false);
+
+/** The app has no question about trust yet, so every repository counts as untrusted. */
+const isTrusted = (): boolean => false;
+const showRestricted = (): void =>
+  showError(
+    'This can run commands configured in the repository. The app cannot ask whether you trust it yet, so it is not available.',
+  );
+
+const config = () => readConfig({ get: () => undefined });
+const createService = (repo: string): GitService => new GitService(repo, gitRunner);
+
+async function readSide(side: DiffSide): Promise<DiffText> {
+  let data: Uint8Array;
+  let path: string;
+  if (side.kind === 'file') {
+    path = basename(side.fsPath);
+    data = new Uint8Array(await invoke<ArrayBuffer>('fs_read', { path: side.fsPath }));
+  } else {
+    path = side.path;
+    data =
+      side.ref === EMPTY_REF
+        ? new Uint8Array()
+        : await createService(side.repo).showFile(side.ref, side.path);
+  }
+  // The same rule as Git: a NUL byte near the start.
+  return data.subarray(0, 8000).includes(0)
+    ? { path }
+    : { path, text: new TextDecoder().decode(data) };
+}
+
+async function showInDiffWindow(title: string, message: ToDiff): Promise<void> {
+  await openView(DIFF_LABEL, 'diff.html', title);
+  await postToView(DIFF_LABEL, message);
+}
+
+const diffs = new DiffService({
+  isTrusted,
+  config,
+  openDiff: async (left, right, title) => {
+    const [leftText, rightText] = await Promise.all([readSide(left), readSide(right)]);
+    await showInDiffWindow(title, { type: 'diff', left: leftText, right: rightText });
+  },
+  openDocument: async (side) => {
+    const document = await readSide(side);
+    const title =
+      side.kind === 'git' ? `${document.path} (${side.ref.slice(0, 7)})` : document.path;
+    await showInDiffWindow(title, { type: 'document', document });
+  },
+  // Not reached: `external` is refused for an untrusted repository.
+  launch: () => showRestricted(),
+  showError,
+  showMissingTool: showRestricted,
+  showRestricted,
+});
+
+const details = new DetailController(diffs, {
+  isTrusted,
+  config,
+  copy: (text) => invoke('copy_text', { text }),
+  showError,
+  showRestricted,
+  showLog: (repo, path) => panels.show({ repo, path }),
+  pickSaveFile: async (defaultName) =>
+    (await invoke<string | null>('pick_save_file', { defaultName })) ?? undefined,
+  writeFile: (path, data) => invoke('write_picked_file', { path, data: Array.from(data) }),
+  // In the diff window: the default program of the system could execute the file.
+  openFile: async (fsPath) =>
+    showInDiffWindow(basename(fsPath), {
+      type: 'document',
+      document: await readSide({ kind: 'file', fsPath }),
+    }),
+  reveal: (path) => invoke('reveal_file', { path }),
+});
+
+const viewKey = (repo: string): string => `historian.view:${repo}`;
+
+function loadView(repo: string): Partial<ViewOptions> | undefined {
+  try {
+    return JSON.parse(localStorage.getItem(viewKey(repo)) ?? 'null') ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const windows = new Map<string, LogWindow>();
+let lastWindow = 0;
+
+const panels = new PanelManager({
+  createPanel: (title) => {
+    const window = new LogWindow(`log-${++lastWindow}`, title, logError);
+    windows.set(window.label, window);
+    return window;
+  },
+  createService,
+  config,
+  isTrusted,
+  canWrite: () => false,
+  repoState: async (repo) => {
+    const state = new GitActions(repo, gitRunner);
+    const [refs, remotes, currentBranch, operation] = await Promise.all([
+      state.refs(),
+      state.remotes(),
+      state.currentBranch(),
+      readOperationState(gitRunner, repo).catch(() => undefined),
+    ]);
+    return {
+      localBranches: refs.filter((ref) => ref.kind === 'local').map((ref) => ref.name),
+      remotes,
+      currentBranch,
+      operation: operation && { kind: operation.kind, unresolved: operation.unresolved.length },
+    };
+  },
+  loadView,
+  storeView: (repo, view) => localStorage.setItem(viewKey(repo), JSON.stringify(view)),
+  pickRefs: async () => {
+    showInfo(NOT_IN_PROTOTYPE);
+    return undefined;
+  },
+  goTo: () => ({
+    // Parent links and pasted hashes work; only the question is missing.
+    ask: async () => {
+      showInfo(`${NOT_IN_PROTOTYPE} Paste a hash into the list instead.`);
+      return undefined;
+    },
+    progress: (_title, run) => run(new AbortController().signal),
+    info: showInfo,
+  }),
+  onUnhandled: (message, session) => {
+    switch (message.type) {
+      case 'fetch':
+      case 'refAction':
+      case 'commitAction':
+      case 'tagAction':
+      case 'operationAction':
+        showInfo(NOT_IN_PROTOTYPE);
+        return;
+      default:
+        void details.handle(message, session);
+    }
+  },
+});
+
+async function launch(cwd: string, args: readonly string[]): Promise<void> {
+  try {
+    const request = await requestedLog(cwd, args);
+    if (request !== undefined) {
+      await panels.show(request);
+    }
+  } catch (error) {
+    showError(describeError(error, args[0] ?? cwd));
+  }
+}
+
+window.addEventListener('error', (event) => logError(event.error ?? event.message));
+window.addEventListener('unhandledrejection', (event) => logError(event.reason));
+
+const events = new Channel<HostEvent>((event) => {
+  switch (event.type) {
+    case 'launch':
+      void launch(event.cwd, event.args);
+      return;
+    case 'message':
+      windows.get(event.label)?.receive(event.message);
+      return;
+    case 'closed':
+      windows.get(event.label)?.dispose();
+      windows.delete(event.label);
+  }
+});
+invoke('host_attach', { channel: events }).catch(logError);
