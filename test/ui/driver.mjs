@@ -127,7 +127,8 @@ async function connect(url) {
       pending.delete(message.id);
       settle(message);
     }
-    if (message.method !== undefined) listeners.get(message.method)?.(message.params);
+    const listener = typeof message.method === 'string' ? listeners.get(message.method) : undefined;
+    if (typeof listener === 'function') listener(message.params);
   };
   socket.onclose = () => {
     for (const settle of pending.values()) settle({ error: { message: 'target closed' } });
