@@ -30,13 +30,14 @@ if errorlevel 1 (
   >&2 echo historian: not inside a Git working tree: "%CD%"
   exit /b 1
 )
-start "" "%app%"
+rem Without the output of this script: who reads it would wait for the end of the app.
+start "" "%app%" <nul >nul 2>&1
 exit /b
 
 :path
 rem A backslash at the end would escape the quote.
 if "%target:~-1%"=="\" set "target=%target%."
-start "" "%app%" "%target%"
+start "" "%app%" "%target%" <nul >nul 2>&1
 exit /b
 
 :usage

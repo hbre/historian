@@ -531,7 +531,7 @@ mod tests {
         assert!(begin.elapsed() < Duration::from_secs(10));
     }
 
-    /// On Windows also the wrapper `cmd\\git.exe`: all of them hold the pipe of the output.
+    /// On Windows also the wrapper `cmd\git.exe`: all of them hold the pipe of the output.
     #[test]
     fn stops_the_children_too() {
         let list = args(&["-c", "alias.wait=!sleep 30; echo", "wait"]);

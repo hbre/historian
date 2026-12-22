@@ -355,3 +355,11 @@ Universal `.dmg` in a GitHub release for tags `app-v<version>`, `bin/historian` 
 ### [x] T43 Findings of the review of T36 to T39
 
 Two of them also concern the extension: in Restricted Mode, reading unresolved files ran clean filters, and showing a submodule entry ran `textconv` and `gpg.program`. The rest is about windows, processes, files, trust and the diff window of the app (DESIGN "Standalone app").
+
+### [x] T46 The app on Windows
+
+Paths with drives and shares, Git with its children in a job object, no console windows, diff tools in their Windows folders, keys of the menu (DESIGN "Standalone app", "Windows").
+
+### [x] T47 Installer and terminal commands for Windows
+
+NSIS installer in the GitHub release next to the `.dmg`, `historian` and `hist` for cmd, PowerShell and Git Bash (PUBLISHING.md).
