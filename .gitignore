@@ -18,6 +18,9 @@ coverage/
 *.log
 npm-debug.log*
 
+# Local hosts for the UI tests (scripts/ui-remote.mjs)
+.env
+
 # OS / editor
 .DS_Store
 .idea/

@@ -32,4 +32,6 @@ pre-commit run --all-files
 
 Standalone app (prototype, needs Rust): `npm run app:build` (bundle in `src-tauri/target/release/bundle/`), `npm run app:test` (Rust tests and the test build for `test/app/probe.js`).
 
+UI tests: `node scripts/ui-remote.mjs [name ...]` runs them on a Linux host, without windows on this computer. The hosts `LX_REMOTE_PRIO` and `LX_REMOTE_FALLBACK` are in `.env`, which is not in Git; never write their names into the repository.
+
 npm scripts (from T01 on): `npm run build`, `npm run watch`, `npm test`, `npm run lint`, `npm run package`.
