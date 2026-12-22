@@ -85,3 +85,16 @@ export interface ViewOptions {
   followRenames: boolean;
   hiddenLabels: LabelKind[];
 }
+
+// Display options of the list (iteration 5, SPEC F19 and F20, DESIGN "Columns and Gravatar").
+
+/** The columns that can be resized and hidden; the message takes the remaining width. */
+export type ColumnId = 'graph' | 'author' | 'date' | 'hash';
+
+/** How the list looks, for all repositories; unlike `ViewOptions` it never reloads the list. */
+export interface DisplayOptions {
+  widths: Partial<Record<ColumnId, number>>; // CSS pixels; missing = default width
+  hiddenColumns: ColumnId[];
+  relativeDates: boolean;
+  gravatar: boolean;
+}

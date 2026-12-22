@@ -208,7 +208,7 @@ describe('PanelManager', () => {
     expect(panels[0]?.revealed).toBe(1);
     expect(calls[0]).toContain('--no-walk=unsorted');
     expect(calls[1]).toContain('--stdin');
-    expect(panels[0]?.posted[2]).toMatchObject({ type: 'commits', hasMore: true });
+    expect(panels[0]?.posted[3]).toMatchObject({ type: 'commits', hasMore: true });
     expect(unhandled).toEqual([['copy', '/x/repo']]);
   });
 
@@ -222,7 +222,7 @@ describe('PanelManager', () => {
     await manager.show({ repo: '/x/repo' });
     panels[0]?.send({ type: 'ready' });
     await flush();
-    expect(panels[0]?.posted[1]).toMatchObject({
+    expect(panels[0]?.posted[2]).toMatchObject({
       type: 'filter',
       view: { noMerges: true, hiddenLabels: [] },
       graph: false,
@@ -237,6 +237,64 @@ describe('PanelManager', () => {
     panels[0]?.send({ type: 'setView', view });
     await flush();
     expect(stored).toEqual([['/x/repo', view]]);
+    manager.dispose();
+  });
+
+  it('shares the display options between the views of the window', async () => {
+    let loads = 0;
+    const stored: unknown[] = [];
+    const { manager, panels } = setup({}, undefined, {
+      loadDisplay: () => {
+        loads++;
+        return { widths: { date: 5 }, hiddenColumns: ['hash', 'x'], gravatar: 'yes' };
+      },
+      storeDisplay: (display) => stored.push(display),
+    });
+    const displays = (i: number) =>
+      panels[i]!.posted.flatMap((m) => (m.type === 'display' ? [m.display] : []));
+    const loaded = {
+      widths: { date: 24 },
+      hiddenColumns: ['hash'],
+      relativeDates: false,
+      gravatar: false,
+    };
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/other' });
+    // Its page is not ready: it gets the options with its `ready`.
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    panels[0]?.send({ type: 'ready' });
+    panels[1]?.send({ type: 'ready' });
+    await flush();
+    expect(displays(0)).toEqual([loaded]);
+    expect(displays(1)).toEqual([loaded]);
+
+    const changed = {
+      widths: { author: 300 },
+      hiddenColumns: [],
+      relativeDates: true,
+      gravatar: true,
+    };
+    panels[0]?.send({ type: 'setDisplay', display: changed });
+    await flush();
+    expect(stored).toEqual([changed]);
+    expect(displays(0)).toEqual([loaded]);
+    expect(displays(1)).toEqual([loaded, changed]);
+    expect(displays(2)).toEqual([]);
+
+    panels[2]?.send({ type: 'ready' });
+    await manager.show({ repo: '/x/third' });
+    panels[3]?.send({ type: 'ready' });
+    await flush();
+    expect(displays(2)).toEqual([changed]);
+    expect(displays(3)).toEqual([changed]);
+
+    // A closed view gets nothing any more.
+    panels[1]?.close();
+    panels[0]?.send({ type: 'setDisplay', display: { ...changed, gravatar: false } });
+    await flush();
+    expect(displays(1)).toEqual([loaded, changed]);
+    expect(displays(2)).toEqual([changed, { ...changed, gravatar: false }]);
+    expect(loads).toBe(1);
     manager.dispose();
   });
 

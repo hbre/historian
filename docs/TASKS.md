@@ -310,7 +310,7 @@ ______________________________________________________________________
 
 Order: T44, then T45.
 
-### [ ] T44 Display options in core and host
+### [x] T44 Display options in core and host
 
 `DisplayOptions`, `displayOptions.ts`, protocol, `LogPanel`, `PanelManager`, storage in the extension and the app, CSP. Unit tests.
 

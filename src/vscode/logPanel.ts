@@ -18,6 +18,7 @@ import type {
 import type {
   ChangeStatus,
   Commit,
+  DisplayOptions,
   FileChange,
   GraphRow,
   LogFilter,
@@ -26,6 +27,7 @@ import type {
   ViewOptions,
 } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
+import { DEFAULT_DISPLAY_OPTIONS, parseDisplayOptions } from '../core/displayOptions';
 import { WORKTREE } from '../core/gitArgs';
 import { createLayout, layoutBlock, type LayoutState } from '../core/graphLayout';
 import {
@@ -162,6 +164,10 @@ export interface LogPanelOptions {
   view?: ViewOptions;
   /** Stores changed view options. */
   onViewChanged?: (view: ViewOptions) => void;
+  /** The current display options (SPEC F19), read on every `ready`; default: the defaults. */
+  display?: () => DisplayOptions;
+  /** The webview of this view changed the display options. */
+  onDisplayChanged?: (display: DisplayOptions) => void;
   /**
    * "Select…" of the branch filter: asks for refs (full names), `selected` preselected.
    * `undefined` or no refs: cancelled.
@@ -188,7 +194,8 @@ function escapeAttribute(value: string): string {
 
 /**
  * HTML of the webview with the CSP from DESIGN "Security":
- * `default-src 'none'; script-src 'nonce-…'; style-src <cspSource> 'unsafe-inline'`.
+ * `default-src 'none'; script-src 'nonce-…'; style-src <cspSource> 'unsafe-inline';
+ * img-src https://www.gravatar.com`.
  */
 export function buildHtml(input: {
   cspSource: string;
@@ -200,6 +207,8 @@ export function buildHtml(input: {
     "default-src 'none'",
     `script-src 'nonce-${input.nonce}'`,
     `style-src ${input.cspSource} 'unsafe-inline'`,
+    // For every view: the CSP is fixed with the page, the option decides about image elements.
+    'img-src https://www.gravatar.com',
   ].join('; ');
   return `<!DOCTYPE html>
 <html lang="en">
@@ -392,6 +401,10 @@ export function parseToHost(raw: unknown): ToHost | undefined {
       const view = parseViewOptions(raw.view);
       return view === undefined ? undefined : { type: 'setView', view };
     }
+    case 'setDisplay': {
+      const display = parseDisplayOptions(raw.display);
+      return display === undefined ? undefined : { type: 'setDisplay', display };
+    }
     case 'pickRefs':
       return { type: 'pickRefs' };
     case 'fetch':
@@ -548,7 +561,9 @@ function emptyMessage(allBranches: boolean, path: string | undefined): string {
  * The filter (SPEC F9) lives only here, as long as the view is open; the view options (SPEC F10)
  * come from `options.view` and are reported to `onViewChanged`. Both are sent to the webview with
  * the `filter` message, after `init` and after every change. A second `ready` means the webview
- * was reloaded (e.g. moved into its own window): it gets `init` and `filter` again.
+ * was reloaded (e.g. moved into its own window): it gets `init`, `display` and `filter` again.
+ * The display options (SPEC F19) belong to the window, not to this view: `options.display` has
+ * the current ones.
  *
  * Responses of superseded requests are dropped (generation counter), so a slow old response
  * cannot overwrite the result of a newer search.
@@ -617,6 +632,10 @@ export class LogPanel {
           path: this.options.path,
           canWrite: this.options.canWrite?.() ?? false,
         });
+        this.post({
+          type: 'display',
+          display: this.options.display?.() ?? DEFAULT_DISPLAY_OPTIONS,
+        });
         this.postFilter();
         await this.load(0, this.options.pageSize, true);
         return;
@@ -645,6 +664,9 @@ export class LogPanel {
         }
         return;
       }
+      case 'setDisplay':
+        this.options.onDisplayChanged?.(message.display);
+        return;
       case 'goTo':
         await this.goTo(message.hash);
         return;
@@ -793,6 +815,16 @@ export class LogPanel {
       view: this.view,
       graph: isGraphVisible(this.filter, this.view, this.options.path),
     });
+  }
+
+  /**
+   * Another view changed the display options. A page that has not said `ready` yet gets the
+   * current ones then.
+   */
+  showDisplay(display: DisplayOptions): void {
+    if (this.started) {
+      this.post({ type: 'display', display });
+    }
   }
 
   /** The commit with this hash in the list that the webview has, if any. */

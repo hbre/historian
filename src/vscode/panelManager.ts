@@ -2,7 +2,8 @@
 // created by a factory (extension.ts), so the bookkeeping is testable with Vitest.
 import { basename } from 'node:path';
 import type { ToHost, ToWebview } from '../shared/protocol';
-import type { Commit, ViewOptions } from '../shared/types';
+import type { Commit, DisplayOptions, ViewOptions } from '../shared/types';
+import { normalizeDisplay } from '../core/displayOptions';
 import type { GitService, LogStream } from '../core/gitService';
 import type { LaunchRequest } from '../core/launchRequest';
 import { normalizeView } from '../core/logFilter';
@@ -65,6 +66,9 @@ export interface PanelManagerDeps {
   /** View options stored for a repository (SPEC F10), possibly partial or outdated. */
   loadView?: (repo: string) => Partial<ViewOptions> | undefined;
   storeView?: (repo: string, view: ViewOptions) => void;
+  /** The stored display options (SPEC F19.6), for all repositories; validated here. */
+  loadDisplay?: () => unknown;
+  storeDisplay?: (display: DisplayOptions) => void;
   /** "Select…" of the branch filter of a panel (see `LogPanelOptions.pickRefs`). */
   pickRefs?: (
     repo: string,
@@ -179,6 +183,9 @@ export function createCommitSource(
 export class PanelManager {
   private readonly panels = new Map<string, PanelHandle>();
   private readonly requests = new Map<string, LaunchRequest>();
+  private readonly logs = new Set<LogPanel>();
+  /** The display options of all views; loaded for the first one. */
+  private display: DisplayOptions | undefined;
   private disposing = false;
 
   constructor(private readonly deps: PanelManagerDeps) {}
@@ -231,6 +238,8 @@ export class PanelManager {
           (await service.workingTreeFiles(changed, { signal: abort.signal })).length > 0,
       },
       onViewChanged: (view) => this.deps.storeView?.(repo, view),
+      display: () => this.currentDisplay(),
+      onDisplayChanged: (display) => this.changeDisplay(display, logPanel),
       goTo: this.deps.goTo && this.deps.goTo(repo, panel),
       pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected, panel)),
       // Not before: a webview that is moved while it still loads stays blank in the new window.
@@ -245,14 +254,31 @@ export class PanelManager {
     });
     this.panels.set(key, panel);
     this.requests.set(key, path === undefined ? { repo } : { repo, path });
+    this.logs.add(logPanel);
     panel.onDidDispose(() => {
       this.panels.delete(key);
       this.requests.delete(key);
+      this.logs.delete(logPanel);
       logPanel.dispose();
       abort.abort();
       this.reportOpen();
     });
     this.reportOpen();
+  }
+
+  private currentDisplay(): DisplayOptions {
+    return (this.display ??= normalizeDisplay(this.deps.loadDisplay?.()));
+  }
+
+  /** Takes over the options of one view. That view has them already. */
+  private changeDisplay(display: DisplayOptions, sender: LogPanel): void {
+    this.display = display;
+    this.deps.storeDisplay?.(display);
+    for (const log of this.logs) {
+      if (log !== sender) {
+        log.showDisplay(display);
+      }
+    }
   }
 
   private reportOpen(): void {

@@ -164,10 +164,13 @@ const details = new DetailController(diffs, {
 });
 
 const viewKey = (repo: string): string => `historian.view:${repo}`;
+/** Columns, relative dates and Gravatar (SPEC F19.6), for all repositories. */
+const DISPLAY_KEY = 'historian.display';
 
-function loadView(repo: string): Partial<ViewOptions> | undefined {
+/** A value of `localStorage`; `undefined` if there is none or it is not JSON. */
+function stored(key: string): unknown {
   try {
-    return JSON.parse(localStorage.getItem(viewKey(repo)) ?? 'null') ?? undefined;
+    return JSON.parse(localStorage.getItem(key) ?? 'null') ?? undefined;
   } catch {
     return undefined;
   }
@@ -211,8 +214,10 @@ const panels = new PanelManager({
       operation: operation && { kind: operation.kind, unresolved: operation.unresolved.length },
     };
   },
-  loadView,
+  loadView: (repo) => stored(viewKey(repo)) as Partial<ViewOptions> | undefined,
   storeView: (repo, view) => localStorage.setItem(viewKey(repo), JSON.stringify(view)),
+  loadDisplay: () => stored(DISPLAY_KEY),
+  storeDisplay: (display) => localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)),
   pickRefs: (repo, selected, panel) => askRefs(repo, selected, windowOf(panel)),
   goTo: (repo, panel) => ({
     ask: () => askGoTo(repo, windowOf(panel)),

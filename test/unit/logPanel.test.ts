@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToHost, ToWebview } from '../../src/shared/protocol';
-import type { Commit, LogFilter, ViewOptions } from '../../src/shared/types';
+import type { Commit, DisplayOptions, LogFilter, ViewOptions } from '../../src/shared/types';
 import {
   LogPanel,
   buildHtml,
@@ -145,7 +145,7 @@ describe('buildHtml (CSP)', () => {
 
   it('sets the content security policy from DESIGN', () => {
     expect(html).toContain(
-      `content="default-src 'none'; script-src 'nonce-abc123'; style-src https://csp.example 'unsafe-inline'"`,
+      `content="default-src 'none'; script-src 'nonce-abc123'; style-src https://csp.example 'unsafe-inline'; img-src https://www.gravatar.com"`,
     );
   });
 
@@ -249,13 +249,17 @@ describe('LogPanel', () => {
       canWrite: false,
     });
     expect(fake.posted[1]).toEqual({
+      type: 'display',
+      display: { widths: {}, hiddenColumns: [], relativeDates: false, gravatar: false },
+    });
+    expect(fake.posted[2]).toEqual({
       type: 'filter',
       filter: { scope: { kind: 'all' } },
       view: VIEW,
       graph: true,
     });
     expect(calls[0]).toMatchObject({ skip: 0, maxCount: 2, allBranches: true, path: 'src' });
-    const block = fake.posted[2];
+    const block = fake.posted[3];
     expect(block).toMatchObject({ type: 'commits', skip: 0, hasMore: true });
     expect(block?.type === 'commits' && block.commits.map((c) => c.hash)).toEqual([
       hash(0),
@@ -267,7 +271,7 @@ describe('LogPanel', () => {
     const { source } = pageSource(5);
     const { fake, panel } = makePanel(source);
     await panel.handleMessage({ type: 'ready' });
-    const block = fake.posted[2];
+    const block = fake.posted[3];
     expect(block?.type === 'commits' && block.rows).toHaveLength(2);
   });
 
@@ -300,7 +304,7 @@ describe('LogPanel', () => {
 
     expect(calls.slice(1).map((q) => q.skip)).toEqual([0, 2, 4]);
     const shown = fake.posted
-      .slice(4)
+      .slice(5)
       .flatMap((m) => (m.type === 'commits' ? m.commits.map((c) => c.hash) : []));
     expect(shown).toEqual([3, 0, 1, 2, 4, 5].map(hash));
   });
@@ -505,7 +509,7 @@ describe('LogPanel', () => {
     const { fake } = makePanel(source);
     fake.receive({ type: 'ready' });
     await flush();
-    expect(fake.posted.map((m) => m.type)).toEqual(['init', 'filter', 'commits']);
+    expect(fake.posted.map((m) => m.type)).toEqual(['init', 'display', 'filter', 'commits']);
   });
 
   it('stops posting after dispose', async () => {
@@ -711,9 +715,11 @@ describe('LogPanel preview while the topological list is computed', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.posted.map((m) => m.type)).toEqual([
       'init',
+      'display',
       'filter',
       'commits',
       'init',
+      'display',
       'filter',
       'commits',
       'commits',
@@ -1261,5 +1267,75 @@ describe('repoState', () => {
     answers[0]!.resolve({ localBranches: ['old'], remotes: [] });
     await flush();
     expect(fake.posted.filter((m) => m.type === 'repoState')).toEqual([]);
+  });
+});
+
+describe('display options (SPEC F19, F20)', () => {
+  const DISPLAY: DisplayOptions = {
+    widths: { author: 200 },
+    hiddenColumns: ['hash'],
+    relativeDates: true,
+    gravatar: false,
+  };
+
+  function displayPanel() {
+    const { source, calls } = pageSource(5);
+    const fake = fakeWebview();
+    const changed: DisplayOptions[] = [];
+    let current = DISPLAY;
+    const panel = new LogPanel({
+      webview: fake.webview,
+      source,
+      repoName: 'r',
+      pageSize: 2,
+      assets: { scriptUri: 's', styleUri: 'c' },
+      display: () => current,
+      onDisplayChanged: (display) => changed.push(display),
+    });
+    const displays = () => fake.posted.flatMap((m) => (m.type === 'display' ? [m.display] : []));
+    const change = (display: DisplayOptions) => (current = display);
+    return { fake, panel, calls, changed, displays, change };
+  }
+
+  it('validates setDisplay', () => {
+    const message = { type: 'setDisplay', display: DISPLAY };
+    expect(parseToHost(message)).toEqual(message);
+    expect(parseToHost({ type: 'setDisplay' })).toBeUndefined();
+    expect(
+      parseToHost({ type: 'setDisplay', display: { ...DISPLAY, gravatar: 'yes' } }),
+    ).toBeUndefined();
+  });
+
+  it('sends the current options after init on every ready', async () => {
+    const { fake, panel, displays, change } = displayPanel();
+    await panel.handleMessage({ type: 'ready' });
+    expect(fake.posted[1]).toEqual({ type: 'display', display: DISPLAY });
+    change({ ...DISPLAY, gravatar: true });
+    await panel.handleMessage({ type: 'ready' });
+    expect(displays()).toEqual([DISPLAY, { ...DISPLAY, gravatar: true }]);
+  });
+
+  it('reports setDisplay without reading or answering', async () => {
+    const { fake, panel, calls, changed } = displayPanel();
+    await panel.handleMessage({ type: 'ready' });
+    const posted = fake.posted.length;
+    await panel.handleMessage({ type: 'setDisplay', display: { ...DISPLAY, gravatar: true } });
+    await panel.handleMessage({ type: 'setDisplay', display: null });
+    expect(changed).toEqual([{ ...DISPLAY, gravatar: true }]);
+    expect(fake.posted).toHaveLength(posted);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('passes options of another view on only once the page is ready', async () => {
+    const { panel, displays } = displayPanel();
+    const other = { ...DISPLAY, relativeDates: false };
+    panel.showDisplay(other);
+    expect(displays()).toEqual([]);
+    await panel.handleMessage({ type: 'ready' });
+    panel.showDisplay(other);
+    expect(displays()).toEqual([DISPLAY, other]);
+    panel.dispose();
+    panel.showDisplay(DISPLAY);
+    expect(displays()).toHaveLength(2);
   });
 });
