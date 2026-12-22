@@ -38,7 +38,7 @@ Historian also runs without VS Code, in windows of its own. The prototype shows 
 
 #### macOS
 
-Download the `.dmg` from the [releases](https://github.com/hbre/historian/releases) whose tag starts with `app-v` and drag Historian to Applications. The app is not notarized by Apple yet, so macOS blocks it at the first start. To allow it, choose "Open Anyway" in System Settings > Privacy & Security, or remove the download mark. The links add the commands `historian` and, shorter, `hist`:
+Download the `.dmg` from the [releases](https://github.com/hbre/historian/releases) whose tag ends with `-beta` and drag Historian to Applications. The app is not notarized by Apple yet, so macOS blocks it at the first start. To allow it, choose "Open Anyway" in System Settings > Privacy & Security, or remove the download mark. The links add the commands `historian` and, shorter, `hist`:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Historian.app

@@ -1,6 +1,6 @@
 # Publishing
 
-Publishing starts only with a pushed tag `v<version>`: `.github/workflows/publish.yml` verifies the tag against `package.json`, publishes to both registries and creates the GitHub release. Pushing the tag is the approval, so only push a tag when the version should go live.
+Publishing starts only with a pushed tag `v<version>`: `.github/workflows/publish.yml` verifies the tag against `package.json`, publishes to both registries and creates the GitHub release. The same tag releases a beta of the [standalone app](#standalone-app). Pushing the tag is the approval, so only push a tag when the version should go live.
 
 ## Targets
 
@@ -30,8 +30,8 @@ Global Azure DevOps PATs were retired on 2026-12-01, so `vsce publish` with `VSC
 
 ## Publish
 
-1. Update the version in `package.json` and `CHANGELOG.md`, merge to `main`.
-2. Tag `v<version>` on `main` and push the tag. The release workflow does the rest: checks, `.vsix`, Marketplace, Open VSX, GitHub release.
+1. Update the version in `package.json`, `src-tauri/Cargo.toml` and `CHANGELOG.md`, run `npm install` and `cargo check --manifest-path src-tauri/Cargo.toml` to update the lock files, merge to `main`.
+2. Tag `v<version>` on `main` and push the tag. The release workflows do the rest: `publish.yml` for the extension (checks, `.vsix`, Marketplace, Open VSX, GitHub release), `publish-app.yml` for the app. Approve both deployments if the environment `release` asks for it.
 
 Manual fallback (for example if the workflow fails after the Marketplace step):
 
@@ -47,11 +47,11 @@ The Marketplace requires a unique display name and a unique extension name acros
 
 ## Standalone app
 
-`.github/workflows/publish-app.yml` builds a `.dmg` for Apple silicon and Intel, an installer for Windows (x64), a `.deb` and an AppImage for Linux (x86_64), and creates a GitHub release with them when a tag `app-v<version>` is pushed. The release is not marked as "Latest"; that stays with the extension. Started by hand (Actions → Publish app), the workflow only builds, and the files are artifacts of the run.
+`.github/workflows/publish-app.yml` builds a `.dmg` for Apple silicon and Intel, an installer for Windows (x64), a `.deb` and an AppImage for Linux (x86_64) when a tag `v<version>` is pushed, the same tag as for the extension. It creates the GitHub pre-release `v<version>-beta` with them, and with it that tag. The release is not marked as "Latest"; that stays with the extension. Started by hand (Actions → Publish app), the workflow only builds, and the files are artifacts of the run.
 
-1. Once: allow tags `app-v*` in the environment `release` (Settings → Environments → release → Deployment branches and tags). The rule `v*` does not cover them.
-2. Set the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, run `cargo check --manifest-path src-tauri/Cargo.toml` to update `Cargo.lock`, merge to `main`.
-3. Tag `app-v<version>` on `main` and push the tag, then approve the deployment.
+The app has the version of the extension: `tauri.conf.json` reads it from `package.json`, and `Cargo.toml` must have the same one, which the workflow checks. "beta" is only part of the tag and the release, not of the version: Debian would take a final `0.5.0` for older than `0.5.0-beta`.
+
+The two workflows are independent: if one fails, the other one still releases.
 
 `npm run app:dmg` builds the same `.dmg` locally (needs `rustup target add x86_64-apple-darwin`). On Windows, `npm run app:build` builds the installer in `src-tauri/target/release/bundle/nsis/`; it needs Rust and the "Desktop development with C++" of the Visual Studio Build Tools.
 

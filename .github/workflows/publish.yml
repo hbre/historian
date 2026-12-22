@@ -1,11 +1,14 @@
 name: Publish
 
 # Pushing a tag v<version> builds the .vsix and publishes it to the VS Code
-# Marketplace and Open VSX, then creates a GitHub release with the .vsix.
+# Marketplace and Open VSX, then creates a GitHub release with the .vsix. The same tag
+# builds the beta of the standalone app (publish-app.yml).
 on:
   push:
     tags:
       - "v*"
+      # Not the tags of the app betas (v<version>-beta)
+      - "!v*-*"
 
 permissions:
   contents: read
