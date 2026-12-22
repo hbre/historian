@@ -1,6 +1,6 @@
 // Which operation is in progress in a repository (SPEC F16, DESIGN "Cherry-pick, revert, reset,
-// tags"). Read-only: `rev-parse --git-path` for the marker files, `diff --diff-filter=U` for the
-// unresolved files. Also finds operations that were started outside the extension.
+// tags"). Read-only: `rev-parse --git-path` for the marker files, `ls-files --unmerged` for
+// the unresolved files; neither runs filters. Also finds operations that were started outside the extension.
 //
 // Decisions:
 // - Marker files and directories of the Git directory of this worktree: `rebase-merge` and
@@ -52,6 +52,11 @@ export function splitNul(output: string): string[] {
   return output.split('\0').filter((entry) => entry.length > 0);
 }
 
+/** The paths of `unmergedFiles`: up to three entries `<mode> <object> <stage>\t<path>` per file. */
+export function parseUnmerged(output: string): string[] {
+  return [...new Set(splitNul(output).map((entry) => entry.slice(entry.indexOf('\t') + 1)))];
+}
+
 /**
  * The operation in progress in the worktree at `root`, or `undefined`. `unresolved` is read only
  * if there is one.
@@ -77,7 +82,7 @@ export async function readOperationState(
   if (kind === undefined) {
     return undefined;
   }
-  return { kind, unresolved: splitNul(await run(unmergedFiles())) };
+  return { kind, unresolved: parseUnmerged(await run(unmergedFiles())) };
 }
 
 /**

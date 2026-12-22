@@ -29,6 +29,8 @@ export const WORKTREE = 'WORKTREE';
  * - `core.fsmonitor=false`: no start of a fsmonitor hook configured in the repo configuration.
  * - `protocol.allow=never`: no network access (SPEC N1), e.g. no lazy fetch of a partial clone,
  *   also with a Git that does not know `GIT_NO_LAZY_FETCH` (< 2.44).
+ * - `fetch.bundleURI=` (none): such a Git would start the transport for it without asking
+ *   `protocol.allow`, and with it the credential helper of the repository configuration.
  */
 export const GLOBAL_PREFIX: readonly string[] = [
   '--literal-pathspecs',
@@ -40,6 +42,8 @@ export const GLOBAL_PREFIX: readonly string[] = [
   'core.fsmonitor=false',
   '-c',
   'protocol.allow=never',
+  '-c',
+  'fetch.bundleURI=',
 ];
 
 /** Default block size when loading the log. */
@@ -481,12 +485,12 @@ export function commitDetails(sha: string): string[] {
 }
 
 /**
- * File content at a revision: `show <rev>:<path>`. The path is relative to the repo root
- * (Git always resolves `<rev>:<path>` without `./` against the root). The trailing `--`
- * enforces that `<rev>:<path>` is read as an object and not as a file name.
+ * File content at a revision: `cat-file blob <rev>:<path>`. The path is relative to the repo root
+ * (Git always resolves `<rev>:<path>` without `./` against the root). Not `show`: for a submodule
+ * entry it shows the commit, with the `textconv` commands of the repository configuration.
  */
 export function showFile(rev: string, path: string): string[] {
-  return git('show', `${assertRevision(rev)}:${assertPath(path)}`, '--');
+  return git('cat-file', 'blob', `${assertRevision(rev)}:${assertPath(path)}`);
 }
 
 /**
@@ -671,11 +675,13 @@ export function stashList(): string[] {
 }
 
 /**
- * Files with unresolved conflicts (`diff --diff-filter=U`), NUL-separated. Works in the middle of
- * a merge, rebase, cherry-pick or revert (SPEC F16.2).
+ * The index entries of files with unresolved conflicts, NUL-separated (`parseUnmerged` in
+ * operationState.ts). Works in the middle of a merge, rebase, cherry-pick or revert (SPEC F16.2).
+ * Not `diff --diff-filter=U`: it compares the working tree, which runs the clean filters of the
+ * repository configuration, and this is also read in Restricted Mode.
  */
 export function unmergedFiles(): string[] {
-  return git('diff', '-z', '--name-only', '--diff-filter=U', '--');
+  return git('ls-files', '-z', '--unmerged', '--full-name', '--');
 }
 
 /**

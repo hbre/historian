@@ -142,7 +142,7 @@ export interface CommitDetails {
 
 ## Git calls (`src/core/gitArgs.ts`)
 
-All calls run without a shell, with the global prefix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never` before the subcommand, and the equivalent of `--no-pager` (`execFile` provides no TTY anyway).
+All calls run without a shell, with the global prefix `--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never -c fetch.bundleURI=` before the subcommand, and the equivalent of `--no-pager` (`execFile` provides no TTY anyway).
 
 | Purpose                 | Arguments                                                                                                                                                                                                                                                                                                      |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -162,7 +162,7 @@ All calls run without a shell, with the global prefix `--literal-pathspecs -c co
 
 Implementation (T02):
 
-- Every function returns the complete argument list including `GLOBAL_PREFIX` (`--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never`). `protocol.allow=never` enforces N1: Git uses no transport, so a partial clone does not fetch missing objects (also in a trusted repository; such a diff then fails), whatever the Git version. `--literal-pathspecs` makes paths literal (`[ab].txt` does not match `a.txt`, no `:(magic)` prefixes) and, via the environment, also applies to subprocesses of `difftool`; `core.fsmonitor=false` prevents a fsmonitor hook configured in the repo from starting.
+- Every function returns the complete argument list including `GLOBAL_PREFIX` (`--literal-pathspecs -c core.quotepath=off -c color.ui=never -c core.fsmonitor=false -c protocol.allow=never -c fetch.bundleURI=`). `protocol.allow=never` enforces N1: Git uses no transport, so a partial clone does not fetch missing objects (also in a trusted repository; such a diff then fails), whatever the Git version. `--literal-pathspecs` makes paths literal (`[ab].txt` does not match `a.txt`, no `:(magic)` prefixes) and, via the environment, also applies to subprocesses of `difftool`; `core.fsmonitor=false` prevents a fsmonitor hook configured in the repo from starting.
 - Paging: `--skip` counts from the start commits, so a new list takes a snapshot of them (`startPoints`) and all its blocks pass it to `log --stdin` (on stdin because of argument length limits) instead of `--all`/`HEAD`. Otherwise commits made while the view is open would cause duplicate rows, gaps and phantom lanes. Ref badges (`%D`) still show the current refs.
 - `log` always sets `--parents`: with a path filter, `%P` would otherwise show the real instead of the rewritten parents, and the file log would create a new graph lane per commit. With `--parents`, `%P` refers only to commits in the same output (or is empty).
 - `--no-show-signature` for `log` and `show -s`, so that `log.showSignature` from the configuration does not disturb the format.
@@ -293,7 +293,7 @@ Changes from T14 (found in the packaged extension):
 
 ## Diffs
 
-- **Internal**: `vscode.commands.executeCommand('vscode.diff', leftUri, rightUri, title)`. URIs in our own scheme `historian-git:/<path>?repo=<root>&ref=<rev>`; the `GitContentProvider` delivers the content via `git show`. `WORKTREE` → normal `file:` URI. If the file is missing on one side (A/D), empty content is delivered.
+- **Internal**: `vscode.commands.executeCommand('vscode.diff', leftUri, rightUri, title)`. URIs in our own scheme `historian-git:/<path>?repo=<root>&ref=<rev>`; the `GitContentProvider` delivers the content via `git cat-file blob` (not `git show`, which runs `textconv` commands of the repository for a submodule entry). `WORKTREE` → normal `file:` URI. If the file is missing on one side (A/D), empty content is delivered.
 - **External**: `DiffService` builds the arguments via `gitArgs`, starts `git` with `spawn(..., { detached: true, stdio: 'ignore' })` and `unref()`. For `WORKTREE` the right revision is dropped (`git difftool <a> -- <p>`).
 
 Implementation (T11):
@@ -573,7 +573,7 @@ Implementation (T23): `BlockQuery.view` takes the result of `logOptions` and is 
   - The row is not a `Commit`. The webview keeps `workingTree`/`workingSelected` next to `selected` (which is empty while the row is selected). `CommitList` counts positions (the row is position 0, commits start at `offset()`); `onWindowChanged` still reports commit indexes. The row's context menu (added in R7) has one entry; Cmd/Ctrl-click on a commit replaces the row's selection.
   - `selectWorkingTree` is answered with `files` (`left` = HEAD commit hash, `right` = `WORKTREE`, no `details`; `left` is a hash because content URIs only accept hashes). `LogSession.workingTree()` tells the host whether the row is shown; otherwise and in Restricted Mode the message is dropped (the latter with a `detailError`). The delivered files are keyed by path, untracked ones separately (`fileKey`), so `D` and the untracked `A` of one path stay distinct; `isFileChange` validates `untracked`.
   - Double-click on an untracked file always diffs internally (empty ↔ working file), also with `historian.defaultDiff = external`. An explicit "Diff (external)" is refused with a message; the menu entry is disabled and says "not available for untracked files".
-  - File actions (`fileAction`, `DetailController.fileAction`) use `right` of the delivered list as "this version"; `hash` must equal it. "Save this version as…" asks for the target first, then reads `git show <right>:<path>` and writes only that file (`DetailHost.writeFile`); disabled for deleted files and in the working tree list. "Compare with working file" is an internal diff `<right>` ↔ working file (same restrictions). "Show log of this file" opens `PanelManager.show({ repo, path })`.
+  - File actions (`fileAction`, `DetailController.fileAction`) use `right` of the delivered list as "this version"; `hash` must equal it. "Save this version as…" asks for the target first, then reads `git cat-file blob <right>:<path>` and writes only that file (`DetailHost.writeFile`); disabled for deleted files and in the working tree list. "Compare with working file" is an internal diff `<right>` ↔ working file (same restrictions). "Show log of this file" opens `PanelManager.show({ repo, path })`.
   - **Deviation (F12.4):** the menu cannot know whether the working file exists. "Open working file" and "Reveal in Explorer" are disabled only for deleted files of the working tree list; otherwise the host checks the file system when asked and shows "does not exist in the working tree".
 
 - **Implementation (T27):**

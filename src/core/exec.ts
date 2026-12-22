@@ -17,6 +17,7 @@
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
+import { gitExecutable } from './gitExecutable';
 
 /** Output limit per Git call (DESIGN, T06). */
 export const MAX_BUFFER_BYTES = 64 * 1024 * 1024;
@@ -94,7 +95,7 @@ export interface Runner {
 }
 
 export interface ExecRunnerOptions {
-  /** Path or name of the `git` executable, default `git`. */
+  /** Path of the `git` executable, default `gitExecutable()`. */
   gitPath?: string;
   /** Additional environment variables (override the inherited ones). */
   env?: Record<string, string>;
@@ -136,7 +137,7 @@ function missingDirectory(cwd: string | undefined): Error | undefined {
 
 /** `RecordStream` of one `spawn`ed Git. */
 function streamRecords(
-  gitPath: string,
+  gitPath: string | undefined,
   args: readonly string[],
   env: NodeJS.ProcessEnv,
   options: RunOptions,
@@ -175,6 +176,8 @@ function streamRecords(
   const failed = options.signal?.aborted === true ? abortError() : missingDirectory(options.cwd);
   if (failed !== undefined) {
     ended = failed;
+  } else if (gitPath === undefined) {
+    ended = new GitNotFound();
   } else {
     child = spawn(gitPath, [...args], {
       cwd: options.cwd,
@@ -261,7 +264,7 @@ function streamRecords(
 
 /** Creates a runner based on `execFile` and, for streams, `spawn`. */
 export function createExecRunner(options: ExecRunnerOptions = {}): Runner {
-  const gitPath = options.gitPath ?? 'git';
+  const gitPath = options.gitPath ?? gitExecutable();
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !REPO_ENV_VARS.has(key)) {
@@ -285,6 +288,10 @@ export function createExecRunner(options: ExecRunnerOptions = {}): Runner {
         const missing = missingDirectory(cwd);
         if (missing !== undefined) {
           reject(missing);
+          return;
+        }
+        if (gitPath === undefined) {
+          reject(new GitNotFound());
           return;
         }
         const child = execFile(

@@ -6,7 +6,7 @@ import { classifyApplyFailure } from '../../src/core/actionErrors';
 import { GitFailed } from '../../src/core/exec';
 import * as read from '../../src/core/gitArgs';
 import * as write from '../../src/core/gitWriteArgs';
-import { splitNul } from '../../src/core/operationState';
+import { parseUnmerged, splitNul } from '../../src/core/operationState';
 import { commit, git, makeRepos, runner, write as writeFile, type Repos } from './actionRepo';
 
 let repos: Repos;
@@ -59,7 +59,7 @@ describe('cherry-pick and revert', () => {
 
     const unresolved = await failure(write.operationStep('cherry-pick', 'continue'));
     expect(classifyApplyFailure(unresolved)).toBe('unresolved');
-    expect(splitNul(await run(read.unmergedFiles()))).toEqual(['file.txt']);
+    expect(parseUnmerged(await run(read.unmergedFiles()))).toEqual(['file.txt']);
 
     writeFile(repo, 'file.txt', 'both\n');
     git(repo, 'add', '--', 'file.txt');
@@ -107,7 +107,7 @@ describe('cherry-pick and revert', () => {
     const stderr = await failure(write.cherryPick([sha], { noCommit: true }));
     expect(classifyApplyFailure(stderr)).toBe('conflict');
     // Nothing to continue or abort (SPEC F16.3), but the conflict is there.
-    expect(splitNul(await run(read.unmergedFiles()))).toEqual(['file.txt']);
+    expect(parseUnmerged(await run(read.unmergedFiles()))).toEqual(['file.txt']);
     await run(write.resetMerge());
     expect(git(repo, 'status', '--porcelain')).toBe('');
   });

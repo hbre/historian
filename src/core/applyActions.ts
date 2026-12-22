@@ -44,6 +44,7 @@ import * as writes from './gitWriteArgs';
 import {
   assertNoOperation,
   gitDirPaths,
+  parseUnmerged,
   readOperationState,
   splitNul,
   type OperationState,
@@ -504,7 +505,7 @@ export class ApplyActions {
   }
 
   private unresolvedFiles(): Promise<string[]> {
-    return this.read(unmergedFiles()).then(splitNul);
+    return this.read(unmergedFiles()).then(parseUnmerged);
   }
 
   /** Commit of a revision, `undefined` if there is none (unborn HEAD). */

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Security: in Restricted Mode, a repository could still run commands from its own Git configuration: filters when the log of a repository with a merge, rebase, cherry-pick or revert in progress was opened, and `textconv` or `gpg.program` when a submodule entry was shown. Both are now read with Git commands that run neither.
+- Security: on Windows, a `git.exe` in the root of a repository was started instead of the installed Git. Git is now taken only from an absolute folder in `PATH`.
+- Security: with a Git version that does not know `GIT_NO_LAZY_FETCH` (before 2.44), a prepared partial clone could start its credential helper in Restricted Mode.
+
 ## 0.4.0
 
 - Cherry-pick and revert from the commit menu (one or two commits; as a commit, with the origin recorded, or without committing). Confirmations for merge commits and for a revert of a commit that is not on the branch.
