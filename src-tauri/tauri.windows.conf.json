@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["nsis"],
+    "resources": {
+      "../bin/historian": "bin/historian",
+      "../bin/historian.cmd": "bin/historian.cmd",
+      "../bin/hist.cmd": "bin/hist.cmd"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "minimumWebview2Version": "123.0.0.0"
+      }
+    }
+  }
+}
