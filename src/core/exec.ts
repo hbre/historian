@@ -105,14 +105,18 @@ const REPO_ERROR_RE = /not a git repository|must be run in a work tree/i;
 /** Inherited variables that would redirect Git to another repository. */
 const REPO_ENV_VARS = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']);
 
-function abortError(): Error {
+export function abortError(): Error {
   const error = new Error('Git call aborted');
   error.name = 'AbortError';
   return error;
 }
 
 /** The error of a failed call, from the exit code (`null` if killed) and stderr. */
-function exitError(args: readonly string[], exitCode: number | null, errText: string): Error {
+export function exitError(
+  args: readonly string[],
+  exitCode: number | null,
+  errText: string,
+): Error {
   if (exitCode !== null && REPO_ERROR_RE.test(errText)) {
     return new NotARepository(errText);
   }

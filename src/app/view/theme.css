@@ -1,0 +1,76 @@
+/*
+ * The theme variables that VS Code gives to a webview, for the app: the colors of its default
+ * themes "Dark Modern" and "Light Modern", chosen by the system appearance.
+ */
+:root {
+  color-scheme: light dark;
+  --vscode-font-family: system-ui, -apple-system, 'Segoe UI', Ubuntu, sans-serif;
+  --vscode-font-size: 13px;
+  --vscode-editor-font-family: ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+  --vscode-foreground: light-dark(#3b3b3b, #cccccc);
+  --vscode-descriptionForeground: light-dark(#3b3b3b, #9d9d9d);
+  --vscode-errorForeground: light-dark(#f85149, #f85149);
+  --vscode-focusBorder: light-dark(#005fb8, #0078d4);
+  --vscode-editor-background: light-dark(#ffffff, #1f1f1f);
+  --vscode-panel-border: light-dark(#e5e5e5, #2b2b2b);
+  --vscode-textLink-foreground: light-dark(#005fb8, #4daafc);
+  --vscode-textLink-activeForeground: light-dark(#005fb8, #4daafc);
+  --vscode-widget-shadow: light-dark(#00000029, #0000005c);
+
+  --vscode-badge-background: light-dark(#cccccc, #616161);
+  --vscode-badge-foreground: light-dark(#3b3b3b, #f8f8f8);
+  --vscode-button-background: light-dark(#005fb8, #0078d4);
+  --vscode-button-foreground: #ffffff;
+  --vscode-button-secondaryBackground: light-dark(#e5e5e5, #313131);
+  --vscode-button-secondaryForeground: light-dark(#3b3b3b, #cccccc);
+  --vscode-button-secondaryHoverBackground: light-dark(#cccccc, #3c3c3c);
+
+  --vscode-dropdown-background: light-dark(#ffffff, #313131);
+  --vscode-dropdown-border: light-dark(#cecece, #3c3c3c);
+  --vscode-dropdown-foreground: light-dark(#3b3b3b, #cccccc);
+  --vscode-input-background: light-dark(#ffffff, #313131);
+  --vscode-input-border: light-dark(#cecece, #3c3c3c);
+  --vscode-input-foreground: light-dark(#3b3b3b, #cccccc);
+  --vscode-input-placeholderForeground: light-dark(#767676, #989898);
+  --vscode-inputOption-activeBackground: light-dark(#bed6ed, #2489db82);
+  --vscode-inputOption-activeBorder: light-dark(#005fb8, #2488db);
+  --vscode-inputOption-activeForeground: light-dark(#000000, #ffffff);
+  --vscode-inputValidation-errorBorder: #be1100;
+  --vscode-inputValidation-warningBackground: light-dark(#f6f5d2, #352a05);
+  --vscode-inputValidation-warningBorder: #b89500;
+
+  --vscode-list-activeSelectionBackground: light-dark(#e8e8e8, #04395e);
+  --vscode-list-activeSelectionForeground: light-dark(#000000, #ffffff);
+  --vscode-list-hoverBackground: light-dark(#f2f2f2, #2a2d2e);
+  --vscode-menu-background: light-dark(#ffffff, #1f1f1f);
+  --vscode-menu-border: light-dark(#cecece, #454545);
+  --vscode-menu-foreground: light-dark(#3b3b3b, #cccccc);
+  --vscode-menu-selectionBackground: light-dark(#005fb8, #0078d4);
+  --vscode-menu-selectionForeground: #ffffff;
+  --vscode-menu-separatorBackground: light-dark(#cecece, #454545);
+  --vscode-sash-hoverBorder: light-dark(#005fb8, #0078d4);
+
+  --vscode-charts-foreground: light-dark(#3b3b3b, #cccccc);
+  --vscode-charts-blue: light-dark(#1a85ff, #3794ff);
+  --vscode-charts-green: light-dark(#388a34, #89d185);
+  --vscode-charts-orange: #d18616;
+  --vscode-charts-purple: light-dark(#652d90, #b180d7);
+  --vscode-charts-red: light-dark(#e51400, #f14c4c);
+  --vscode-charts-yellow: light-dark(#bf8803, #cca700);
+  --vscode-editorWarning-foreground: light-dark(#bf8803, #cca700);
+  --vscode-terminal-ansiBrightGreen: light-dark(#14ce14, #23d18b);
+  --vscode-terminal-ansiBrightMagenta: light-dark(#bc05bc, #d670d6);
+  --vscode-terminal-ansiCyan: light-dark(#0598bc, #11a8cd);
+
+  --vscode-gitDecoration-addedResourceForeground: light-dark(#587c0c, #81b88b);
+  --vscode-gitDecoration-conflictingResourceForeground: light-dark(#ad0707, #e4676b);
+  --vscode-gitDecoration-deletedResourceForeground: light-dark(#ad0707, #c74e39);
+  --vscode-gitDecoration-modifiedResourceForeground: light-dark(#895503, #e2c08d);
+  --vscode-gitDecoration-renamedResourceForeground: light-dark(#007100, #73c991);
+}
+
+/* WebKit gives buttons a small font of their own, which would not follow the settings. */
+button {
+  font: inherit;
+}

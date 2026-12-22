@@ -30,4 +30,6 @@ pre-commit install
 pre-commit run --all-files
 ```
 
+Standalone app (prototype, needs Rust): `npm run app:build` (bundle in `src-tauri/target/release/bundle/`), `npm run app:test` (Rust tests and the test build for `test/app/probe.js`).
+
 npm scripts (from T01 on): `npm run build`, `npm run watch`, `npm test`, `npm run lint`, `npm run package`.

@@ -1,0 +1,134 @@
+.quick-pick {
+  box-sizing: border-box;
+  width: min(600px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  margin: 8px auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--vscode-menu-border);
+  border-radius: 6px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-menu-background);
+  box-shadow: 0 0 8px 2px var(--vscode-widget-shadow);
+  font: inherit;
+}
+
+.quick-pick[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.quick-pick::backdrop {
+  background: transparent;
+}
+
+.quick-pick-title {
+  padding: 8px 10px 0;
+  font-weight: bold;
+}
+
+.quick-pick-input {
+  margin: 8px 10px;
+  padding: 4px 6px;
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 2px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  font: inherit;
+}
+
+.quick-pick-input:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.quick-pick-list {
+  flex: 0 1 auto;
+  max-height: 400px;
+  min-height: 0;
+  overflow-y: auto;
+  user-select: none;
+}
+
+.quick-pick-row,
+.quick-pick-heading {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 3px 10px;
+}
+
+.quick-pick-heading {
+  color: var(--vscode-textLink-foreground);
+  font-size: 0.9em;
+}
+
+.quick-pick-row:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.quick-pick-row.active {
+  color: var(--vscode-list-activeSelectionForeground);
+  background: var(--vscode-list-activeSelectionBackground);
+}
+
+.quick-pick-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-pick-description {
+  flex: none;
+  opacity: 0.7;
+}
+
+/* Several entries can be chosen: a check mark in front of the chosen ones. */
+[aria-multiselectable='true'] .quick-pick-row::before {
+  flex: none;
+  width: 1em;
+  content: '';
+}
+
+[aria-multiselectable='true'] .quick-pick-row[aria-selected='true']::before {
+  content: '✓';
+}
+
+.quick-pick-note {
+  padding: 6px 10px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.quick-pick-footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.quick-pick-count {
+  flex: 1;
+}
+
+.quick-pick-button {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 2px;
+  color: var(--vscode-button-secondaryForeground);
+  background: var(--vscode-button-secondaryBackground);
+  font: inherit;
+}
+
+.quick-pick-button.primary {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+.quick-pick-button:disabled {
+  opacity: 0.5;
+}
+
+.quick-pick [hidden] {
+  display: none;
+}

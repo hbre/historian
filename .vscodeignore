@@ -6,6 +6,8 @@ bin/**
 scripts/**
 .claude/**
 src/**
+src-tauri/**
+dist-app/**
 test/**
 out/**
 docs/**
@@ -23,6 +25,7 @@ node_modules/**
 .prettierignore
 .vscode-test.mjs
 esbuild.mjs
+esbuild.app.mjs
 eslint.config.mjs
 vitest.config.ts
 tsconfig.json

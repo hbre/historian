@@ -12,7 +12,7 @@ A lean VS Code extension that replicates the log dialog of TortoiseGit: commit g
 ## Non-goals (MVP)
 
 - No commit, merge, rebase, cherry-pick, reset or pull. No push, except deleting a remote branch (F8).
-- No custom diff viewer (internally we use `vscode.diff`).
+- No custom diff viewer (internally we use `vscode.diff`). The standalone app shows diffs with Monaco (DESIGN "Standalone app").
 - No Finder integration; no support for multi-root workspaces beyond the first matching repo.
 - No blame, no stash view, no submodule navigation.
 

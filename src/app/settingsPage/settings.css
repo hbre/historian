@@ -1,0 +1,74 @@
+body {
+  margin: 0;
+  padding: 16px 24px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editor-background);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+}
+
+fieldset {
+  display: grid;
+  grid-template-columns: minmax(8em, 11em) minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: center;
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: bold;
+}
+
+input,
+select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 2px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  font: inherit;
+}
+
+input[type='number'] {
+  width: 7em;
+}
+
+input::placeholder {
+  color: var(--vscode-input-placeholderForeground);
+}
+
+input:focus,
+select:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+input:invalid {
+  border-color: var(--vscode-inputValidation-errorBorder);
+  outline-color: var(--vscode-inputValidation-errorBorder);
+}
+
+.note {
+  grid-column: 2;
+  margin: -4px 0 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+#notice {
+  margin: 0 0 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-inputValidation-warningBorder);
+  background: var(--vscode-inputValidation-warningBackground);
+}
+
+.note:empty,
+[hidden] {
+  display: none;
+}

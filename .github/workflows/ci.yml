@@ -67,6 +67,10 @@ jobs:
       - if: runner.os != 'Windows'
         run: sh test/shell/tgit_test.sh
 
+      # Uses a stub instead of the app
+      - if: runner.os != 'Windows'
+        run: sh test/shell/historian_test.sh
+
       # VS Code needs a display on Linux
       - if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:integration

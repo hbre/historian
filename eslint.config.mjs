@@ -10,7 +10,7 @@ const noVscodeImport = {
       paths: [
         {
           name: 'vscode',
-          message: 'src/core, src/shared and src/webview must not import vscode.',
+          message: 'src/app, src/core, src/shared and src/webview must not import vscode.',
         },
       ],
     },
@@ -21,6 +21,8 @@ export default defineConfig(
   {
     ignores: [
       'dist/**',
+      'dist-app/**',
+      'src-tauri/**',
       'out/**',
       'coverage/**',
       'node_modules/**',
@@ -33,7 +35,7 @@ export default defineConfig(
     extends: [tseslint.configs.recommended],
   },
   {
-    files: ['src/core/**/*.ts', 'src/webview/**/*.ts', 'src/shared/**/*.ts'],
+    files: ['src/app/**/*.ts', 'src/core/**/*.ts', 'src/webview/**/*.ts', 'src/shared/**/*.ts'],
     rules: noVscodeImport,
   },
 );

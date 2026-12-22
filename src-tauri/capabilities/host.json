@@ -1,0 +1,30 @@
+{
+  "identifier": "host",
+  "description": "The invisible window that runs the TypeScript logic. Only it may start Git and read files.",
+  "windows": ["host"],
+  "permissions": [
+    "allow-git-launch",
+    "allow-git-run",
+    "allow-git-open",
+    "allow-git-read",
+    "allow-git-stop",
+    "allow-fs-stat",
+    "allow-fs-read",
+    "allow-fs-locate",
+    "allow-fs-programs",
+    "allow-settings-get",
+    "allow-settings-set",
+    "allow-trust-ask",
+    "allow-trust-get",
+    "allow-host-attach",
+    "allow-host-log",
+    "allow-view-open",
+    "allow-view-post",
+    "allow-show-message",
+    "allow-pick-folder",
+    "allow-pick-save-file",
+    "allow-write-picked-file",
+    "allow-copy-text",
+    "allow-reveal-file"
+  ]
+}

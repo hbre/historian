@@ -800,3 +800,73 @@ Integration tests (T35), `test/integration/operations.test.ts`, run in a real VS
 - The fixture repo is the workspace (the trust rules need that), so each test works on a branch `it4-…`, and `restore` puts the fixture back (abort an operation, reset, clean, delete `it4-*` branches and tags, clear the stash, remove the test remote). The tests need a Git identity, which the test host does not have (`GIT_CONFIG_GLOBAL=/dev/null`): the suite sets `user.name` and `user.email` in the fixture's configuration and removes them afterwards.
 - `helpers.git` no longer passes the stderr of Git to the log; a failing call still carries it in the error.
 - Covered: cherry-pick (modes, origin, already on the branch, conflict with Continue, Abort, Skip, "Apply without committing" with and without conflict and "Undo"), revert (merge commit and not-on-branch confirmations), an operation started outside and the refusal of F16.4, reset (order of the pick, counted confirmation, Cancel, stash first, notification and "Copy old hash"), tags (create, push offer, push refusal for a moved remote tag, delete with both sides, a tag moved while the confirmation was open, a remote that cannot be asked) and the trust gating. Not covered: the real menus and dialogs, conflict resolution in Source Control (docs/ACCEPTANCE.md).
+
+## Standalone app (prototype)
+
+Historian without VS Code, built with Tauri 2: the log and the diffs in windows of their own. It shares `src/core/`, `src/shared/`, `src/webview/` and the VS Code-free modules of `src/vscode/` with the extension. The prototype only reads.
+
+### Architecture
+
+| Part                    | Runs in                 | Task                                                                                   |
+| ----------------------- | ----------------------- | -------------------------------------------------------------------------------------- |
+| `src-tauri/`            | Rust process            | Starts Git, reads files, opens windows, passes messages on. No logic of its own        |
+| `src/app/host/`         | invisible window `host` | Counterpart of `extension.ts`: wires `PanelManager`, `DetailController`, `DiffService` |
+| `src/app/view/`         | windows `log-<n>`       | Bridge that stands in for `acquireVsCodeApi`, theme variables; then `src/webview/`     |
+| `src/app/diff/`         | window `diff`           | Monaco, read-only. One window, the next diff replaces its content                      |
+| `src/app/settingsPage/` | window `settings`       | Form for the settings; every change counts at once                                     |
+| `src/app/shims/`        | bundle of the host      | Replacements for `node:path`, `node:crypto`, `node:fs/promises`                        |
+
+- `esbuild.app.mjs` builds the pages into `dist-app/`. `log.html` comes from `buildHtml`, so the two views cannot drift apart.
+- `gitRunner.ts` implements `Runner`. A stream is read only on request (`git_read`), so the pipe fills up and Git waits, as with `spawn`.
+- Shared modules of the read path use `node:fs/promises`, because a web page has no synchronous file access. The synchronous `node:fs` calls that are left belong to the writing actions; in the app they throw (`shims/unavailable.ts`).
+- Questions of the log view ("Go to…", "Select…") are a quick pick in the window that asked (`LogWindow.quickPick`, `src/app/view/quickPick.ts`), with the entries of `refPicker.ts`. The bridge keeps its messages from the webview bundle. The answer is validated (`quickPickAnswer.ts`); closing or reloading the window cancels.
+- A question that protects something (trust, later the confirmation of destructive actions) is a native dialog of Rust, never one of a page.
+- Messages leave each page one after the other; Tauri commands can overtake each other.
+- `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code. The script is also in the bundle (`Contents/Resources/historian`) and then starts the app it belongs to.
+- `.github/workflows/publish-app.yml` builds a universal `.dmg` for tags `app-v<version>`. The version of the app (`tauri.conf.json`, `Cargo.toml`) is independent of the extension. `minimumSystemVersion` is 14.0, because the pages are built for Safari 17.
+- The app ends with its last window. A second start hands its arguments to the running app.
+
+### Settings of the app
+
+"Historian > Settings…" (`Cmd+,`; in the menu "Repository" where the app has no menu of its own). A window of its own, because it belongs to no repository; it also opens, with a notice, when an external diff is asked for and no tool is configured.
+
+| Key (`settings.json`)                         | Values                                       | Default                   |
+| --------------------------------------------- | -------------------------------------------- | ------------------------- |
+| `theme`                                       | `system`, `light`, `dark`                    | `system`                  |
+| `fontFamily`, `fontSize`                      | CSS font families, 10 to 16                  | system font, 13           |
+| `editorFontFamily`, `editorFontSize`          | CSS font families, 8 to 32                   | system monospace font, 12 |
+| `defaultDiff`, `externalDiffTool`, `pageSize` | as in the extension (`pageSize` 50 to 10000) | as in the extension       |
+
+- `src/app/settings.ts` knows the values and validates them, for the file as well as for the window. `src-tauri/src/settings.rs` stores them next to `trust.json`. The other settings of the extension have no meaning in the app yet.
+- Rust applies the color theme to the whole app (`set_theme`), before the first window opens. The pages follow by `prefers-color-scheme`, so theme.css and Monaco need no message.
+- The host sends the fonts to every log window (`ready`), to the diff window with each diff, and to all of them after a change (`appearance`). `fontSize` ends at 16 because the rows have a fixed height.
+- External diff tools (`src/core/diffTools.ts`, `src/app/host/diffTools.ts`): the window offers the known tools that are installed (in `PATH` or as an app) and those that the Git configuration defines. The choice is a setting of the app; the Git configuration is not changed. `git difftool` gets the path of the tool with `-c`, so that a tool without a command in `PATH` works too. The command for an editor first removes the variables that Git sets for the tool; it would keep them, with the network off (`protocol.allow=never`). If the Git configuration defines the chosen tool, nothing is passed.
+- A double-click in a repository without trust shows the internal diff, whatever the default is.
+
+### Security
+
+- Only the window `settings` can change settings, and it never shows content of a repository. It chooses a tool by name; paths and commands come from the table in `diffTools.ts` or from the Git configuration.
+- `src-tauri/capabilities/`: only `host` may start Git or read files. The windows that show repository content can only exchange messages with it, and those are validated as in the extension (`parseToHost`, delivered hashes and paths).
+- The label of a sender comes from Rust, not from the message. Navigation away from the own pages is refused.
+- Trust per repository (`src-tauri/src/trust.rs`, `src/app/host/trust.ts`):
+  - The user is asked when the log of a repository is opened for the first time. The log is there meanwhile, restricted; a changed answer reads it again.
+  - Rust shows the question, stores the answer (`trust.json` in the configuration folder of the app) and checks it for every Git process. A page cannot grant trust.
+  - The answer counts for exactly one real repository root, not for repositories or worktrees inside it.
+  - Without trust, Git gets the environment of Restricted Mode, and `git_launch` (external diff) is refused. An action that needs trust asks again (`needsTrust`).
+  - "Repository > Change Trust…" asks again for the front window, also to withdraw trust.
+- Only a file that was chosen in the save dialog can be written.
+
+### Open
+
+- Writing actions (their file access has to become asynchronous).
+- Text input and confirmations of the writing actions.
+- Started from Finder, the app has the short `PATH` of macOS; it adds the folders of Homebrew at the end, for diff tools. Git is the one found first.
+- Built and tested on macOS only. Not notarized: the app has an ad-hoc signature until the Apple secrets exist (PUBLISHING.md).
+
+### Tests
+
+- Vitest: `test/unit/app.test.ts`, `test/unit/appSettings.test.ts`. Rust: `cargo test` in `src-tauri/`.
+- `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
+- `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`).
+- `settings.test.mjs` starts without a diff tool, chooses one (a fake) and other settings, and starts again with stored ones. The menu item is not covered: a page cannot use the menu.
+- `dialogs.test.mjs` uses the quick picks with two windows of one repository. `trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust.

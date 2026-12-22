@@ -3,14 +3,14 @@
 // Security (DESIGN "Security"): nothing from the webview goes to Git as it is. Hashes must be
 // commits of the delivered list; revisions and paths must be those of the file list delivered
 // last, and Git gets the values stored here.
-import { statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { emptyTreeFor, parentOf, WORKTREE } from '../core/gitArgs';
 import { formatCommitInfo, formatCommitMessage, joinCommitTexts } from '../core/commitInfo';
 import { describeError } from '../core/repository';
 import type { FileAction, ToHost, ToWebview } from '../shared/protocol';
 import type { CommitDetails, FileChange } from '../shared/types';
-import type { DiffService } from './diffService';
+import { missingAsUndefined, type DiffService } from './diffService';
 import type { HistorianConfig } from './config';
 import type { LogSession } from './panelManager';
 import { RESTRICTED_REASON } from './trust';
@@ -321,7 +321,7 @@ export class DetailController {
         return;
       case 'openWorking':
       case 'reveal':
-        if (statSync(fsPath, { throwIfNoEntry: false })?.isFile() !== true) {
+        if ((await stat(fsPath).catch(missingAsUndefined))?.isFile() !== true) {
           host.showError(`"${file.path}" does not exist in the working tree.`);
           return;
         }

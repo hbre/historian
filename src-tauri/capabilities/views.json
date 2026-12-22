@@ -1,0 +1,6 @@
+{
+  "identifier": "views",
+  "description": "The visible windows. They show repository data and can only exchange messages with the host.",
+  "windows": ["log-*", "diff", "settings"],
+  "permissions": ["allow-view-attach", "allow-view-send"]
+}

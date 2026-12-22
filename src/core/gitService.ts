@@ -23,6 +23,7 @@ import {
   commitDetails as commitDetailsArgs,
   containedIn as containedInArgs,
   configuredDiffTool as configuredDiffToolArgs,
+  definedDiffTools as definedDiffToolsArgs,
   DEFAULT_MAX_COUNT,
   filesBetween as filesBetweenArgs,
   filesOfCommit as filesOfCommitArgs,
@@ -413,6 +414,21 @@ export class GitService {
     const gui = isGuiDefault(config.get('difftool.guidefault'));
     const keys = [...(gui ? ['diff.guitool', 'merge.guitool'] : []), 'diff.tool', 'merge.tool'];
     return keys.map((key) => config.get(key)).find((tool) => tool !== undefined && tool !== '');
+  }
+
+  /** Names of the diff tools that the Git configuration defines (`difftool.<name>.cmd|path`, or `mergetool`). */
+  async definedDiffTools(options: CallOptions = {}): Promise<string[]> {
+    try {
+      const out = await this.text(definedDiffToolsArgs(), options);
+      // Only the name between the dots keeps its case, and it can contain dots.
+      const names = out.split('\0').filter((key) => key !== '');
+      return [...new Set(names.map((key) => key.replace(/^[^.]*\.(.*)\.[^.]*$/s, '$1')))];
+    } catch (error) {
+      if (error instanceof GitFailed && error.exitCode === 1) {
+        return [];
+      }
+      throw error;
+    }
   }
 
   /**

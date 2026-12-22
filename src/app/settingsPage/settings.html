@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="settings.css" />
+    <title>Settings</title>
+  </head>
+  <body>
+    <p id="notice" role="status" hidden></p>
+    <form id="settings">
+      <fieldset>
+        <legend>Appearance</legend>
+        <label for="theme">Color theme</label>
+        <select id="theme">
+          <option value="system">Same as system</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+        <label for="fontFamily">Font</label>
+        <input id="fontFamily" type="text" maxlength="200" placeholder="System font" />
+        <label for="fontSize">Font size</label>
+        <input id="fontSize" type="number" required />
+        <label for="editorFontFamily">Code font</label>
+        <input
+          id="editorFontFamily"
+          type="text"
+          maxlength="200"
+          placeholder="System monospace font"
+          aria-describedby="editorFontFamilyNote"
+        />
+        <p id="editorFontFamilyNote" class="note">For diffs and hashes.</p>
+        <label for="editorFontSize">Code font size</label>
+        <input id="editorFontSize" type="number" required />
+      </fieldset>
+      <fieldset>
+        <legend>Diff</legend>
+        <label for="defaultDiff">Double-click opens</label>
+        <select id="defaultDiff">
+          <option value="internal">Diff window of Historian</option>
+          <option value="external">External diff tool</option>
+        </select>
+        <label for="externalDiffTool">External diff tool</label>
+        <select id="externalDiffTool" aria-describedby="toolNote"></select>
+        <p id="toolNote" class="note"></p>
+      </fieldset>
+      <fieldset>
+        <legend>Log</legend>
+        <label for="pageSize">Commits per block</label>
+        <input id="pageSize" type="number" required aria-describedby="pageSizeNote" />
+        <p id="pageSizeNote" class="note">For logs that are opened from now on.</p>
+      </fieldset>
+    </form>
+    <script src="settings.js"></script>
+  </body>
+</html>
