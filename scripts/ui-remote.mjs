@@ -111,8 +111,38 @@ if [ "$(cat .lock-hash 2>/dev/null)" != "$hash" ]; then
 fi
 npm run build </dev/null || exit 2
 rm -rf ${SHOTS}
-timeout 3000 xvfb-run -a -s '-screen 0 1600x1200x24' dbus-run-session -- \\
-  node --test --test-concurrency=1 --test-timeout=300000 ${files} </dev/null`,
+# Once, before several tests want it at the same time.
+node -e 'require("@vscode/test-electron").downloadAndUnzipVSCode("stable")' </dev/null >/dev/null || exit 2
+# One VS Code needs about 4 cores and 3 GB, else tests run into their time limits.
+cores=$(($(nproc) / 4))
+memory=$(($(awk '/MemAvailable/ { print $2 }' /proc/meminfo) / 3000000))
+jobs=$((cores < memory ? cores : memory))
+jobs=$((jobs < 1 ? 1 : jobs))
+echo "$jobs at a time"
+logs=$(mktemp -d)
+export logs
+# Every file has its own screen, clipboard and D-Bus. Its output is shown when it has ended.
+n=100
+for file in ${files}; do
+  n=$((n + 1))
+  echo "$n $file"
+done | xargs -P "$jobs" -L 1 sh -c '
+  log=$logs/$1
+  timeout 900 xvfb-run -a -n "$1" -s "-screen 0 1600x1200x24" dbus-run-session -- \\
+    node --test --test-timeout=300000 "$2" >"$log" 2>&1 </dev/null
+  status=$?
+  flock "$logs" cat "$log"
+  [ $status -eq 0 ] || { echo "$2" >>"$logs/failed"; exit 1; }
+' run 9>&-
+status=$?
+if [ -f "$logs/failed" ]; then
+  echo "Failed:"
+  sort "$logs/failed"
+else
+  echo "All files passed."
+fi
+rm -r "$logs"
+exit $status`,
   ['pipe', 'inherit', 'inherit'],
 );
 process.exitCode = run.status ?? 1;
