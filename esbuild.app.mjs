@@ -45,7 +45,11 @@ async function logPage() {
   };
   // The Content Security Policy comes from tauri.conf.json.
   const open = replace(page, /<meta http-equiv="Content-Security-Policy"[^>]*>\n/, '');
-  const themed = replace(open, '<link ', '<link rel="stylesheet" href="theme.css">\n<link ');
+  const themed = replace(
+    open,
+    '<link ',
+    '<link rel="stylesheet" href="theme.css">\n<link rel="stylesheet" href="bridge.css">\n<link ',
+  );
   return replace(themed, '<script nonce="none" ', '<script src="bridge.js"></script>\n<script ');
 }
 

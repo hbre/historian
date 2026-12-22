@@ -14,9 +14,10 @@ import type { ViewOptions } from '../../shared/types';
 import { readConfig } from '../../vscode/config';
 import { DetailController } from '../../vscode/detailController';
 import { DiffService, type DiffSide } from '../../vscode/diffService';
-import { PanelManager, type LogSession } from '../../vscode/panelManager';
+import { PanelManager, type LogSession, type PanelHandle } from '../../vscode/panelManager';
 import type { DiffText, HostEvent, ToDiff } from '../messages';
 import { gitRunner, launchGit } from './gitRunner';
+import { askGoTo, askRefs } from './questions';
 import { requestedLog } from './launch';
 import { needsTrust, RepoTrust } from './trust';
 import { LogWindow, openView, postToView } from './viewWindow';
@@ -134,6 +135,14 @@ let lastWindow = 0;
 /** The repository of the panel that `panels.show` creates. */
 let opening = '';
 
+/** `createPanel` makes only these. */
+function windowOf(panel: PanelHandle): LogWindow {
+  if (!(panel instanceof LogWindow)) {
+    throw new Error('Not a log window.');
+  }
+  return panel;
+}
+
 const panels = new PanelManager({
   createPanel: (title) => {
     const window = new LogWindow(`log-${++lastWindow}`, title, opening, logError);
@@ -161,16 +170,9 @@ const panels = new PanelManager({
   },
   loadView,
   storeView: (repo, view) => localStorage.setItem(viewKey(repo), JSON.stringify(view)),
-  pickRefs: async () => {
-    showInfo(NOT_IN_PROTOTYPE);
-    return undefined;
-  },
-  goTo: () => ({
-    // Parent links and pasted hashes work; only the question is missing.
-    ask: async () => {
-      showInfo(`${NOT_IN_PROTOTYPE} Paste a hash into the list instead.`);
-      return undefined;
-    },
+  pickRefs: (repo, selected, panel) => askRefs(repo, selected, windowOf(panel)),
+  goTo: (repo, panel) => ({
+    ask: () => askGoTo(repo, windowOf(panel)),
     progress: (_title, run) => run(new AbortController().signal),
     info: showInfo,
   }),
