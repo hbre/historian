@@ -800,3 +800,43 @@ Integration tests (T35), `test/integration/operations.test.ts`, run in a real VS
 - The fixture repo is the workspace (the trust rules need that), so each test works on a branch `it4-…`, and `restore` puts the fixture back (abort an operation, reset, clean, delete `it4-*` branches and tags, clear the stash, remove the test remote). The tests need a Git identity, which the test host does not have (`GIT_CONFIG_GLOBAL=/dev/null`): the suite sets `user.name` and `user.email` in the fixture's configuration and removes them afterwards.
 - `helpers.git` no longer passes the stderr of Git to the log; a failing call still carries it in the error.
 - Covered: cherry-pick (modes, origin, already on the branch, conflict with Continue, Abort, Skip, "Apply without committing" with and without conflict and "Undo"), revert (merge commit and not-on-branch confirmations), an operation started outside and the refusal of F16.4, reset (order of the pick, counted confirmation, Cancel, stash first, notification and "Copy old hash"), tags (create, push offer, push refusal for a moved remote tag, delete with both sides, a tag moved while the confirmation was open, a remote that cannot be asked) and the trust gating. Not covered: the real menus and dialogs, conflict resolution in Source Control (docs/ACCEPTANCE.md).
+
+## Standalone app (prototype)
+
+Historian without VS Code, built with Tauri 2: the log and the diffs in windows of their own. It shares `src/core/`, `src/shared/`, `src/webview/` and the VS Code-free modules of `src/vscode/` with the extension. The prototype only reads.
+
+### Architecture
+
+| Part             | Runs in                 | Task                                                                                   |
+| ---------------- | ----------------------- | -------------------------------------------------------------------------------------- |
+| `src-tauri/`     | Rust process            | Starts Git, reads files, opens windows, passes messages on. No logic of its own        |
+| `src/app/host/`  | invisible window `host` | Counterpart of `extension.ts`: wires `PanelManager`, `DetailController`, `DiffService` |
+| `src/app/view/`  | windows `log-<n>`       | Bridge that stands in for `acquireVsCodeApi`, theme variables; then `src/webview/`     |
+| `src/app/diff/`  | window `diff`           | Monaco, read-only. One window, the next diff replaces its content                      |
+| `src/app/shims/` | bundle of the host      | Replacements for `node:path`, `node:crypto`, `node:fs/promises`                        |
+
+- `esbuild.app.mjs` builds the pages into `dist-app/`. `log.html` comes from `buildHtml`, so the two views cannot drift apart.
+- `gitRunner.ts` implements `Runner`. A stream is read only on request (`git_read`), so the pipe fills up and Git waits, as with `spawn`.
+- Shared modules of the read path use `node:fs/promises`, because a web page has no synchronous file access. The synchronous `node:fs` calls that are left belong to the writing actions; in the app they throw (`shims/unavailable.ts`).
+- Messages leave each page one after the other; Tauri commands can overtake each other.
+- The app ends with its last window. A second start hands its arguments to the running app.
+
+### Security
+
+- `src-tauri/capabilities/`: only `host` may start Git or read files. The windows that show repository content can only exchange messages with it, and those are validated as in the extension (`parseToHost`, delivered hashes and paths).
+- The label of a sender comes from Rust, not from the message. Navigation away from the own pages is refused.
+- No repository is trusted: Git always runs with the environment of Restricted Mode, and external diffs and the working tree row are off.
+- Only a file that was chosen in the save dialog can be written.
+
+### Open
+
+- Question about trust; then external diffs, working tree row and writing actions (their file access has to become asynchronous).
+- Dialogs for "Go to…", "Select…" and the writing actions; settings.
+- `tgit log` still opens VS Code. The app is started with `Historian.app/Contents/MacOS/historian [path]`.
+- Started from Finder, the app has the short `PATH` of macOS and uses the Git found there.
+- Built and tested on macOS only. No CI job, no signature.
+
+### Tests
+
+- Vitest: `test/unit/app.test.ts`. Rust: `cargo test` in `src-tauri/`.
+- `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.

@@ -303,3 +303,11 @@ The flows of F14 to F18 in `ActionController`.
 Integration tests for the message flow (`test/integration/operations.test.ts`, with scripted dialogs in the test host), ACCEPTANCE.md for iteration 4, README and CHANGELOG.
 
 **Review R11** final acceptance. Done: the test hook stays out of reach outside `ExtensionMode.Test` (DESIGN names the exposure to co-loaded extensions in the test host), a failed "Apply without committing" says if its changes could not be removed, a failing reachability count of a tag is reported instead of read as zero, every acceptance criterion of iteration 4 is covered by a test or listed as manual in ACCEPTANCE.md.
+
+______________________________________________________________________
+
+## Standalone app
+
+### [x] T36 Tauri prototype
+
+Log and diff windows without VS Code, reading only (DESIGN "Standalone app"). Checks whether the logic can run in an invisible window and how fast the list is in a large repository.
