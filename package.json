@@ -1,7 +1,7 @@
 {
   "name": "historian-for-git",
   "displayName": "Historian for Git",
-  "description": "Git log in the style of TortoiseGit: commit graph, file list and diffs (internal or external).",
+  "description": "%extension.description%",
   "version": "0.4.1",
   "publisher": "hbre",
   "private": true,
@@ -44,7 +44,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode, and for repositories outside the workspace folders, the log and the internal diff between commits work. The external diff tool, the comparison with the working tree, fetch and all actions that change the repository are disabled, because they can run commands configured in the repository.",
+      "description": "%extension.untrustedWorkspaces%",
       "restrictedConfigurations": [
         "historian.externalDiffTool",
         "historian.worktreeLocation",
@@ -56,28 +56,28 @@
     "commands": [
       {
         "command": "historian.showLog",
-        "title": "Show Log",
+        "title": "%command.showLog%",
         "category": "Historian"
       },
       {
         "command": "historian.showFileLog",
-        "title": "Show Log",
+        "title": "%command.showLog%",
         "category": "Historian"
       },
       {
         "command": "historian.showRepositoryLog",
-        "title": "Show Log",
+        "title": "%command.showLog%",
         "category": "Historian",
         "icon": "$(history)"
       },
       {
         "command": "historian.historyBack",
-        "title": "Back in Log History",
+        "title": "%command.historyBack%",
         "category": "Historian"
       },
       {
         "command": "historian.historyForward",
-        "title": "Forward in Log History",
+        "title": "%command.historyForward%",
         "category": "Historian"
       }
     ],
@@ -157,27 +157,27 @@
             "external"
           ],
           "enumDescriptions": [
-            "Internal VS Code diff (vscode.diff)",
-            "External diff tool via git difftool"
+            "%setting.defaultDiff.internal%",
+            "%setting.defaultDiff.external%"
           ],
           "default": "internal",
-          "description": "Diff tool used when double-clicking a file."
+          "description": "%setting.defaultDiff%"
         },
         "historian.externalDiffTool": {
           "type": "string",
           "default": "",
-          "description": "Name of the tool for git difftool --tool=<name>. Empty = diff.tool from the Git configuration."
+          "description": "%setting.externalDiffTool%"
         },
         "historian.openInNewWindow": {
           "type": "boolean",
           "default": false,
-          "description": "Move the log view into its own window after opening it."
+          "description": "%setting.openInNewWindow%"
         },
         "historian.pageSize": {
           "type": "integer",
           "default": 500,
           "minimum": 1,
-          "description": "Number of commits loaded per block."
+          "description": "%setting.pageSize%"
         },
         "historian.worktreeLocation": {
           "type": "string",
@@ -186,11 +186,11 @@
             "sibling"
           ],
           "enumDescriptions": [
-            "<main worktree>/.worktrees/<branch>",
-            "<main worktree>/../<repository>--<branch>"
+            "%setting.worktreeLocation.inside%",
+            "%setting.worktreeLocation.sibling%"
           ],
           "default": "inside",
-          "description": "Folder proposed for a new worktree."
+          "description": "%setting.worktreeLocation%"
         },
         "historian.openWorktreeAfterCreate": {
           "type": "string",
@@ -200,12 +200,28 @@
             "never"
           ],
           "enumDescriptions": [
-            "Offer to open it or to copy its path",
-            "Open it in a new window",
-            "Only report where it was created"
+            "%setting.openWorktreeAfterCreate.ask%",
+            "%setting.openWorktreeAfterCreate.newWindow%",
+            "%setting.openWorktreeAfterCreate.never%"
           ],
           "default": "ask",
-          "description": "What happens after a new worktree was created."
+          "description": "%setting.openWorktreeAfterCreate%"
+        },
+        "historian.language": {
+          "type": "string",
+          "scope": "application",
+          "enum": [
+            "auto",
+            "en",
+            "de"
+          ],
+          "enumItemLabels": [
+            "%setting.language.auto%",
+            "English",
+            "Deutsch"
+          ],
+          "default": "auto",
+          "description": "%setting.language%"
         }
       }
     },
@@ -222,14 +238,14 @@
       "historian": [
         {
           "id": "historian.repositories",
-          "name": "Repositories"
+          "name": "%view.repositories%"
         }
       ]
     },
     "viewsWelcome": [
       {
         "view": "historian.repositories",
-        "contents": "No Git repository found in the open folders.\n[Show Log](command:historian.showLog)"
+        "contents": "%view.repositories.empty%"
       }
     ]
   },

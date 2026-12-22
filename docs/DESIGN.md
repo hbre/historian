@@ -862,27 +862,27 @@ export interface DisplayChange { // what one action changes; a missing field sta
 en.ts          the English texts: source of the keys, placeholders and plural texts
 de.ts          the German ones, one file per translation
 languages.ts   LANGUAGES (the list), choice of the language, locale of the dates
-catalog.ts     types: key → placeholders, complete at compile time; list for a sentence
-index.ts       t(key, values), setLanguage, currentLanguage
+catalog.ts     types: keys, placeholders and values of a text
+index.ts       t(key, values), listOf(names), setLanguage, currentLanguage; the only file to import from
 ```
 
 - Core, extension host, webview and app use the same function. `vscode.l10n` is not used: it does not exist in the webview, the app and `src/core/`, and it knows only the display language of VS Code.
 - The language is a state of the module, one per process or page, and starts as English. A function that produces a text does not need it as a parameter, and unit tests stay in English.
-- **A new language needs** `<language>.ts` in `src/shared/l10n/`, `package.nls.<language>.json`, an entry in `LANGUAGES` and the value in the `enum` of `historian.language`. The manifest is static and cannot read the list; `test/unit/l10n.test.ts` fails until both agree and says which texts are missing.
+- **A new language needs** `<language>.ts` in `src/shared/l10n/`, `package.nls.<language>.json`, an entry in `LANGUAGES`, and its tag and name in `enum` and `enumItemLabels` of `historian.language`. The manifest is static and cannot read the list; `test/unit/l10n.test.ts` fails until both agree and says which texts are missing.
 
 ### Texts
 
 ```ts
 // en.ts
-'launch.outsideRepository': '"{path}" is outside the repository "{repo}".',
+'open.outsideRepository': '"{path}" is outside the repository "{repo}".',
 'status.commits': { one: '{count} commit', other: '{count} commits' },
 
 // use
-t('launch.outsideRepository', { path, repo });
+t('open.outsideRepository', { path, repo });
 t('status.commits', { count: commits.length });
 ```
 
-- **Keys** are flat strings `<area>.<what>` in camelCase. `<area>` is the place in the interface (`toolbar`, `status`, `reset`), not the file. A variant is a third part named after the value it stands for, so that the key can be built: `` t(`operation.stopped.${kind}`) `` is checked by the compiler like any other key.
+- **Keys** are flat strings `<area>.<what>` in camelCase. `<area>` is the place in the interface (`toolbar`, `status`, `reset`), not the file. A tooltip has the key of its control with `.hint`. A variant is a third part named after the value it stands for, so that the key can be built: `` t(`operation.stopped.${kind}`) `` is checked by the compiler like any other key. A table with keys instead of texts has the type `PlainKey` (texts without placeholders).
 - **Placeholders** are `{name}`. Their names and the need to pass them come from the English text at compile time; a missing or misspelled one does not compile. Values are inserted in one pass: `{path}` or `$&` in a file name stays what it is.
 - **Plurals**: an object with one text per plural form of the language (`Intl.PluralRules`), chosen by the value `count`. `other` always exists. A text with two numbers becomes two sentences or a text without a plural.
 - **Whole sentences.** Never insert a translated word or join fragments: other languages have another order and other endings. Two buttons or operations with different names get two texts. Whole sentences may follow each other. Lists of names use `listOf(names)` (`Intl.ListFormat`).
@@ -955,7 +955,7 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 ### Tests
 
 - `test/unit/l10n.test.ts`: for every entry of `LANGUAGES` all keys, the same placeholders and exactly the plural forms of the language; `package.nls*.json` against `package.json`; the `enum` against `LANGUAGES`; choice of language and dates; hostile values. The types are checked with `@ts-expect-error` (`npm run typecheck`).
-- `test/ui/language.test.mjs` starts VS Code with `historian.language: de` and changes the setting while a log is open. All other tests run in English.
+- `test/ui/language.test.mjs` starts VS Code with `historian.language: de` and changes the setting while two logs are open (`app.changeSettings` of the driver). All other tests run in English: a fresh VS Code has no language pack.
 
 ## Standalone app (prototype)
 

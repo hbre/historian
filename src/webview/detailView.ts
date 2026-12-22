@@ -3,7 +3,7 @@
 import { WORKTREE } from '../core/gitArgs';
 import type { Commit, FileChange } from '../shared/types';
 import type { Avatars } from './avatar';
-import { formatDate } from './commitList';
+import { formatDate } from './dates';
 import { FILE_ROW_HEIGHT, fileLabel, shortRevision, statusName } from './detailModel';
 import { isListKey, nextIndex, visibleRange } from './listModel';
 import type { ContainedInState, Detail } from './state';

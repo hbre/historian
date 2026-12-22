@@ -328,7 +328,7 @@ ______________________________________________________________________
 
 Order: T46, T47, T48. The rules for every text are in DESIGN "Localization", the list of places in "Where the texts are".
 
-### [ ] T46 Foundation
+### [x] T46 Foundation
 
 `src/shared/l10n/`: list of languages, choice of the language, typed catalog, `t`; setting `historian.language`; the way of the language into the log page and the reload of open logs after a change (SPEC F21.2 to F21.5). The manifest with `package.nls.json` and `package.nls.de.json` (F21.6). First texts as a pattern: the markup and the status of the log page, `repository.ts`. Tests: completeness of every translation and of the manifest, compile-time checks, one UI test in German.
 

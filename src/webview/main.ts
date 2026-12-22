@@ -4,6 +4,7 @@ import './styles.css';
 import { applyDisplayChange } from '../core/displayOptions';
 import { WORKTREE } from '../core/gitArgs';
 import type { ToHost, ToWebview } from '../shared/protocol';
+import { chooseLanguage, dateLocale, setLanguage, t } from '../shared/l10n';
 import type { DisplayChange, FileChange, LogFilter, Ref, ViewOptions } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
 import {
@@ -17,6 +18,7 @@ import { Avatars } from './avatar';
 import { ColumnHeader } from './columnHeader';
 import { CommitList } from './commitList';
 import { showContextMenu, type MenuItem } from './contextMenu';
+import { setDateLocale } from './dates';
 import { DetailView } from './detailView';
 import { displayMenuEntries } from './displayModel';
 import { externalDiffEntry, fileMenuEntries, WORKING_TREE_DIR_DIFF } from './detailModel';
@@ -52,6 +54,9 @@ declare function acquireVsCodeApi(): {
   getState(): unknown;
   setState(state: { detailHeight: number }): void;
 };
+
+// Before anything that has a text: the host wrote the page in the language that it chose.
+setLanguage(chooseLanguage('auto', document.documentElement.lang));
 
 const vscodeApi = acquireVsCodeApi();
 
@@ -444,19 +449,20 @@ function renderChrome(): void {
   elements.empty.textContent = empty ?? '';
   elements.empty.hidden = empty === undefined;
 
+  const count = commits.length;
   let status: string;
   if (state.goTo) {
-    status = `${commits.length} commits, searching…`;
+    status = t('status.commits.searching', { count });
   } else if (loading) {
     // With commits of a preliminary list: the final order is still being computed.
-    status = commits.length === 0 ? 'Loading…' : `${commits.length} commits, loading…`;
-  } else if (commits.length === 0) {
-    status = 'No commits';
+    status = count === 0 ? t('status.loading') : t('status.commits.loading', { count });
+  } else if (count === 0) {
+    status = t('status.none');
   } else if (preliminary) {
     // The topological list failed; this is what there is.
-    status = `${commits.length} commits, preliminary order`;
+    status = t('status.commits.preliminary', { count });
   } else {
-    status = `${commits.length} commits${hasMore ? ' (more on scroll)' : ''}`;
+    status = t(hasMore ? 'status.commits.more' : 'status.commits', { count });
   }
   elements.status.textContent = status;
 }
@@ -510,6 +516,9 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
   }
   if (message.type === 'commits' && message.skip === 0 && message.preliminary !== true) {
     avatars.retryFailed();
+  }
+  if (message.type === 'init') {
+    setDateLocale(dateLocale(message.dates, navigator.languages));
   }
   setState(applyMessage(state, message));
   runPendingDirDiff();

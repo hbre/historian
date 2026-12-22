@@ -17,6 +17,7 @@ import { LaunchService } from './vscode/launchService';
 import { OrphanedLogs, type LogTab, type Place } from './vscode/orphanedLogs';
 import { PanelManager, panelTitle, type PanelHandle } from './vscode/panelManager';
 import { goToItems, pickRefs, type GoToItem, type RefPickItem } from './vscode/refPicker';
+import { chooseLanguage, setLanguage } from './shared/l10n';
 import type { ViewOptions } from './shared/types';
 import { registerRepositoryView } from './vscode/repositoryView';
 import {
@@ -134,6 +135,12 @@ function showRestricted(message: string): void {
     button,
     'workbench.trust.manage',
   );
+}
+
+/** Texts in the language of the setting, or of VS Code (SPEC F21.2). */
+function applyLanguage(): void {
+  const { language } = readConfig(vscode.workspace.getConfiguration('historian'));
+  setLanguage(chooseLanguage(language, vscode.env.language));
 }
 
 function workspaceFolders(): string[] {
@@ -290,6 +297,7 @@ async function askGoTo(repo: string, runner: Runner): Promise<string | undefined
 
 /** Returns a hook for the integration tests in the test host, otherwise nothing. */
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
+  applyLanguage();
   const saveDialog: TestApi['saveDialog'] = { asked: [] };
   const dialogs = newScriptedDialogs();
   const recorded: RecordedPanel[] | undefined =
@@ -422,6 +430,12 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
 
   context.subscriptions.push(
     panels,
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration('historian.language')) {
+        applyLanguage();
+        panels.reloadPages();
+      }
+    }),
     vscode.window.tabGroups.onDidChangeTabs(() => void orphaned.replaceVisible()),
     vscode.workspace.registerTextDocumentContentProvider(
       CONTENT_SCHEME,

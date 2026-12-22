@@ -52,7 +52,7 @@ async function watchEchoes(log) {
  */
 async function settled(log) {
   const idle = () =>
-    log.run((doc) => !/loading|Loading/.test(doc.getElementById('status').textContent));
+    log.run((doc) => !/loading|geladen/i.test(doc.getElementById('status').textContent));
   const from = Date.now();
   await until('the host to have answered the filter', async () => {
     const since = await log.run((doc) => Date.now() - doc.defaultView.__filterEchoAt);

@@ -1,7 +1,8 @@
 // PanelManager with fake panels; config and the GitService connection.
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GitFailed, NotARepository, type Runner } from '../../src/core/exec';
 import { GitService } from '../../src/core/gitService';
+import { setLanguage } from '../../src/shared/l10n';
 import type { ToWebview } from '../../src/shared/protocol';
 import { readConfig, type HistorianConfig } from '../../src/vscode/config';
 import { PREVIEW_DELAY_MS } from '../../src/vscode/logPanel';
@@ -66,6 +67,7 @@ function setup(
     revealed: number;
     moved: number;
     active: boolean;
+    readonly html: string;
     posted: ToWebview[];
     send(message: unknown): void;
     close(): void;
@@ -80,6 +82,9 @@ function setup(
         revealed: 0,
         moved: 0,
         active: false,
+        get html() {
+          return handle.webview.html;
+        },
         posted: [] as ToWebview[],
         send: (message: unknown) => receive(message),
         close: () => disposed(),
@@ -437,6 +442,46 @@ describe('createCommitSource', () => {
   });
 });
 
+describe('language (SPEC F21)', () => {
+  afterEach(() => setLanguage('en'));
+
+  const datesOf = (panel: { posted: ToWebview[] }) =>
+    panel.posted.flatMap((m) => (m.type === 'init' ? [m.dates] : []));
+
+  it('names the language of the dates only if one was chosen, as of every start of a page', async () => {
+    const config: Partial<HistorianConfig> = {};
+    const { manager, panels } = setup({}, undefined, {
+      config: () => ({ ...readConfig({ get: () => undefined }), ...config }),
+    });
+    await manager.show({ repo: '/x/repo' });
+    panels[0]!.send({ type: 'ready' });
+    config.language = 'de';
+    panels[0]!.send({ type: 'ready' });
+    await flush();
+    expect(datesOf(panels[0]!)).toEqual([undefined, 'de']);
+  });
+
+  it('loads the pages of all open views again', async () => {
+    const { manager, panels } = setup();
+    await manager.show({ repo: '/x/repo' });
+    await manager.show({ repo: '/x/repo', path: 'a' });
+    await manager.show({ repo: '/x/other' });
+    panels[2]!.close();
+    expect(panels.map((panel) => /<html lang="(.*)">/.exec(panel.html)?.[1])).toEqual([
+      'en',
+      'en',
+      'en',
+    ]);
+    setLanguage('de');
+    manager.reloadPages();
+    expect(panels.map((panel) => /<html lang="(.*)">/.exec(panel.html)?.[1])).toEqual([
+      'de',
+      'de',
+      'en',
+    ]);
+  });
+});
+
 describe('readConfig', () => {
   it('reads the settings', () => {
     const values: Record<string, unknown> = {
@@ -446,6 +491,7 @@ describe('readConfig', () => {
       pageSize: 50,
       worktreeLocation: 'sibling',
       openWorktreeAfterCreate: 'never',
+      language: 'de',
     };
     expect(readConfig({ get: (key) => values[key] })).toEqual({
       defaultDiff: 'external',
@@ -454,6 +500,7 @@ describe('readConfig', () => {
       pageSize: 50,
       worktreeLocation: 'sibling',
       openWorktreeAfterCreate: 'never',
+      language: 'de',
     });
   });
 
@@ -465,6 +512,7 @@ describe('readConfig', () => {
       pageSize: 500,
       worktreeLocation: 'inside',
       openWorktreeAfterCreate: 'ask',
+      language: 'auto',
     };
     expect(readConfig({ get: () => undefined })).toEqual(defaults);
     for (const pageSize of [0, 1.5, -3, '10']) {

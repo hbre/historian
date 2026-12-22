@@ -27,6 +27,7 @@ import type {
   RefKind,
   ViewOptions,
 } from '../shared/types';
+import { currentLanguage, t, type Language, type PlainKey } from '../shared/l10n';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
 import { DEFAULT_DISPLAY_OPTIONS, parseDisplayChange } from '../core/displayOptions';
 import { WORKTREE } from '../core/gitArgs';
@@ -167,6 +168,8 @@ export interface LogPanelOptions {
   onViewChanged?: (view: ViewOptions) => void;
   /** The current display options (SPEC F19), read on every `ready`; default: the defaults. */
   display?: () => DisplayOptions;
+  /** The chosen language, for the dates; missing: that of the user (SPEC F21.5). Read on `ready`. */
+  dateLanguage?: () => Language | undefined;
   /** The webview of this view changed the display options. */
   onDisplayChanged?: (change: DisplayChange) => void;
   /**
@@ -189,12 +192,13 @@ export function createNonce(): string {
   return randomBytes(16).toString('hex');
 }
 
-function escapeAttribute(value: string): string {
+/** Escapes text for an attribute in double quotes and for the content of an element. */
+function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
 /**
- * HTML of the webview with the CSP from DESIGN "Security":
+ * HTML of the webview, in the current language, with the CSP from DESIGN "Security":
  * `default-src 'none'; script-src 'nonce-…'; style-src <cspSource> 'unsafe-inline';
  * img-src https://www.gravatar.com`.
  */
@@ -211,57 +215,58 @@ export function buildHtml(input: {
     // For every view: the CSP is fixed with the page, the option decides about image elements.
     'img-src https://www.gravatar.com',
   ].join('; ');
+  const text = (key: PlainKey): string => escapeHtml(t(key));
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${currentLanguage()}">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="${escapeAttribute(csp)}">
+<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="stylesheet" href="${escapeAttribute(input.styleUri)}">
+<link rel="stylesheet" href="${escapeHtml(input.styleUri)}">
 <title>Historian</title>
 </head>
 <body>
 <header id="${ids.toolbar}">
 <span id="${ids.title}"></span>
-<select id="${ids.scope}" aria-label="Branches" title="Branches and tags the log starts from">
-<option value="all">All branches</option>
-<option value="current">Current branch</option>
+<select id="${ids.scope}" aria-label="${text('toolbar.scope')}" title="${text('toolbar.scope.hint')}">
+<option value="all">${text('toolbar.scope.all')}</option>
+<option value="current">${text('toolbar.scope.current')}</option>
 <option value="refs" hidden></option>
-<option value="pick">Select…</option>
+<option value="pick">${text('toolbar.scope.pick')}</option>
 </select>
-<select id="${ids.range}" aria-label="Range of the two refs" hidden></select>
-<button id="${ids.swap}" type="button" title="Swap the two refs" aria-label="Swap the two refs" hidden>⇄</button>
-<label title="Commit date, first day (inclusive)">From <input id="${ids.since}" type="date"></label>
-<label title="Commit date, last day (inclusive)">To <input id="${ids.until}" type="date"></label>
-<select id="${ids.searchField}" aria-label="Search in">
-<option value="message">Message</option>
-<option value="author">Author</option>
-<option value="committer">Committer</option>
+<select id="${ids.range}" aria-label="${text('toolbar.range')}" hidden></select>
+<button id="${ids.swap}" type="button" title="${text('toolbar.swap')}" aria-label="${text('toolbar.swap')}" hidden>⇄</button>
+<label title="${text('toolbar.since.hint')}">${text('toolbar.since')} <input id="${ids.since}" type="date"></label>
+<label title="${text('toolbar.until.hint')}">${text('toolbar.until')} <input id="${ids.until}" type="date"></label>
+<select id="${ids.searchField}" aria-label="${text('toolbar.searchField')}">
+<option value="message">${text('toolbar.searchField.message')}</option>
+<option value="author">${text('toolbar.searchField.author')}</option>
+<option value="committer">${text('toolbar.searchField.committer')}</option>
 </select>
-<input id="${ids.search}" type="search" placeholder="Search" aria-label="Search commits">
-<button id="${ids.regex}" class="toggle" type="button" aria-pressed="false" title="Regular expression">.*</button>
-<button id="${ids.matchCase}" class="toggle" type="button" aria-pressed="false" title="Match case">Aa</button>
-<button id="${ids.clearFilters}" type="button" title="Clear all filters" disabled>Clear</button>
-<button id="${ids.viewMenu}" type="button" aria-haspopup="menu" title="View options">View</button>
-<button id="${ids.back}" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>←</button>
-<button id="${ids.forward}" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>→</button>
-<button id="${ids.goTo}" type="button" title="Go to a commit: hash, branch, tag or HEAD">Go to…</button>
-<button id="${ids.refresh}" type="button" title="Reload the log">Refresh</button>
-<button id="${ids.fetch}" type="button" title="Fetch all remotes and remove stale remote branches" disabled>Fetch</button>
+<input id="${ids.search}" type="search" placeholder="${text('toolbar.search')}" aria-label="${text('toolbar.search.hint')}">
+<button id="${ids.regex}" class="toggle" type="button" aria-pressed="false" title="${text('toolbar.regex')}">.*</button>
+<button id="${ids.matchCase}" class="toggle" type="button" aria-pressed="false" title="${text('toolbar.matchCase')}">Aa</button>
+<button id="${ids.clearFilters}" type="button" title="${text('toolbar.clearFilters.hint')}" disabled>${text('toolbar.clearFilters')}</button>
+<button id="${ids.viewMenu}" type="button" aria-haspopup="menu" title="${text('toolbar.view.hint')}">${text('toolbar.view')}</button>
+<button id="${ids.back}" type="button" title="${text('toolbar.back.hint')}" aria-label="${text('toolbar.back')}" disabled>←</button>
+<button id="${ids.forward}" type="button" title="${text('toolbar.forward.hint')}" aria-label="${text('toolbar.forward')}" disabled>→</button>
+<button id="${ids.goTo}" type="button" title="${text('toolbar.goTo.hint')}">${text('toolbar.goTo')}</button>
+<button id="${ids.refresh}" type="button" title="${text('toolbar.refresh.hint')}">${text('toolbar.refresh')}</button>
+<button id="${ids.fetch}" type="button" title="${text('toolbar.fetch.hint')}" disabled>${text('toolbar.fetch')}</button>
 <span id="${ids.status}" aria-live="polite"></span>
-<button id="${ids.goToCancel}" type="button" title="Stop loading the log" hidden>Cancel</button>
+<button id="${ids.goToCancel}" type="button" title="${text('toolbar.goToCancel.hint')}" hidden>${text('toolbar.goToCancel')}</button>
 </header>
 <div id="${ids.operationBar}" class="operation-bar" role="status" hidden></div>
 <div id="${ids.error}" class="error" hidden></div>
 <div id="${ids.empty}" class="empty" role="status" hidden></div>
-<div id="${ids.listHeader}" class="list-header" role="group" aria-label="Columns"></div>
+<div id="${ids.listHeader}" class="list-header" role="group" aria-label="${text('list.columns')}"></div>
 <main id="${ids.list}" class="commit-list"></main>
-<div id="${ids.splitter}" role="separator" aria-orientation="horizontal" aria-label="Resize the detail area" tabindex="0"></div>
-<section id="${ids.detail}" aria-label="Commit details">
+<div id="${ids.splitter}" role="separator" aria-orientation="horizontal" aria-label="${text('detail.resize')}" tabindex="0"></div>
+<section id="${ids.detail}" aria-label="${text('detail.title')}">
 <div id="${ids.commitInfo}"></div>
 <div id="${ids.fileList}"></div>
 </section>
-<script nonce="${input.nonce}" src="${escapeAttribute(input.scriptUri)}"></script>
+<script nonce="${input.nonce}" src="${escapeHtml(input.scriptUri)}"></script>
 </body>
 </html>
 `;
@@ -573,7 +578,6 @@ function emptyMessage(allBranches: boolean, path: string | undefined): string {
 export class LogPanel {
   private readonly webview: PanelWebview;
   private readonly subscription: { dispose(): unknown };
-  private readonly nonce: string;
   private filter: LogFilter = DEFAULT_FILTER;
   private view: ViewOptions;
   private generation = 0;
@@ -601,17 +605,33 @@ export class LogPanel {
 
   constructor(private readonly options: LogPanelOptions) {
     this.webview = options.webview;
-    this.nonce = options.nonce ?? createNonce();
     this.view = options.view ?? DEFAULT_VIEW_OPTIONS;
-    this.webview.html = buildHtml({
-      cspSource: this.webview.cspSource,
-      nonce: this.nonce,
-      scriptUri: options.assets.scriptUri,
-      styleUri: options.assets.styleUri,
-    });
+    this.writePage();
     this.subscription = this.webview.onDidReceiveMessage((raw) => {
       void this.handleMessage(raw);
     });
+  }
+
+  private writePage(): void {
+    this.webview.html = buildHtml({
+      cspSource: this.webview.cspSource,
+      nonce: this.options.nonce ?? createNonce(),
+      ...this.options.assets,
+    });
+  }
+
+  /**
+   * Loads the page again, for texts in another language (SPEC F21.4). Its `ready` starts the list
+   * anew with the filter and the view options of this view; until then nothing is read.
+   */
+  reloadPage(): void {
+    this.goToAbort?.abort();
+    this.generation++;
+    this.listGeneration++;
+    this.busy = false;
+    this.started = false;
+    this.options.source.cancel?.();
+    this.writePage();
   }
 
   /** Routes one message from the webview. Invalid messages are ignored. */
@@ -633,6 +653,7 @@ export class LogPanel {
           repoName: this.options.repoName,
           path: this.options.path,
           canWrite: this.options.canWrite?.() ?? false,
+          dates: this.options.dateLanguage?.(),
         });
         this.post({
           type: 'display',

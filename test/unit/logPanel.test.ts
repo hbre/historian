@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setLanguage } from '../../src/shared/l10n';
 import type { ToHost, ToWebview } from '../../src/shared/protocol';
 import type {
   Commit,
@@ -176,6 +177,28 @@ describe('buildHtml (CSP)', () => {
     });
     expect(escaped).toContain('src="a&quot;b"');
   });
+
+  it('has its texts and the language tag in the current language (SPEC F21)', () => {
+    expect(html).toContain('<html lang="en">');
+    expect(html).toContain('title="Reload the log">Refresh</button>');
+    setLanguage('de');
+    try {
+      const german = buildHtml({ cspSource: 'x', nonce: 'n', scriptUri: 's', styleUri: 'c' });
+      expect(german).toContain('<html lang="de">');
+      expect(german).toContain('title="Log neu laden">Aktualisieren</button>');
+      // Every text of the page comes from the catalog: none is the same in both, except these.
+      const texts = (page: string) =>
+        [...page.matchAll(/(?:title|aria-label|placeholder)="([^"]*)"|>([^<>]+)</g)]
+          .map(([, attribute, content]) => (attribute ?? content ?? '').trim())
+          .filter((text) => text !== '');
+      const same = texts(german).filter((text) => texts(html).includes(text));
+      expect(new Set(same)).toEqual(
+        new Set(['Historian', 'Branches', 'Committer', 'Fetch', '⇄', '.*', 'Aa', '←', '→']),
+      );
+    } finally {
+      setLanguage('en');
+    }
+  });
 });
 
 describe('parseToHost (validation of webview messages)', () => {
@@ -290,6 +313,48 @@ describe('LogPanel', () => {
     expect(fake.posted.filter((m) => m.type === 'init')).toHaveLength(2);
     expect(fake.posted.at(-2)).toMatchObject({ type: 'filter', filter: search('fix').filter });
     expect(calls[2]).toMatchObject({ skip: 0, view: { search: { terms: ['fix'] } } });
+  });
+
+  it('loads the page again on request and starts anew with its `ready` (SPEC F21.4)', async () => {
+    const reads: Deferred<Commit[]>[] = [];
+    const cancel = vi.fn();
+    const source: CommitSource = {
+      loadCommits: () => {
+        const read = deferred<Commit[]>();
+        reads.push(read);
+        return read.promise;
+      },
+      cancel,
+    };
+    const { fake, panel } = makePanel(source);
+    void panel.handleMessage({ type: 'ready' });
+    await flush();
+    void panel.handleMessage(CURRENT);
+    await flush();
+    const before = fake.posted.length;
+    fake.webview.html = '';
+
+    panel.reloadPage();
+
+    expect(fake.webview.html).toContain('<!DOCTYPE html>');
+    expect(cancel).toHaveBeenCalledOnce();
+    // The block that was still read belongs to the old page, and so do changes of the display.
+    reads.forEach((read) => read.resolve(chain(1)));
+    panel.showDisplay({ widths: {}, hiddenColumns: [], relativeDates: true, gravatar: false });
+    await flush();
+    expect(fake.posted).toHaveLength(before);
+
+    void panel.handleMessage({ type: 'ready' });
+    await flush();
+    reads.at(-1)?.resolve(chain(1));
+    await flush();
+    expect(fake.posted.slice(before).map(({ type }) => type)).toEqual([
+      'init',
+      'display',
+      'filter',
+      'commits',
+    ]);
+    expect(fake.posted[before + 2]).toMatchObject({ filter: CURRENT.filter });
   });
 
   it('puts a commit found by hash first and pages without counting it', async () => {
@@ -1219,6 +1284,26 @@ describe('Go to… (SPEC F13.3)', () => {
     await running;
     expect(reads.filter((skip) => skip === 2)).toHaveLength(1);
     expect(reveals(fake)).toHaveLength(1);
+  });
+
+  it('ends when the page is loaded again, and works in the new page', async () => {
+    const { fake, panel, reads, infos } = goToPanel(5000, {
+      onRead: () => {
+        if (reads.length === 3) {
+          panel.reloadPage();
+        }
+      },
+    });
+    await panel.handleMessage({ type: 'ready' });
+    await panel.handleMessage({ type: 'goTo', hash: 'commit-4999' });
+    expect(reads).toHaveLength(3);
+    expect(reveals(fake)).toEqual([]);
+
+    await panel.handleMessage({ type: 'ready' });
+    expect(reads.at(-1)).toBe(0);
+    await panel.handleMessage({ type: 'goTo', hash: 'commit-1200' });
+    expect(reveals(fake)).toHaveLength(1);
+    expect(infos).toEqual([]);
   });
 
   it('does nothing without a host', async () => {
