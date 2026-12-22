@@ -59,7 +59,7 @@ impl TrustStore {
 }
 
 /// The path as one line: a folder name must not be able to add text to the question.
-fn printable(path: &Path) -> String {
+pub fn printable(path: &Path) -> String {
     path.to_string_lossy()
         .chars()
         .map(|c| if is_plain(c) { c } else { '\u{fffd}' })

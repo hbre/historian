@@ -46,6 +46,10 @@ const ENGLISH_MACOS = [
   'Historian > Hide Others',
   'Historian > Quit Historian',
   'File',
+  'File > Open Repository…',
+  'File > Open Recent',
+  'File > Add to Favorites',
+  'File > Remove from Favorites',
   'File > Close Window',
   'Edit',
   'Edit > Undo',
@@ -76,6 +80,10 @@ const GERMAN_MACOS = [
   'Historian > Andere ausblenden',
   'Historian > Historian beenden',
   'Ablage',
+  'Ablage > Repository öffnen…',
+  'Ablage > Benutzte Repositories',
+  'Ablage > Zu den Favoriten hinzufügen',
+  'Ablage > Aus den Favoriten entfernen',
   'Ablage > Fenster schließen',
   'Bearbeiten',
   'Bearbeiten > Widerrufen',
@@ -99,6 +107,10 @@ const GERMAN_MACOS = [
 ];
 const ENGLISH_LINUX = [
   'File',
+  'File > Open Repository…',
+  'File > Open Recent',
+  'File > Add to Favorites',
+  'File > Remove from Favorites',
   'File > Close Window',
   'File > Quit Historian',
   'Edit',
@@ -120,6 +132,10 @@ const ENGLISH_LINUX = [
 ];
 const GERMAN_LINUX = [
   'Ablage',
+  'Ablage > Repository öffnen…',
+  'Ablage > Benutzte Repositories',
+  'Ablage > Zu den Favoriten hinzufügen',
+  'Ablage > Aus den Favoriten entfernen',
   'Ablage > Fenster schließen',
   'Ablage > Historian beenden',
   'Bearbeiten',

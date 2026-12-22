@@ -1,19 +1,27 @@
 //! The menu bar, in the language of the interface. It is built again when the language changes. The
 //! items of the system get texts as well: Tauri has only English ones.
 
+use std::path::Path;
+
 use tauri::menu::{
     AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID,
 };
 use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
+use crate::recent::Recent;
 use crate::texts::text;
-use crate::views;
 use crate::zoom;
+use crate::{trust, views};
 
 pub const CHANGE_TRUST: &str = "change-trust";
 pub const SETTINGS: &str = "settings";
 pub const CLOSE_WINDOW: &str = "close-window";
 pub const QUIT: &str = "quit";
+pub const OPEN: &str = "open";
+pub const ADD_FAVORITE: &str = "add-favorite";
+pub const REMOVE_FAVORITE: &str = "remove-favorite";
+/// Followed by the path of the repository.
+pub const OPEN_PREFIX: &str = "open:";
 
 /// Only macOS has a menu of the app; elsewhere its items are in other menus.
 const MACOS: bool = cfg!(target_os = "macos");
@@ -29,6 +37,39 @@ fn about(app: &AppHandle) -> tauri::Result<PredefinedMenuItem<Wry>> {
         ..Default::default()
     };
     PredefinedMenuItem::about(app, Some(text("native.menu.about")), Some(metadata))
+}
+
+/// The path as a label: short for the folder of the user, "&" would mark a key.
+fn label(app: &AppHandle, repo: &Path) -> String {
+    let home = app.path().home_dir().ok();
+    let short = match home.and_then(|home| repo.strip_prefix(home).ok()) {
+        Some(rest) => Path::new("~").join(rest),
+        None => repo.to_owned(),
+    };
+    trust::printable(&short).replace('&', "&&")
+}
+
+/// The favorites, then the last repositories.
+fn recent(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    let lists = app.state::<Recent>().shown();
+    let empty = lists.favorites.is_empty() && lists.recent.is_empty();
+    let menu = Submenu::new(app, text("native.menu.openRecent"), !empty)?;
+    for (index, repos) in [lists.favorites, lists.recent].iter().enumerate() {
+        if index > 0 && !repos.is_empty() && !menu.items()?.is_empty() {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        }
+        for repo in repos {
+            let id = format!("{OPEN_PREFIX}{}", repo.to_string_lossy());
+            menu.append(&MenuItem::with_id(
+                app,
+                id,
+                label(app, repo),
+                true,
+                None::<&str>,
+            )?)?;
+        }
+    }
+    Ok(menu)
 }
 
 fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
@@ -62,6 +103,13 @@ fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     }
 
     let file = submenu("native.menu.file")?;
+    file.append_items(&[
+        &item(OPEN, "native.menu.open", Some("CmdOrCtrl+O"))?,
+        &recent(app)?,
+        &item(ADD_FAVORITE, "native.menu.addFavorite", None)?,
+        &item(REMOVE_FAVORITE, "native.menu.removeFavorite", None)?,
+        &separator()?,
+    ])?;
     if LINUX {
         file.append_items(&[
             &item(CLOSE_WINDOW, "native.menu.closeWindow", Some("Ctrl+W"))?,
@@ -174,6 +222,8 @@ fn labels(items: &[tauri::menu::MenuItemKind<Wry>]) -> Vec<String> {
                 let entries = entries.iter().map(|entry| format!("{title} > {entry}"));
                 std::iter::once(title.clone()).chain(entries).collect()
             }
+            // The repositories differ from test to test.
+            MenuItem(item) if item.id().as_ref().starts_with(OPEN_PREFIX) => vec![],
             MenuItem(item) => vec![item.text().unwrap_or_default()],
             Predefined(item) => vec![item.text().unwrap_or_default()],
             _ => vec![],

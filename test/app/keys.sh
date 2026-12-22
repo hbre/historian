@@ -41,6 +41,7 @@ focus() {
 }
 
 focus '^Log: '
+wait_for 'the recent repository' grep -qF "$(basename "$repo")\"" "$(dirname "$zoom_file")/recent.json"
 xdotool key ctrl+plus
 wait_for 'Ctrl++' is_zoom 110
 # "+" on the number pad

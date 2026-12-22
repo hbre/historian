@@ -352,3 +352,12 @@ More languages, right-to-left scripts, translated documentation, formatting of n
 4. A test fails if a translation lacks a text, a placeholder or a plural form, or if the manifest lacks a language.
 5. Names from the repository appear literally in a translated text, also `<b>`, `{path}` and `$&`.
 6. In the app, the menu bar and the question about trust are in the chosen language.
+
+## App: Recent repositories and favorites
+
+Only the standalone app; in VS Code the view "Repositories" (F1.5) does this.
+
+- F22.1 "File > Open Repository…" (`Cmd+O` or `Ctrl+O`) asks for a folder and opens its log.
+- F22.2 "File > Open Recent" lists the favorites and then the ten last opened repositories and worktrees; a favorite appears only once.
+- F22.3 A folder that is no longer a repository, such as a removed worktree, is not listed.
+- F22.4 "File > Add to Favorites" and "Remove from Favorites" act on the repository of the front window.

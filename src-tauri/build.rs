@@ -14,6 +14,7 @@ fn main() {
         "settings_set",
         "trust_ask",
         "trust_get",
+        "recent_opened",
         "host_attach",
         "host_log",
         "exit_without_views",

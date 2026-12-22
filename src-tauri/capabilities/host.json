@@ -16,6 +16,7 @@
     "allow-settings-set",
     "allow-trust-ask",
     "allow-trust-get",
+    "allow-recent-opened",
     "allow-host-attach",
     "allow-host-log",
     "allow-exit-without-views",

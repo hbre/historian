@@ -8,11 +8,11 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VIRTUAL_KEY, VK_0, VK_ADD, VK_CONTROL, VK_MENU, VK_NUMPAD0, VK_OEM_COMMA,
+    GetKeyState, VIRTUAL_KEY, VK_0, VK_ADD, VK_CONTROL, VK_MENU, VK_NUMPAD0, VK_O, VK_OEM_COMMA,
     VK_OEM_MINUS, VK_OEM_PLUS, VK_SUBTRACT,
 };
 
-use crate::menu::SETTINGS;
+use crate::menu::{OPEN, SETTINGS};
 use crate::{on_menu_item, zoom};
 
 /// The menu item for a key that is pressed together with Ctrl (Shift does not matter: on some
@@ -23,6 +23,7 @@ fn menu_item(key: VIRTUAL_KEY) -> Option<&'static str> {
         VK_OEM_MINUS | VK_SUBTRACT => Some(zoom::ZOOM_OUT),
         VK_0 | VK_NUMPAD0 => Some(zoom::ACTUAL_SIZE),
         VK_OEM_COMMA => Some(SETTINGS),
+        VK_O => Some(OPEN),
         _ => None,
     }
 }

@@ -191,6 +191,11 @@ function stored(key: string): unknown {
   }
 }
 
+/** For the menu "File": the last repositories and the one of each window. */
+function rememberRepo(repo: string, label?: string): void {
+  invoke('recent_opened', { repo, label }).catch(logError);
+}
+
 const windows = new Map<string, LogWindow>();
 let lastWindow = 0;
 /** The repository of the panel that `panels.show` creates. */
@@ -208,6 +213,7 @@ const panels = new PanelManager({
   createPanel: (title) => {
     const window = new LogWindow(`log-${++lastWindow}`, title, opening, logError);
     windows.set(window.label, window);
+    rememberRepo(opening, window.label);
     return window;
   },
   createService,
@@ -277,6 +283,7 @@ async function showLog(request: LaunchRequest): Promise<void> {
   await trust.load(request.repo);
   opening = request.repo;
   await panels.show(request);
+  rememberRepo(request.repo);
   // The log is there meanwhile, restricted.
   trust.askOnce(request.repo).catch((error: unknown) => showError(describeError(error, '')));
 }
