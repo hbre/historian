@@ -319,3 +319,11 @@ Question, storage and enforcement of trust per repository; with it external diff
 ### [x] T38 Terminal commands of the app
 
 `historian [path]` and the short form `hist`; `tgit log` still opens VS Code.
+
+### [x] T39 Dialogs of the app
+
+Quick pick for "Go to…" and "Select…" of the branch filter, in the window that asked.
+
+### [ ] T40 Configure an external diff tool
+
+Instead of the hint "No external diff tool is configured": a dialog that offers the installed tools (for example Beyond Compare, VS Code) and configures the chosen one.

@@ -136,6 +136,11 @@ fn main() {
             app.manage(Arc::new(git::Processes::new(Arc::clone(&trust))));
             app.manage(trust);
             let cwd = std::env::current_dir().unwrap_or_default();
+            // A test build is always an instance of its own, so it opens the second log itself.
+            #[cfg(feature = "probe")]
+            if let Ok(second) = std::env::var("HISTORIAN_PROBE_SECOND") {
+                launch(app.handle(), vec![String::new(), second], cwd.clone());
+            }
             launch(app.handle(), std::env::args().collect(), cwd);
             views::open_host(app.handle())?;
             Ok(())

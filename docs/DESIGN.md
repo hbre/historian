@@ -818,6 +818,8 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - `esbuild.app.mjs` builds the pages into `dist-app/`. `log.html` comes from `buildHtml`, so the two views cannot drift apart.
 - `gitRunner.ts` implements `Runner`. A stream is read only on request (`git_read`), so the pipe fills up and Git waits, as with `spawn`.
 - Shared modules of the read path use `node:fs/promises`, because a web page has no synchronous file access. The synchronous `node:fs` calls that are left belong to the writing actions; in the app they throw (`shims/unavailable.ts`).
+- Questions of the log view ("Go to…", "Select…") are a quick pick in the window that asked (`LogWindow.quickPick`, `src/app/view/quickPick.ts`), with the entries of `refPicker.ts`. The bridge keeps its messages from the webview bundle. The answer is validated (`quickPickAnswer.ts`); closing or reloading the window cancels.
+- A question that protects something (trust, later the confirmation of destructive actions) is a native dialog of Rust, never one of a page.
 - Messages leave each page one after the other; Tauri commands can overtake each other.
 - `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code.
 - The app ends with its last window. A second start hands its arguments to the running app.
@@ -837,7 +839,7 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 ### Open
 
 - Writing actions (their file access has to become asynchronous).
-- Dialogs for "Go to…", "Select…" and the writing actions; settings.
+- Text input and confirmations of the writing actions; settings.
 - Started from Finder, the app has the short `PATH` of macOS; it adds the folders of Homebrew at the end, for diff tools. Git is the one found first.
 - Built and tested on macOS only. No CI job, no signature.
 
@@ -845,4 +847,5 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 - Vitest: `test/unit/app.test.ts`. Rust: `cargo test` in `src-tauri/`.
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
-- `test/app/trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust.
+- `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`).
+- `dialogs.test.mjs` uses the quick picks with two windows of one repository. `trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust.
