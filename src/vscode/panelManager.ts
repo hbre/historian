@@ -1,5 +1,6 @@
 // One log view per (repo, path) (SPEC F2.1, F2.2). No runtime `vscode` import: the panel is
 // created by a factory (extension.ts), so the bookkeeping is testable with Vitest.
+import { randomBytes } from 'node:crypto';
 import { basename } from 'node:path';
 import type { ToHost, ToWebview } from '../shared/protocol';
 import type { Commit, DisplayChange, DisplayOptions, ViewOptions } from '../shared/types';
@@ -51,6 +52,12 @@ export interface LogSession {
   workingTree(): boolean;
 }
 
+/** What is stored: the options, and which write of which window it was. */
+export interface StampedDisplay extends DisplayOptions {
+  writer: string;
+  write: number;
+}
+
 export interface PanelManagerDeps {
   createPanel(title: string): PanelHandle;
   createService(repo: string): GitService;
@@ -71,7 +78,7 @@ export interface PanelManagerDeps {
    * time, because another window can change them.
    */
   loadDisplay?: () => unknown;
-  storeDisplay?: (display: DisplayOptions) => void;
+  storeDisplay?: (display: StampedDisplay) => void;
   /** "Select…" of the branch filter of a panel (see `LogPanelOptions.pickRefs`). */
   pickRefs?: (
     repo: string,
@@ -189,6 +196,9 @@ export class PanelManager {
   private readonly logs = new Set<LogPanel>();
   /** The display options that the views of this window show. */
   private display: DisplayOptions | undefined;
+  /** Marks what this window stores (see `storedDisplay`). */
+  private readonly writer = randomBytes(8).toString('hex');
+  private writes = 0;
   private disposing = false;
 
   constructor(private readonly deps: PanelManagerDeps) {}
@@ -285,12 +295,19 @@ export class PanelManager {
   private changeDisplay(change: DisplayChange, sender: LogPanel): void {
     const stored = this.storedDisplay();
     const display = applyDisplayChange(stored, change);
-    this.deps.storeDisplay?.(display);
+    this.deps.storeDisplay?.({ ...display, writer: this.writer, write: ++this.writes });
     this.showDisplay(display, this.isOutdated(stored) ? undefined : sender);
   }
 
+  /**
+   * The stored options. VS Code reports every write back to the window that made it, late and one
+   * after the other, and until then `globalState` can return an older one of them. Taken for a
+   * change of another window, it would undo what was chosen since; this window knows better.
+   */
   private storedDisplay(): DisplayOptions {
-    return normalizeDisplay(this.deps.loadDisplay?.());
+    const stored = this.deps.loadDisplay?.() as Partial<StampedDisplay> | null | undefined;
+    const outdated = stored?.writer === this.writer && stored.write !== this.writes;
+    return outdated && this.display !== undefined ? this.display : normalizeDisplay(stored);
   }
 
   private isOutdated(stored: DisplayOptions): boolean {

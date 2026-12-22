@@ -272,7 +272,7 @@ describe('PanelManager', () => {
     });
     await flush();
     const changed = { ...loaded, widths: { author: 300 }, hiddenColumns: [], gravatar: true };
-    expect(stored).toEqual(changed);
+    expect(stored).toMatchObject(changed);
     expect(displays(0)).toEqual([loaded]);
     expect(displays(1)).toEqual([loaded, changed]);
     expect(displays(2)).toEqual([]);
@@ -329,10 +329,40 @@ describe('PanelManager', () => {
     a.panels[0]?.send({ type: 'setDisplay', change: { widths: { date: 90 } } });
     await flush();
     const both = { ...wide, widths: { author: 300, date: 90 }, relativeDates: true };
-    expect(stored).toEqual(both);
+    expect(stored).toMatchObject(both);
     expect(displaysOf(a.panels[0]!)).toEqual([defaults, both]);
     a.manager.dispose();
     b.manager.dispose();
+  });
+
+  it('does not take its own older write for a change of another window', async () => {
+    const writes: unknown[] = [];
+    let stored: unknown;
+    const { manager, panels } = setup({}, undefined, {
+      loadDisplay: () => stored,
+      storeDisplay: (display) => writes.push((stored = display)),
+    });
+    await manager.show({ repo: '/x/repo' });
+    const send = (hidden: Partial<Record<'graph' | 'author', boolean>>): void =>
+      panels[0]!.send({ type: 'setDisplay', change: { hidden } });
+    panels[0]!.send({ type: 'ready' });
+    send({ graph: true });
+    send({ graph: false });
+    await flush();
+    // VS Code reports the first write back only now, after the second one.
+    stored = writes[0];
+    send({ author: true });
+    await flush();
+    expect(stored).toMatchObject({ hiddenColumns: ['author'] });
+    expect(displaysOf(panels[0]!)).toHaveLength(1);
+
+    stored = writes[0];
+    await manager.show({ repo: '/x/other' });
+    panels[1]!.send({ type: 'ready' });
+    await flush();
+    expect(displaysOf(panels[1]!)).toMatchObject([{ hiddenColumns: ['author'] }]);
+    expect(displaysOf(panels[0]!)).toHaveLength(1);
+    manager.dispose();
   });
 
   it('moves after the preview and restarts the walk that the reload interrupts', async () => {
