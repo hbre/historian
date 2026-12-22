@@ -340,7 +340,7 @@ Every other text of `src/core/`, `src/vscode/`, `src/extension.ts` and `src/webv
 
 SPEC F21 in the app: language in the settings window, one set of pages per language, quick pick, settings, diff window and host; menu bar, dialogs and messages of `src-tauri/` from the same catalog. The tests of the app run in English on every computer, one of them in German. README, CHANGELOG, ACCEPTANCE.md.
 
-**Review R16** after T46 to T48: left-over English texts, fragments, texts evaluated before the language is known, and whether the confirmations for reset, deletion and trust say the same in both languages (F21.9).
+**Review R16** after T46 to T48: left-over English texts, fragments, texts evaluated before the language is known, and whether the confirmations for reset, deletion and trust say the same in both languages (F21.9). Done: two German messages that referred to nothing, the layout check no longer demands the full title of the author at 560 px and includes the operation bar, the remote UI run holds one lock from the copy to the end and has a time limit per test, a UI test no longer types into the editor behind the quick open, the language of the dates on Windows and the size of the catalog named in README, SPEC and DESIGN.
 
 ______________________________________________________________________
 

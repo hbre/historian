@@ -333,7 +333,7 @@ The sections above stay valid. English is the default language, German the first
 - F21.2 Setting `historian.language`: `auto` (default), `en`, `de`. `auto` is the display language of VS Code. The app has the same choice in its settings window; there `auto` is the language of the system.
 - F21.3 A language without a translation becomes English. A text that a translation does not have is shown in English.
 - F21.4 A change of the setting counts at once, also in open logs. Filter and view options stay as they are; the list starts at the top without a selection.
-- F21.5 With `auto`, dates and relative times are in the language of the user (that of the system), as before, also if the texts are English. With a chosen language they are in that one, in the regional form the user has set up for it (`en-GB`), if any.
+- F21.5 With `auto`, dates and relative times are in the language of the user, as before, also if the texts are English. That is the language of the system on macOS and Linux; on Windows it is the display language of VS Code, which VS Code sets for its pages. With a chosen language they are in that one, in the regional form the user has set up for it (`en-GB`), if any.
 - F21.6 The names of commands and views and the descriptions of the settings are in the manifest. VS Code translates them itself, so they follow its display language, not `historian.language`. The same counts for what VS Code adds to a dialog ("Cancel").
 - F21.7 Terms of Git stay as they are in German: commit, branch, tag, cherry-pick, reset, revert, merge, rebase, stash, worktree, HEAD, upstream, fetch, push and the like.
 - F21.8 A number and its noun agree ("1 commit", "2 commits") in every language.

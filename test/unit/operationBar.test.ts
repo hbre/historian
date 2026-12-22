@@ -77,4 +77,12 @@ describe('operationBarModel (SPEC F16.1)', () => {
       expect(model?.text).toContain('not available');
     }
   });
+
+  it('says in German too until when the actions are refused', () => {
+    setLanguage('de');
+    expect(operationBarModel({ kind: 'merge', unresolved: 2 }, true)?.text).toBe(
+      'Ein Merge ist nicht abgeschlossen. 2 Dateien haben ungelöste Konflikte. ' +
+        'Bis er abgeschlossen ist, sind Cherry-Pick, Revert und Reset nicht verfügbar.',
+    );
+  });
 });

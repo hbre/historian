@@ -489,7 +489,7 @@ export const de: Translation = {
   'undo.done.revert': 'Der Revert wurde rückgängig gemacht.',
   'undo.nothing': 'Es gibt nichts rückgängig zu machen.',
   'undo.otherChanges':
-    'Dabei würden auch gestagete Änderungen verworfen, die nicht von dieser Aktion stammen: {files}. Diese müssen zuerst committet oder aus dem Index genommen werden.',
+    'Beim Rückgängigmachen würden auch gestagete Änderungen verworfen, die nicht von dieser Aktion stammen: {files}. Diese müssen zuerst committet oder aus dem Index genommen werden.',
 
   // The bar of an operation in progress, and its buttons (also in notifications)
   'operation.inProgress.cherry-pick': 'Ein Cherry-Pick ist nicht abgeschlossen.',
@@ -500,7 +500,8 @@ export const de: Translation = {
     one: '{count} Datei hat ungelöste Konflikte.',
     other: '{count} Dateien haben ungelöste Konflikte.',
   },
-  'operation.blocks': 'Cherry-Pick, Revert und Reset sind bis dahin nicht verfügbar.',
+  'operation.blocks':
+    'Bis er abgeschlossen ist, sind Cherry-Pick, Revert und Reset nicht verfügbar.',
   'operation.openScm': 'Quellcodeverwaltung öffnen',
   'operation.openScm.hint': 'Die Konflikte in der Quellcodeverwaltung lösen',
   'operation.continue': 'Fortsetzen',

@@ -350,8 +350,9 @@ SPEC F21. "UI" names a test of `test/ui/language.test.mjs` (real VS Code; run `n
 ## 2. Dialogs and layout
 
 - [x] The answer to a question counts although the language changed while it was open: "Stash, dann Reset" stashes and resets. UI: 'the answer to a question counts…'; unit `actionController.test.ts`.
-- [x] No label of the toolbar, the header, the details, the bar and the menus is cut off at 1065 px and 560 px. UI: 'menus, list header and detail area are German and fit into a narrow window'.
+- [x] No label of the toolbar, the header, the details, the bar and the menus is cut off at 1065 px and 560 px, except "Autor" in the header at 560 px: the author column gives way first in a narrow view. UI: 'menus, list header and detail area are German and fit into a narrow window', for the bar 'a stopped cherry-pick and its confirmation are German'.
 - [ ] With the German language pack of VS Code and `auto`: commands, the view "Repositories" and the settings of Historian are German, and so is the log.
+- [ ] On Windows with `auto`, the dates are in the display language of VS Code, whatever the language of the system is.
 - [ ] A German screen reader reads the toolbar, the header and the list in German.
 
 ## 3. The standalone app

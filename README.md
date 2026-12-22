@@ -181,7 +181,7 @@ These actions change the repository. They are in the context menu of a commit (a
 
 For Beyond Compare set `historian.externalDiffTool` to `bc`, or configure Git with `git config --global diff.tool bc`.
 
-Historian speaks English and German. With `auto` it follows the display language of VS Code, and English if there is no translation; dates and relative times then stay in the language of your system. If you choose a language, it counts for both. The names of the commands and the texts of the settings always follow VS Code. The [standalone app](#standalone-app-prototype) has its own choice. Output of Git is shown as it is, in English.
+Historian speaks English and German. With `auto` it follows the display language of VS Code, and English if there is no translation; dates and relative times then stay in the language of your system (on Windows VS Code hands on its own display language, so they follow that). If you choose a language, it counts for both. The names of the commands and the texts of the settings always follow VS Code. The [standalone app](#standalone-app-prototype) has its own choice. Output of Git is shown as it is, in English.
 
 ## Restricted Mode
 

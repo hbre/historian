@@ -903,6 +903,7 @@ t('status.commits', { count: commits.length });
 
 - `chooseLanguage` takes the exact tag or its primary part (`de-AT` → `de`), else English. An unknown value of the setting counts as `auto`.
 - **Dates:** `init` has the field `dates` with the chosen language; it is missing with `auto`. Without it the page formats dates as before, in the locale of the page (`undefined` for `Intl`). With it the page takes the first of `navigator.languages` that belongs to the language (`en-GB` for `en`), else the language itself (`dateLocale`).
+- The locale of the page is that of the system on macOS and Linux (there `LANGUAGE`, `LC_ALL`, `LC_MESSAGES` or `LANG`). VS Code also starts its pages with its own display language on Windows and Linux (`--lang`): on Linux this changes `navigator.languages` but not `Intl` (tried with 1.151), on Windows it decides (from the code of VS Code and Chromium, not tried).
 - `historian.language` has the scope `application`: the language is a choice of the user, so a repository cannot set it.
 
 ### Change while logs are open
@@ -911,7 +912,7 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 
 ### The log page
 
-`buildHtml` writes the static texts in the current language and `<html lang>`; screen readers and hyphenation depend on it. `main.ts` reads it before anything else, so one bundle has all languages (a few KB each) and no text travels in a message, except those that the host creates (errors).
+`buildHtml` writes the static texts in the current language and `<html lang>`; screen readers and hyphenation depend on it. `main.ts` reads it before anything else, so one bundle has all languages (about 35 to 40 KB each, in every bundle that shows a text; if more languages follow, split the catalog, because the log page needs only a part of it) and no text travels in a message, except those that the host creates (errors).
 
 ### App (T48)
 
@@ -962,7 +963,7 @@ The host sets the language and `PanelManager.reloadPages()` loads the page of ev
 ### Tests
 
 - `test/unit/l10n.test.ts`: for every entry of `LANGUAGES` all keys, the same placeholders and exactly the plural forms of the language; `package.nls*.json` against `package.json`; the `enum` against `LANGUAGES`; choice of language and dates; hostile values. The types are checked with `@ts-expect-error` (`npm run typecheck`).
-- `test/ui/language.test.mjs` starts VS Code with `historian.language: de`: texts of the page, menus, operation bar, a pick list and two confirmations, also that nothing is cut off at 1065 and 560 px. It changes the setting while two logs are open, and while a question is open (`app.changeSettings` of the driver). All other tests run in English: a fresh VS Code has no language pack.
+- `test/ui/language.test.mjs` starts VS Code with `historian.language: de`: texts of the page, menus, operation bar, a pick list and two confirmations, also that nothing is cut off at 1065 and 560 px, except the title of the author at 560 px, as that column gives way first. On Linux the system is German, so that `auto` shows English texts with German dates. It changes the setting while two logs are open, and while a question is open (`app.changeSettings` of the driver). All other tests run in English: a fresh VS Code has no language pack.
 - App: `test/unit/appPages.test.ts` builds the pages in all languages (no text of their own in the templates, no placeholder left) and compares the keys and placeholders in `src-tauri/src/` with the catalog. `test/app/language.test.mjs` starts the real app: language of the system, a chosen one in every window, and a change while a log, a diff and the settings are open. A test build prints the menu bar and the question about trust (`HISTORIAN_PROBE_NATIVE`), which no page can read. `driver.mjs` sets the language of the system for each start (`-AppleLanguages`), so the other tests are in English on every computer.
 
 ## Standalone app (prototype)

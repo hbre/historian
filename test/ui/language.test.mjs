@@ -34,6 +34,8 @@ before(async () => {
       'chat.disableAIFeatures': true,
       'workbench.secondarySideBar.defaultVisibility': 'hidden',
     },
+    // On Linux: a German system with VS Code in English.
+    env: { LANGUAGE: 'de' },
   });
   log = await app.openLog(/^repo$/);
   other = await openLogOfFile(app, join(sandbox.repo('other'), 'README.md'), /^other$/);
@@ -81,19 +83,29 @@ async function pageIs(view, expected) {
   assert.deepEqual(await page(view), expected);
 }
 
-/** Sets the size of the window in CSS pixels, without one back to its own size. */
-function resize(width, height) {
-  return width === undefined
-    ? app.session.send('Emulation.clearDeviceMetricsOverride')
-    : app.session.send('Emulation.setDeviceMetricsOverride', {
-        width,
-        height,
-        deviceScaleFactor: 0,
-        mobile: false,
-      });
+/** Widths of the window in CSS pixels: that of the README, and a narrow one. */
+const WIDTHS = [1065, 560];
+
+/** Sets the width of the window and waits until the log has it. */
+async function resize(width) {
+  await app.session.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height: 700,
+    deviceScaleFactor: 0,
+    mobile: false,
+  });
+  await until(`the log at ${width} px`, () =>
+    log.run((doc, wide) => {
+      const { innerWidth } = doc.defaultView;
+      return innerWidth < wide && innerWidth > wide - 100;
+    }, width),
+  );
 }
 
-/** Texts of the page that do not fit into their element, or that reach out of the window. */
+/**
+ * Texts of the page that do not fit into their element, or that reach out of the window. The title
+ * of the author is left out in a narrow window: this column gives way to the others (styles.css).
+ */
 function cutOff(view) {
   return view.run((doc) => {
     const { clientWidth } = doc.documentElement;
@@ -101,7 +113,9 @@ function cutOff(view) {
       ...doc.querySelectorAll(
         'button, select, label, #status, .column-label, .detail-label, .operation-text',
       ),
-    ].filter((element) => element.getBoundingClientRect().width > 0);
+    ]
+      .filter((element) => element.getBoundingClientRect().width > 0)
+      .filter((element) => clientWidth > 600 || !element.matches('.cell-author .column-label'));
     return shown
       .filter((element) => element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0)
       .concat(shown.filter((element) => element.getBoundingClientRect().right > clientWidth))
@@ -122,7 +136,7 @@ const ENGLISH = { lang: 'en', refresh: 'Refresh', hint: 'Reload the log', status
 
 describe('language', () => {
   afterEach(async () => {
-    await resize();
+    await app.session.send('Emulation.clearDeviceMetricsOverride');
     await app.dismiss(log);
   });
 
@@ -158,17 +172,8 @@ describe('language', () => {
       ]);
       assert.deepEqual(await log.texts('.file-header'), ['1 geänderte Datei']);
 
-      for (const [width, height] of [
-        [1065, 700],
-        [560, 700],
-      ]) {
-        await resize(width, height);
-        await until('the new width', () =>
-          log.run((doc, wide) => {
-            const { innerWidth } = doc.defaultView;
-            return innerWidth < wide && innerWidth > wide - 100;
-          }, width),
-        );
+      for (const width of WIDTHS) {
+        await resize(width);
         assert.deepEqual(await cutOff(log), [], `at ${width} px`);
 
         assert.deepEqual(names(await log.openCommitMenu(hash)), [
@@ -227,7 +232,10 @@ describe('language', () => {
         'Überspringen',
         'Abbrechen',
       ]);
-      assert.deepEqual(await cutOff(log), []);
+      for (const width of WIDTHS) {
+        await resize(width);
+        assert.deepEqual(await cutOff(log), [], `the bar at ${width} px`);
+      }
 
       await log.click('#operation-bar button', 'Abbrechen');
       const dialog = await app.dialog();
@@ -311,7 +319,9 @@ describe('language', () => {
       app.changeSettings({ 'historian.language': 'auto' });
       await until('the page in English', async () => (await page(log)).lang === 'en');
       await log.loaded();
-      assert.deepEqual(await page(log), { ...ENGLISH, date: await dateIn(log) });
+      const date = await dateIn(log);
+      if (process.platform === 'linux') assert.equal(date, GERMAN.date);
+      assert.deepEqual(await page(log), { ...ENGLISH, date });
     }),
   );
 });
