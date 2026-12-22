@@ -1,6 +1,6 @@
 [package]
 name = "historian"
-version = "0.4.1"
+version = "0.5.0"
 description = "Historian as a standalone app (prototype)"
 license = "GPL-3.0-only"
 edition = "2021"

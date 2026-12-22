@@ -2,7 +2,7 @@
   "name": "historian-for-git",
   "displayName": "Historian for Git",
   "description": "%extension.description%",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "publisher": "hbre",
   "private": true,
   "license": "GPL-3.0-only",
