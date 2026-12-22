@@ -825,18 +825,24 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 - `src-tauri/capabilities/`: only `host` may start Git or read files. The windows that show repository content can only exchange messages with it, and those are validated as in the extension (`parseToHost`, delivered hashes and paths).
 - The label of a sender comes from Rust, not from the message. Navigation away from the own pages is refused.
-- No repository is trusted: Git always runs with the environment of Restricted Mode, and external diffs and the working tree row are off.
+- Trust per repository (`src-tauri/src/trust.rs`, `src/app/host/trust.ts`):
+  - The user is asked when the log of a repository is opened for the first time. The log is there meanwhile, restricted; a changed answer reads it again.
+  - Rust shows the question, stores the answer (`trust.json` in the configuration folder of the app) and checks it for every Git process. A page cannot grant trust.
+  - The answer counts for exactly one real repository root, not for repositories or worktrees inside it.
+  - Without trust, Git gets the environment of Restricted Mode, and `git_launch` (external diff) is refused. An action that needs trust asks again (`needsTrust`).
+  - "Repository > Change Trust…" asks again for the front window, also to withdraw trust.
 - Only a file that was chosen in the save dialog can be written.
 
 ### Open
 
-- Question about trust; then external diffs, working tree row and writing actions (their file access has to become asynchronous).
+- Writing actions (their file access has to become asynchronous).
 - Dialogs for "Go to…", "Select…" and the writing actions; settings.
 - `tgit log` still opens VS Code. The app is started with `Historian.app/Contents/MacOS/historian [path]`.
-- Started from Finder, the app has the short `PATH` of macOS and uses the Git found there.
+- Started from Finder, the app has the short `PATH` of macOS; it adds the folders of Homebrew at the end, for diff tools. Git is the one found first.
 - Built and tested on macOS only. No CI job, no signature.
 
 ### Tests
 
 - Vitest: `test/unit/app.test.ts`. Rust: `cargo test` in `src-tauri/`.
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
+- `test/app/trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust.
