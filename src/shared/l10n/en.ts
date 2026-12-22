@@ -651,6 +651,13 @@ export const en = {
   'app.changeTrust.noWindow':
     'Bring the log of the repository to the front, then choose "Change Trust…" again.',
 
+  // Start window of the app
+  'start.browse': 'Open Folder…',
+  'start.favorites': 'Favorites',
+  'start.recent': 'Recent',
+  'start.favorite.add': 'Add to Favorites',
+  'start.favorite.remove': 'Remove from Favorites',
+
   // Quick pick of the app
   'quickPick.ok': 'OK',
   'quickPick.cancel': 'Cancel',

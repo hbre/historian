@@ -361,3 +361,4 @@ Only the standalone app; in VS Code the view "Repositories" (F1.5) does this.
 - F22.2 "File > Open Recent" lists the favorites and then the ten last opened repositories and worktrees; a favorite appears only once.
 - F22.3 A folder that is no longer a repository, such as a removed worktree, is not listed.
 - F22.4 "File > Add to Favorites" and "Remove from Favorites" act on the repository of the front window.
+- F22.5 A start outside a repository shows a start window with these lists and "Open Folder…"; an entry can be made a favorite there. Without any known repository the folder dialog appears at once.

@@ -10,6 +10,7 @@ const template = (file: string): string => readFileSync(`src/app/${file}`, 'utf8
 const files = buildPages({
   diff: template('diff/diff.html'),
   settings: template('settingsPage/settings.html'),
+  start: template('startPage/start.html'),
 });
 const native = JSON.parse(files['native.json'] ?? '') as Record<string, Record<string, string>>;
 const page = (name: string, tag: Language): string =>
@@ -19,11 +20,11 @@ afterAll(() => setLanguage('en'));
 
 describe('pages of the app', () => {
   it('has one of each per language', () => {
-    expect(Object.keys(files)).toHaveLength(3 * TAGS.length + 1);
+    expect(Object.keys(files)).toHaveLength(4 * TAGS.length + 1);
   });
 
   it.each(TAGS)('%s: names the language and has no placeholder left', (tag) => {
-    for (const name of ['log', 'diff', 'settings']) {
+    for (const name of ['log', 'diff', 'settings', 'start']) {
       expect(page(name, tag)).toContain(`<html lang="${tag}">`);
       expect(page(name, tag)).not.toMatch(/%[\w.]+%/);
     }
@@ -38,8 +39,8 @@ describe('pages of the app', () => {
   });
 
   it('has no text of its own in the templates', () => {
-    for (const file of ['diff/diff.html', 'settingsPage/settings.html']) {
-      const html = template(file).replace('<title>Diff</title>', '');
+    for (const file of ['diff/diff.html', 'settingsPage/settings.html', 'startPage/start.html']) {
+      const html = template(file).replace(/<title>(?:Diff|Historian)<\/title>/, '');
       const texts = [
         ...html.matchAll(/>([^<]+)</g),
         ...html.matchAll(/ (?:title|placeholder|aria-label)="([^"]*)"/g),
@@ -49,7 +50,7 @@ describe('pages of the app', () => {
   });
 
   it('refuses an unknown text', () => {
-    expect(() => buildPages({ diff: '%diffWindow.gone%', settings: '' })).toThrow(
+    expect(() => buildPages({ diff: '%diffWindow.gone%', settings: '', start: '' })).toThrow(
       'diffWindow.gone',
     );
   });

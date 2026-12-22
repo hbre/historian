@@ -677,6 +677,13 @@ export const de: Translation = {
   'app.changeTrust.noWindow':
     'Das Log des Repositorys nach vorn holen und dann erneut „Vertrauen ändern…“ wählen.',
 
+  // Start window of the app
+  'start.browse': 'Ordner öffnen…',
+  'start.favorites': 'Favoriten',
+  'start.recent': 'Zuletzt geöffnet',
+  'start.favorite.add': 'Zu den Favoriten hinzufügen',
+  'start.favorite.remove': 'Aus den Favoriten entfernen',
+
   // Quick pick of the app
   'quickPick.ok': 'OK',
   'quickPick.cancel': 'Abbrechen',

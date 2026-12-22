@@ -2,7 +2,7 @@
 import { currentLanguage } from '../shared/l10n';
 
 /** The file of a page in the current language: `log.html` in English, else `log.<language>.html`. */
-export function pageFile(page: 'log' | 'diff' | 'settings'): string {
+export function pageFile(page: 'log' | 'diff' | 'settings' | 'start'): string {
   const language = currentLanguage();
   return language === 'en' ? `${page}.html` : `${page}.${language}.html`;
 }

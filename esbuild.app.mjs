@@ -34,6 +34,7 @@ async function pages() {
   return buildPages({
     diff: readFileSync('src/app/diff/diff.html', 'utf8'),
     settings: readFileSync('src/app/settingsPage/settings.html', 'utf8'),
+    start: readFileSync('src/app/startPage/start.html', 'utf8'),
   });
 }
 
@@ -59,6 +60,7 @@ await Promise.all([
       log: 'src/webview/main.ts',
       diff: 'src/app/diff/main.ts',
       settings: 'src/app/settingsPage/main.ts',
+      start: 'src/app/startPage/main.ts',
       'editor.worker': 'monaco-editor/editor/editor.worker.js',
     },
   }),
@@ -83,4 +85,5 @@ writeFileSync(
   '<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>Historian</title></head>\n<body><script src="host.js"></script></body></html>\n',
 );
 cpSync('src/app/settingsPage/settings.css', `${outdir}/settings.css`);
+cpSync('src/app/startPage/start.css', `${outdir}/start.css`);
 cpSync('src/app/view/theme.css', `${outdir}/theme.css`);

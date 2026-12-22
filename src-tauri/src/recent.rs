@@ -105,6 +105,23 @@ pub fn recent_opened(
     menu::show(&app).map_err(|error| error.to_string())
 }
 
+/// For the start window, which the host fills.
+#[tauri::command]
+pub fn recent_list(recent: State<'_, Recent>) -> Lists {
+    recent.shown()
+}
+
+#[tauri::command]
+pub fn recent_favorite(
+    app: AppHandle,
+    recent: State<'_, Recent>,
+    repo: PathBuf,
+    favorite: bool,
+) -> Result<(), String> {
+    recent.set_favorite(repo, favorite);
+    menu::show(&app).map_err(|error| error.to_string())
+}
+
 /// Adds or removes the repository of the window in front, or the only one that is open.
 pub fn mark_front(app: &AppHandle, favorite: bool) {
     let recent = app.state::<Recent>();

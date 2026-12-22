@@ -18,6 +18,7 @@ use crate::zoom::Zoom;
 
 const HOST: &str = "host";
 pub const SETTINGS: &str = "settings";
+const START: &str = "start";
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -119,6 +120,10 @@ fn window(app: &AppHandle, label: &str, page: &str) -> tauri::Result<WebviewWind
     } else if label == SETTINGS {
         builder = builder
             .inner_size(600.0, 600.0)
+            .min_inner_size(460.0, 300.0);
+    } else if label == START {
+        builder = builder
+            .inner_size(640.0, 560.0)
             .min_inner_size(460.0, 300.0);
     } else {
         builder = builder
@@ -232,6 +237,15 @@ pub async fn view_load(
     view.set_title(&title)
         .and_then(|()| view.eval(format!("location.replace({url})")))
         .map_err(|error| error.to_string())
+}
+
+/// Closes a view; nothing happens if it is not open.
+#[tauri::command]
+pub fn view_close(app: AppHandle, label: String) {
+    if let Some(view) = app.get_webview_window(&label).filter(|_| label != HOST) {
+        // Fails only if the window is gone.
+        let _ = view.close();
+    }
 }
 
 /// Ends the app if it has no window: after a start that opened none, nothing could be done with it.
