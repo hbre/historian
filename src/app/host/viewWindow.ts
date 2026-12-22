@@ -35,6 +35,7 @@ export class LogWindow implements PanelHandle {
   constructor(
     readonly label: string,
     private readonly title: string,
+    readonly repo: string,
     private readonly onError: (error: unknown) => void,
   ) {
     this.reveal();

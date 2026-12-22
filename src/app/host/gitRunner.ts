@@ -1,5 +1,5 @@
 // The `Runner` of the app: Git is started by src-tauri/src/git.rs. Behaves like `createExecRunner`
-// for an untrusted repository (the environment is set in Rust).
+// and, in a repository that is not trusted, like `createTrustRunner`: Rust sets the environment.
 import { invoke } from '@tauri-apps/api/core';
 import {
   abortError,
@@ -14,7 +14,7 @@ import {
 
 /** `GitError` in git.rs. */
 type RustError =
-  | { kind: 'notFound' | 'missingDirectory' | 'aborted' | 'timeout' | 'limit' }
+  | { kind: 'notFound' | 'missingDirectory' | 'aborted' | 'timeout' | 'limit' | 'untrusted' }
   | { kind: 'failed'; code: number | null; stderr: string };
 
 function isRustError(error: unknown): error is RustError {
@@ -37,6 +37,8 @@ function toError(error: unknown, args: readonly string[], cwd: string): Error {
       return failed(`Git call timed out: git ${args.join(' ')}`);
     case 'limit':
       return failed(`Git output is too large: git ${args.join(' ')}`);
+    case 'untrusted':
+      return new Error(`The repository is not trusted: ${cwd}`);
     case 'failed':
       return exitError(args, error.code, error.stderr);
   }
@@ -131,3 +133,12 @@ function stream(args: readonly string[], options: RunOptions = {}): RecordStream
 }
 
 export const gitRunner: Runner = { run, stream };
+
+/** Starts a Git command with a window of its own; resolves when it has ended. */
+export async function launchGit(args: readonly string[], cwd: string): Promise<void> {
+  try {
+    await invoke('git_launch', { args, cwd });
+  } catch (error) {
+    throw toError(error, args, cwd);
+  }
+}

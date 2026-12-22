@@ -14,6 +14,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 const { GitFailed, GitNotFound, NotARepository } = await import('../../src/core/exec');
 const { gitRunner } = await import('../../src/app/host/gitRunner');
+const { needsTrust, RepoTrust } = await import('../../src/app/host/trust');
 const { requestedLog, resolveTarget } = await import('../../src/app/host/launch');
 
 const bytes = (text: string): ArrayBuffer => new TextEncoder().encode(text).buffer as ArrayBuffer;
@@ -81,6 +82,51 @@ describe('gitRunner', () => {
     commands.set('git_open', reject({ kind: 'notFound' }));
     const stream = gitRunner.stream(['log'], { cwd: '/repo' });
     await expect(stream.read(1)).rejects.toBeInstanceOf(GitNotFound);
+  });
+});
+
+describe('RepoTrust', () => {
+  it('asks once per repository and remembers the answer', async () => {
+    commands.set('trust_get', () => null);
+    commands.set('trust_ask', () => false);
+    const changed = vi.fn();
+    const trust = new RepoTrust(changed);
+    await trust.load('/repo');
+    expect(trust.isTrusted('/repo')).toBe(false);
+    await trust.askOnce('/repo');
+    await trust.askOnce('/repo');
+    expect(called('trust_ask')).toHaveLength(1);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('does not ask again after a stored answer, unless it is told to', async () => {
+    commands.set('trust_get', () => true);
+    commands.set('trust_ask', () => false);
+    const changed = vi.fn();
+    const trust = new RepoTrust(changed);
+    await trust.load('/repo');
+    await trust.askOnce('/repo');
+    expect(trust.isTrusted('/repo')).toBe(true);
+    expect(trust.isTrusted('/other')).toBe(false);
+    expect(await trust.ask('/repo')).toBe(false);
+    expect(trust.isTrusted('/repo')).toBe(false);
+    expect(changed).toHaveBeenCalledExactlyOnceWith('/repo');
+  });
+
+  it('shows one question at a time', async () => {
+    commands.set('trust_ask', () => true);
+    const trust = new RepoTrust(() => undefined);
+    expect(await Promise.all([trust.ask('/repo'), trust.ask('/repo')])).toEqual([true, true]);
+    expect(called('trust_ask')).toHaveLength(1);
+  });
+
+  it('knows which messages can run configured commands', () => {
+    const file = { status: 'M' as const, path: 'a' };
+    const diff = (mode: 'internal' | 'external') =>
+      needsTrust({ type: 'openDiff', mode, left: 'a', right: 'b', file });
+    expect([diff('external'), diff('internal')]).toEqual([true, false]);
+    expect(needsTrust({ type: 'selectWorkingTree' })).toBe(true);
+    expect(needsTrust({ type: 'refresh' })).toBe(false);
   });
 });
 

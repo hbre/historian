@@ -15,4 +15,5 @@ export interface DiffText {
 export type HostEvent =
   | { type: 'launch'; cwd: string; args: string[] }
   | { type: 'message'; label: string; message: unknown }
-  | { type: 'closed'; label: string };
+  | { type: 'closed'; label: string }
+  | { type: 'changeTrust'; label: string };

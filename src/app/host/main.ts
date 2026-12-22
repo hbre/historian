@@ -8,14 +8,17 @@ import { GitActions } from '../../core/gitActions';
 import { GitService } from '../../core/gitService';
 import { readOperationState } from '../../core/operationState';
 import { describeError } from '../../core/repository';
+import type { LaunchRequest } from '../../core/launchRequest';
+import type { ToHost } from '../../shared/protocol';
 import type { ViewOptions } from '../../shared/types';
 import { readConfig } from '../../vscode/config';
 import { DetailController } from '../../vscode/detailController';
 import { DiffService, type DiffSide } from '../../vscode/diffService';
-import { PanelManager } from '../../vscode/panelManager';
+import { PanelManager, type LogSession } from '../../vscode/panelManager';
 import type { DiffText, HostEvent, ToDiff } from '../messages';
-import { gitRunner } from './gitRunner';
+import { gitRunner, launchGit } from './gitRunner';
 import { requestedLog } from './launch';
+import { needsTrust, RepoTrust } from './trust';
 import { LogWindow, openView, postToView } from './viewWindow';
 
 const NOT_IN_PROTOTYPE = 'This is not available in the app yet.';
@@ -33,12 +36,16 @@ function showMessage(message: string, error: boolean): void {
 const showError = (message: string): void => showMessage(message, true);
 const showInfo = (message: string): void => showMessage(message, false);
 
-/** The app has no question about trust yet, so every repository counts as untrusted. */
-const isTrusted = (): boolean => false;
-const showRestricted = (): void =>
-  showError(
-    'This can run commands configured in the repository. The app cannot ask whether you trust it yet, so it is not available.',
-  );
+const trust = new RepoTrust((repo) => {
+  for (const window of windows.values()) {
+    if (window.repo === repo) {
+      window.receive({ type: 'refresh' });
+    }
+  }
+});
+const isTrusted = (repo: string): boolean => trust.isTrusted(repo);
+/** Nothing to add: the user was asked just before (`needsTrust`) and said no. */
+const showRestricted = (): void => undefined;
 
 const config = () => readConfig({ get: () => undefined });
 const createService = (repo: string): GitService => new GitService(repo, gitRunner);
@@ -80,10 +87,16 @@ const diffs = new DiffService({
       side.kind === 'git' ? `${document.path} (${side.ref.slice(0, 7)})` : document.path;
     await showInDiffWindow(title, { type: 'document', document });
   },
-  // Not reached: `external` is refused for an untrusted repository.
-  launch: () => showRestricted(),
+  launch: (args, cwd, onError) => {
+    launchGit(args, cwd).catch((error: unknown) =>
+      onError(error instanceof Error ? error.message : String(error)),
+    );
+  },
   showError,
-  showMissingTool: showRestricted,
+  showMissingTool: () =>
+    showInfo(
+      'No external diff tool is configured. Set "diff.tool" in Git, for example: git config --global diff.tool opendiff',
+    ),
   showRestricted,
 });
 
@@ -93,7 +106,7 @@ const details = new DetailController(diffs, {
   copy: (text) => invoke('copy_text', { text }),
   showError,
   showRestricted,
-  showLog: (repo, path) => panels.show({ repo, path }),
+  showLog: (repo, path) => showLog({ repo, path }),
   pickSaveFile: async (defaultName) =>
     (await invoke<string | null>('pick_save_file', { defaultName })) ?? undefined,
   writeFile: (path, data) => invoke('write_picked_file', { path, data: Array.from(data) }),
@@ -118,10 +131,12 @@ function loadView(repo: string): Partial<ViewOptions> | undefined {
 
 const windows = new Map<string, LogWindow>();
 let lastWindow = 0;
+/** The repository of the panel that `panels.show` creates. */
+let opening = '';
 
 const panels = new PanelManager({
   createPanel: (title) => {
-    const window = new LogWindow(`log-${++lastWindow}`, title, logError);
+    const window = new LogWindow(`log-${++lastWindow}`, title, opening, logError);
     windows.set(window.label, window);
     return window;
   },
@@ -169,16 +184,32 @@ const panels = new PanelManager({
         showInfo(NOT_IN_PROTOTYPE);
         return;
       default:
-        void details.handle(message, session);
+        void handleDetails(message, session).catch(logError);
     }
   },
 });
+
+async function handleDetails(message: ToHost, session: LogSession): Promise<void> {
+  if (needsTrust(message) && !isTrusted(session.repo)) {
+    // After a "no", the shared code still has to tell the view that there is no result.
+    await trust.ask(session.repo);
+  }
+  await details.handle(message, session);
+}
+
+async function showLog(request: LaunchRequest): Promise<void> {
+  await trust.load(request.repo);
+  opening = request.repo;
+  await panels.show(request);
+  // The log is there meanwhile, restricted.
+  trust.askOnce(request.repo).catch((error: unknown) => showError(describeError(error, '')));
+}
 
 async function launch(cwd: string, args: readonly string[]): Promise<void> {
   try {
     const request = await requestedLog(cwd, args);
     if (request !== undefined) {
-      await panels.show(request);
+      await showLog(request);
     }
   } catch (error) {
     showError(describeError(error, args[0] ?? cwd));
@@ -199,6 +230,13 @@ const events = new Channel<HostEvent>((event) => {
     case 'closed':
       windows.get(event.label)?.dispose();
       windows.delete(event.label);
+      return;
+    case 'changeTrust': {
+      const repo = windows.get(event.label)?.repo;
+      if (repo !== undefined) {
+        trust.ask(repo).catch((error: unknown) => showError(describeError(error, repo)));
+      }
+    }
   }
 });
 invoke('host_attach', { channel: events }).catch(logError);
