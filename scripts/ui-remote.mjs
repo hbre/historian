@@ -14,7 +14,16 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const REMOTE = '.cache/historian-ui';
 /** Held during a run: a second one would replace the files under it. */
 const LOCK = '.cache/historian-ui.lock';
-const SSH = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=15'];
+const SSH = [
+  '-o',
+  'BatchMode=yes',
+  '-o',
+  'ConnectTimeout=5',
+  '-o',
+  'ServerAliveInterval=30',
+  '-o',
+  'ServerAliveCountMax=10',
+];
 /** Screenshots of failed tests (`captureFailure` in test/ui/driver.mjs), copied back. */
 const SHOTS = 'out/ui';
 /** Not copied, and not deleted on the host. */
@@ -48,8 +57,11 @@ if (unknown.length > 0) {
 }
 
 const file = `${root}/.env`;
-const env = { ...(existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {}), ...process.env };
-const hosts = [env.LX_REMOTE_PRIO, env.LX_REMOTE_FALLBACK].filter(Boolean);
+const env = existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {};
+const hosts = [
+  process.env.LX_REMOTE_PRIO ?? env.LX_REMOTE_PRIO,
+  process.env.LX_REMOTE_FALLBACK ?? env.LX_REMOTE_FALLBACK,
+].filter(Boolean);
 if (hosts.length === 0) {
   fail('Set LX_REMOTE_PRIO (and LX_REMOTE_FALLBACK) in .env.');
 }
