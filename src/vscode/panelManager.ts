@@ -65,10 +65,14 @@ export interface PanelManagerDeps {
   /** View options stored for a repository (SPEC F10), possibly partial or outdated. */
   loadView?: (repo: string) => Partial<ViewOptions> | undefined;
   storeView?: (repo: string, view: ViewOptions) => void;
-  /** "Select…" of the branch filter (see `LogPanelOptions.pickRefs`). */
-  pickRefs?: (repo: string, selected: readonly string[]) => Promise<string[] | undefined>;
-  /** "Go to…" of a repository (SPEC F13.3). */
-  goTo?: (repo: string) => GoToHost;
+  /** "Select…" of the branch filter of a panel (see `LogPanelOptions.pickRefs`). */
+  pickRefs?: (
+    repo: string,
+    selected: readonly string[],
+    panel: PanelHandle,
+  ) => Promise<string[] | undefined>;
+  /** "Go to…" of a panel (SPEC F13.3). */
+  goTo?: (repo: string, panel: PanelHandle) => GoToHost;
   /** A view was opened or closed; not called while all are closed by `dispose`. */
   onOpenChanged?: (open: LaunchRequest[]) => void;
 }
@@ -227,8 +231,8 @@ export class PanelManager {
           (await service.workingTreeFiles(changed, { signal: abort.signal })).length > 0,
       },
       onViewChanged: (view) => this.deps.storeView?.(repo, view),
-      goTo: this.deps.goTo && this.deps.goTo(repo),
-      pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected)),
+      goTo: this.deps.goTo && this.deps.goTo(repo, panel),
+      pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected, panel)),
       // Not before: a webview that is moved while it still loads stays blank in the new window.
       onReady:
         config.openInNewWindow && panel.inPlace !== true
