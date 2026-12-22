@@ -10,9 +10,9 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 
 use crate::files::replace_file;
 
-const ZOOM_IN: &str = "zoom-in";
-const ZOOM_OUT: &str = "zoom-out";
-const ACTUAL_SIZE: &str = "zoom-reset";
+pub const ZOOM_IN: &str = "zoom-in";
+pub const ZOOM_OUT: &str = "zoom-out";
+pub const ACTUAL_SIZE: &str = "zoom-reset";
 
 /// macOS compares the typed character, so the name of the key on the number pad stands for every
 /// "+". "=" would not work on keyboards with a "+" key of its own, for example German ones.
@@ -80,12 +80,11 @@ pub fn extend_menu(app: &AppHandle, menu: &Menu<tauri::Wry>) -> tauri::Result<()
             let separator = PredefinedMenuItem::separator(app)?;
             view.insert_items(&[&actual, &zoom_in, &zoom_out, &separator], 0)
         }
-        None => menu.append(&Submenu::with_items(
-            app,
-            "View",
-            true,
-            &[&actual, &zoom_in, &zoom_out],
-        )?),
+        None => {
+            let view = Submenu::with_items(app, "View", true, &[&actual, &zoom_in, &zoom_out])?;
+            // After "File" and "Edit".
+            menu.insert(&view, 2)
+        }
     }
 }
 

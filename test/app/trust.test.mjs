@@ -6,9 +6,9 @@ import { after, before, test } from 'node:test';
 import { createFolder, runApp } from './driver.mjs';
 
 const { folder, repo, git, commit, remove } = createFolder('trust');
-const filterRan = join(folder, 'filter-ran');
-const toolRan = join(folder, 'tool-ran');
-const textconvRan = join(folder, 'textconv-ran');
+const filterRan = `${folder}/filter-ran`;
+const toolRan = `${folder}/tool-ran`;
+const textconvRan = `${folder}/textconv-ran`;
 
 before(() => {
   commit('one', { 'a.txt': 'one\n' });

@@ -1,15 +1,15 @@
 // The settings window in the real app: opened by a missing diff tool, applied in all windows.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createFolder, runApp } from './driver.mjs';
 
 const { folder, repo, commit, remove } = createFolder('settings');
-const toolRan = join(folder, 'tool-ran');
+const toolRan = `${folder}/tool-ran`;
 const settingsFile = join(folder, 'settings.json');
 const env = {
-  PATH: `${join(folder, 'bin')}:${process.env.PATH}`,
+  PATH: `${join(folder, 'bin')}${delimiter}${process.env.PATH}`,
   GIT_CONFIG_GLOBAL: '/dev/null',
   GIT_CONFIG_NOSYSTEM: '1',
 };

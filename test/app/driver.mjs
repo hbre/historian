@@ -6,11 +6,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-const APP = resolve('src-tauri/target/debug/historian');
+const APP = resolve(
+  `src-tauri/target/debug/historian${process.platform === 'win32' ? '.exe' : ''}`,
+);
 
 /** An empty folder with a repository `repo` in it. */
 export function createFolder(name) {
-  const folder = mkdtempSync(join(tmpdir(), `historian-${name}-`));
+  // With `/` also on Windows, for the shell commands of the tests.
+  const folder = mkdtempSync(join(tmpdir(), `historian-${name}-`)).replaceAll('\\', '/');
   const repo = join(folder, 'repo');
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { env });
@@ -33,7 +36,7 @@ export function createFolder(name) {
 }
 
 /** Runs the app until the probe script reports its result; returns all reports in one object. `trust` answers the question. */
-export async function runApp({ folder, args, script, trust, env = {} }) {
+export async function runApp({ folder, args, script, trust, cwd, env = {} }) {
   const page = join(folder, 'probe.js');
   writeFileSync(
     page,
@@ -41,6 +44,7 @@ export async function runApp({ folder, args, script, trust, env = {} }) {
   );
   const { stdout } = await promisify(execFile)(APP, args, {
     timeout: 60_000,
+    cwd,
     env: {
       ...process.env,
       HISTORIAN_PROBE: page,
