@@ -50,6 +50,13 @@ export class RepoTrust {
   }
 }
 
+/** Without trust a double-click shows the internal diff, also if the default is the external tool. */
+export function withoutTrust(message: ToHost): ToHost {
+  return message.type === 'openDiff' && message.mode === 'default'
+    ? { ...message, mode: 'internal' }
+    : message;
+}
+
 /** Whether a message of the log view can run commands that are configured in the repository. */
 export function needsTrust(message: ToHost): boolean {
   switch (message.type) {

@@ -14,6 +14,7 @@ import {
 import type { GitService } from '../core/gitService';
 import type { FileChange } from '../shared/types';
 import type { HistorianConfig } from './config';
+import { TOOL_NAME_RE } from './toolName';
 import { RESTRICTED_REASON } from './trust';
 
 /** One side of an internal diff: a revision (`historian-git:`) or a file of the working tree. */
@@ -40,12 +41,6 @@ export interface FileComparison {
   right: string;
   file: FileChange;
 }
-
-/**
- * Tool names that are safe for `--tool=`: Git's mergetool scripts read a file named after the
- * tool, so a name must not contain a path.
- */
-const TOOL_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/;
 
 function isEmptyTree(revision: string): boolean {
   return revision === EMPTY_TREE || revision === EMPTY_TREE_SHA256;

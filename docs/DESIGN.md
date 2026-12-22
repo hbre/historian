@@ -807,13 +807,14 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 
 ### Architecture
 
-| Part             | Runs in                 | Task                                                                                   |
-| ---------------- | ----------------------- | -------------------------------------------------------------------------------------- |
-| `src-tauri/`     | Rust process            | Starts Git, reads files, opens windows, passes messages on. No logic of its own        |
-| `src/app/host/`  | invisible window `host` | Counterpart of `extension.ts`: wires `PanelManager`, `DetailController`, `DiffService` |
-| `src/app/view/`  | windows `log-<n>`       | Bridge that stands in for `acquireVsCodeApi`, theme variables; then `src/webview/`     |
-| `src/app/diff/`  | window `diff`           | Monaco, read-only. One window, the next diff replaces its content                      |
-| `src/app/shims/` | bundle of the host      | Replacements for `node:path`, `node:crypto`, `node:fs/promises`                        |
+| Part                    | Runs in                 | Task                                                                                   |
+| ----------------------- | ----------------------- | -------------------------------------------------------------------------------------- |
+| `src-tauri/`            | Rust process            | Starts Git, reads files, opens windows, passes messages on. No logic of its own        |
+| `src/app/host/`         | invisible window `host` | Counterpart of `extension.ts`: wires `PanelManager`, `DetailController`, `DiffService` |
+| `src/app/view/`         | windows `log-<n>`       | Bridge that stands in for `acquireVsCodeApi`, theme variables; then `src/webview/`     |
+| `src/app/diff/`         | window `diff`           | Monaco, read-only. One window, the next diff replaces its content                      |
+| `src/app/settingsPage/` | window `settings`       | Form for the settings; every change counts at once                                     |
+| `src/app/shims/`        | bundle of the host      | Replacements for `node:path`, `node:crypto`, `node:fs/promises`                        |
 
 - `esbuild.app.mjs` builds the pages into `dist-app/`. `log.html` comes from `buildHtml`, so the two views cannot drift apart.
 - `gitRunner.ts` implements `Runner`. A stream is read only on request (`git_read`), so the pipe fills up and Git waits, as with `spawn`.
@@ -824,8 +825,26 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 - `bin/historian [path]` starts the app from the terminal, also under a shorter name (`hist`). It runs the program in the bundle directly, because `open` passes no arguments to a running app. `tgit log` still opens VS Code.
 - The app ends with its last window. A second start hands its arguments to the running app.
 
+### Settings of the app
+
+"Historian > Settings…" (`Cmd+,`; in the menu "Repository" where the app has no menu of its own). A window of its own, because it belongs to no repository; it also opens, with a notice, when an external diff is asked for and no tool is configured.
+
+| Key (`settings.json`)                         | Values                                       | Default                   |
+| --------------------------------------------- | -------------------------------------------- | ------------------------- |
+| `theme`                                       | `system`, `light`, `dark`                    | `system`                  |
+| `fontFamily`, `fontSize`                      | CSS font families, 10 to 16                  | system font, 13           |
+| `editorFontFamily`, `editorFontSize`          | CSS font families, 8 to 32                   | system monospace font, 12 |
+| `defaultDiff`, `externalDiffTool`, `pageSize` | as in the extension (`pageSize` 50 to 10000) | as in the extension       |
+
+- `src/app/settings.ts` knows the values and validates them, for the file as well as for the window. `src-tauri/src/settings.rs` stores them next to `trust.json`. The other settings of the extension have no meaning in the app yet.
+- Rust applies the color theme to the whole app (`set_theme`), before the first window opens. The pages follow by `prefers-color-scheme`, so theme.css and Monaco need no message.
+- The host sends the fonts to every log window (`ready`), to the diff window with each diff, and to all of them after a change (`appearance`). `fontSize` ends at 16 because the rows have a fixed height.
+- External diff tools (`src/core/diffTools.ts`, `src/app/host/diffTools.ts`): the window offers the known tools that are installed (in `PATH` or as an app) and those that the Git configuration defines. The choice is a setting of the app; the Git configuration is not changed. `git difftool` gets the path of the tool with `-c`, so that a tool without a command in `PATH` works too. The command for an editor first removes the variables that Git sets for the tool; it would keep them, with the network off (`protocol.allow=never`). If the Git configuration defines the chosen tool, nothing is passed.
+- A double-click in a repository without trust shows the internal diff, whatever the default is.
+
 ### Security
 
+- Only the window `settings` can change settings, and it never shows content of a repository. It chooses a tool by name; paths and commands come from the table in `diffTools.ts` or from the Git configuration.
 - `src-tauri/capabilities/`: only `host` may start Git or read files. The windows that show repository content can only exchange messages with it, and those are validated as in the extension (`parseToHost`, delivered hashes and paths).
 - The label of a sender comes from Rust, not from the message. Navigation away from the own pages is refused.
 - Trust per repository (`src-tauri/src/trust.rs`, `src/app/host/trust.ts`):
@@ -839,13 +858,14 @@ Historian without VS Code, built with Tauri 2: the log and the diffs in windows 
 ### Open
 
 - Writing actions (their file access has to become asynchronous).
-- Text input and confirmations of the writing actions; settings.
+- Text input and confirmations of the writing actions.
 - Started from Finder, the app has the short `PATH` of macOS; it adds the folders of Homebrew at the end, for diff tools. Git is the one found first.
 - Built and tested on macOS only. No CI job, no signature.
 
 ### Tests
 
-- Vitest: `test/unit/app.test.ts`. Rust: `cargo test` in `src-tauri/`.
+- Vitest: `test/unit/app.test.ts`, `test/unit/appSettings.test.ts`. Rust: `cargo test` in `src-tauri/`.
 - `test/app/probe.js` drives the real windows of a test build (feature `probe`, never in a release build) and prints one JSON line per step: `HISTORIAN_PROBE=test/app/probe.js src-tauri/target/debug/historian <large repository>`.
 - `test/app/*.test.mjs` start the real app with a script in its pages (`driver.mjs`, `pageTools.js`).
+- `settings.test.mjs` starts without a diff tool, chooses one (a fake) and other settings, and starts again with stored ones. The menu item is not covered: a page cannot use the menu.
 - `dialogs.test.mjs` uses the quick picks with two windows of one repository. `trust.test.mjs` starts the real app with a repository whose configuration runs commands: none may run without trust.

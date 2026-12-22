@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
+use crate::files::replace_file;
+
 /// The answers by real repository root; a repository without an entry was never asked about.
 pub struct TrustStore {
     file: PathBuf,
@@ -43,13 +45,7 @@ impl TrustStore {
         let repo = repo.canonicalize()?;
         let mut answers = self.answers.lock().unwrap();
         answers.insert(repo, trusted);
-        if let Some(folder) = self.file.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        // Renamed into place, so that a crash cannot leave half a file.
-        let new = self.file.with_extension("new");
-        std::fs::write(&new, serde_json::to_vec_pretty(&*answers)?)?;
-        std::fs::rename(new, &self.file)
+        replace_file(&self.file, &serde_json::to_vec_pretty(&*answers)?)
     }
 }
 

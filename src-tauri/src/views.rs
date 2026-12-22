@@ -1,7 +1,7 @@
 //! Windows and the messages between them.
 //!
-//! The invisible `host` window runs the logic. The visible views (`log-<n>`, `diff`) can only send
-//! messages to it and receive its answers (see `capabilities/`).
+//! The invisible `host` window runs the logic. The visible views (`log-<n>`, `diff`, `settings`)
+//! can only send messages to it and receive its answers (see `capabilities/`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,6 +14,7 @@ use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const HOST: &str = "host";
+const SETTINGS: &str = "settings";
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -30,6 +31,8 @@ pub enum HostEvent {
     Closed {
         label: String,
     },
+    /// Menu item "Settings…".
+    Settings,
     /// Menu item "Change Trust…" while this window had the focus.
     ChangeTrust {
         label: String,
@@ -107,6 +110,10 @@ fn window(app: &AppHandle, label: &str, page: &str) -> tauri::Result<WebviewWind
         .background_throttling(BackgroundThrottlingPolicy::Disabled);
     if label == HOST {
         builder = builder.visible(false).skip_taskbar(true);
+    } else if label == SETTINGS {
+        builder = builder
+            .inner_size(600.0, 600.0)
+            .min_inner_size(460.0, 300.0);
     } else {
         builder = builder
             .inner_size(1200.0, 800.0)

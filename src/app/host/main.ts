@@ -15,11 +15,14 @@ import { readConfig } from '../../vscode/config';
 import { DetailController } from '../../vscode/detailController';
 import { DiffService, type DiffSide } from '../../vscode/diffService';
 import { PanelManager, type LogSession, type PanelHandle } from '../../vscode/panelManager';
-import type { DiffText, HostEvent, ToDiff } from '../messages';
+import type { AppearanceMessage, DiffText, HostEvent, ToDiff } from '../messages';
+import { launchOptions } from './diffTools';
 import { gitRunner, launchGit } from './gitRunner';
 import { askGoTo, askRefs } from './questions';
 import { requestedLog } from './launch';
-import { needsTrust, RepoTrust } from './trust';
+import { SettingsStore } from './settingsStore';
+import { SETTINGS_LABEL, SettingsWindow } from './settingsWindow';
+import { needsTrust, RepoTrust, withoutTrust } from './trust';
 import { LogWindow, openView, postToView } from './viewWindow';
 
 const NOT_IN_PROTOTYPE = 'This is not available in the app yet.';
@@ -48,7 +51,33 @@ const isTrusted = (repo: string): boolean => trust.isTrusted(repo);
 /** Nothing to add: the user was asked just before (`needsTrust`) and said no. */
 const showRestricted = (): void => undefined;
 
-const config = () => readConfig({ get: () => undefined });
+const settings = new SettingsStore();
+const config = () =>
+  readConfig({ get: (key) => (settings.current as unknown as Record<string, unknown>)[key] });
+
+function appearance(): AppearanceMessage {
+  const { fontFamily, fontSize, editorFontFamily, editorFontSize } = settings.current;
+  return {
+    type: 'appearance',
+    appearance: { fontFamily, fontSize, editorFontFamily, editorFontSize },
+  };
+}
+
+const settingsWindow = new SettingsWindow({
+  current: () => settings.current,
+  change: (changes) => {
+    settings.update(changes).catch((error: unknown) => showError(String(error)));
+    for (const label of [...windows.keys(), DIFF_LABEL]) {
+      postToView(label, appearance()).catch(logError);
+    }
+  },
+  onError: logError,
+});
+
+function openSettings(notice?: string): void {
+  settingsWindow.open(notice).catch(logError);
+}
+
 const createService = (repo: string): GitService => new GitService(repo, gitRunner);
 
 async function readSide(side: DiffSide): Promise<DiffText> {
@@ -72,6 +101,7 @@ async function readSide(side: DiffSide): Promise<DiffText> {
 
 async function showInDiffWindow(title: string, message: ToDiff): Promise<void> {
   await openView(DIFF_LABEL, 'diff.html', title);
+  await postToView(DIFF_LABEL, appearance());
   await postToView(DIFF_LABEL, message);
 }
 
@@ -89,14 +119,14 @@ const diffs = new DiffService({
     await showInDiffWindow(title, { type: 'document', document });
   },
   launch: (args, cwd, onError) => {
-    launchGit(args, cwd).catch((error: unknown) =>
-      onError(error instanceof Error ? error.message : String(error)),
-    );
+    launchOptions(config().externalDiffTool, cwd)
+      .then((options) => launchGit([...options, ...args], cwd))
+      .catch((error: unknown) => onError(error instanceof Error ? error.message : String(error)));
   },
   showError,
   showMissingTool: () =>
-    showInfo(
-      'No external diff tool is configured. Set "diff.tool" in Git, for example: git config --global diff.tool opendiff',
+    openSettings(
+      'No external diff tool is configured. Choose one below, then open the diff again.',
     ),
   showRestricted,
 });
@@ -196,7 +226,7 @@ async function handleDetails(message: ToHost, session: LogSession): Promise<void
     // After a "no", the shared code still has to tell the view that there is no result.
     await trust.ask(session.repo);
   }
-  await details.handle(message, session);
+  await details.handle(isTrusted(session.repo) ? message : withoutTrust(message), session);
 }
 
 async function showLog(request: LaunchRequest): Promise<void> {
@@ -227,9 +257,22 @@ const events = new Channel<HostEvent>((event) => {
       void launch(event.cwd, event.args);
       return;
     case 'message':
+      if (event.label === SETTINGS_LABEL) {
+        settingsWindow.receive(event.message);
+        return;
+      }
+      if ((event.message as { type?: unknown } | null)?.type === 'ready') {
+        postToView(event.label, appearance()).catch(logError);
+      }
       windows.get(event.label)?.receive(event.message);
       return;
+    case 'settings':
+      openSettings();
+      return;
     case 'closed':
+      if (event.label === SETTINGS_LABEL) {
+        settingsWindow.closed();
+      }
       windows.get(event.label)?.dispose();
       windows.delete(event.label);
       return;
@@ -241,4 +284,9 @@ const events = new Channel<HostEvent>((event) => {
     }
   }
 });
-invoke('host_attach', { channel: events }).catch(logError);
+settings
+  .load()
+  .catch(logError)
+  // The first log is opened with the settings.
+  .then(() => invoke('host_attach', { channel: events }))
+  .catch(logError);

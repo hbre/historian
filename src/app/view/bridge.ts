@@ -2,7 +2,8 @@
 // that src/webview/main.ts uses.
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { ToWebview } from '../../shared/protocol';
-import type { QuickPickRequest } from '../messages';
+import { applyAppearance } from '../appearance';
+import type { AppearanceMessage, QuickPickRequest } from '../messages';
 import { showQuickPick } from './quickPick';
 
 const STATE_KEY = 'historian.webviewState';
@@ -11,10 +12,12 @@ function deliver(data: unknown): void {
   window.dispatchEvent(new MessageEvent('message', { data, origin: window.origin }));
 }
 
-/** The questions of the app are answered here; the webview bundle does not know them. */
-function receive(message: { type: string } | QuickPickRequest): void {
+/** The messages of the app are handled here; the webview bundle does not know them. */
+function receive(message: { type: string } | QuickPickRequest | AppearanceMessage): void {
   if (message.type === 'quickPick') {
     showQuickPick(message as QuickPickRequest, send);
+  } else if (message.type === 'appearance') {
+    applyAppearance((message as AppearanceMessage).appearance);
   } else {
     deliver(message);
   }

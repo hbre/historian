@@ -1,8 +1,36 @@
 // Messages of the app that the VS Code extension does not have.
+import type { Appearance, Settings } from './settings';
+
+/** Host → log and diff windows: at the start and after a change of the settings. */
+export type AppearanceMessage = { type: 'appearance'; appearance: Appearance };
 
 /** Host → diff window. */
 export type ToDiff =
-  { type: 'diff'; left: DiffText; right: DiffText } | { type: 'document'; document: DiffText };
+  | { type: 'diff'; left: DiffText; right: DiffText }
+  | { type: 'document'; document: DiffText }
+  | AppearanceMessage;
+
+/** An external diff tool that can be chosen. */
+export interface ToolChoice {
+  /** For `git difftool --tool=`. */
+  name: string;
+  label: string;
+  /** Cannot compare whole folders. */
+  filesOnly?: boolean;
+}
+
+export interface ToolChoices {
+  tools: ToolChoice[];
+  /** The tool of the Git configuration, if there is one. */
+  configured?: string;
+}
+
+/** Host → settings window. */
+export type ToSettings =
+  { type: 'settings'; settings: Settings; notice?: string } | ({ type: 'tools' } & ToolChoices);
+
+/** Settings window → host. */
+export type FromSettings = { type: 'ready' } | { type: 'change'; settings: Partial<Settings> };
 
 export interface DiffText {
   /** Path in the repository; its extension selects the language. */
@@ -51,4 +79,5 @@ export type HostEvent =
   | { type: 'launch'; cwd: string; args: string[] }
   | { type: 'message'; label: string; message: unknown }
   | { type: 'closed'; label: string }
+  | { type: 'settings' }
   | { type: 'changeTrust'; label: string };

@@ -511,6 +511,14 @@ export function configuredDiffTool(): string[] {
   );
 }
 
+/**
+ * Names of the settings that define a diff tool (`config -z --name-only`, exit code 1 if none).
+ * `git difftool` also uses the merge tools.
+ */
+export function definedDiffTools(): string[] {
+  return git('config', '-z', '--name-only', '--get-regexp', '^(diff|merge)tool\\..+\\.(cmd|path)$');
+}
+
 export interface DifftoolFileOptions {
   /** Name for `--tool=<t>`; empty or missing → Git configuration. */
   tool?: string;

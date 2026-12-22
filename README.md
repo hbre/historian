@@ -42,6 +42,8 @@ ln -s "$PWD/bin/historian" ~/.local/bin/hist
 
 `hist` opens the log of the current repository, `hist <path>` that of a file or directory. The first time, the app asks whether you trust the repository; "Repository > Change Trust…" changes the answer.
 
+"Historian > Settings…" (`Cmd+,`) sets the color theme, the fonts, the diff that a double-click opens and the external diff tool. It offers the tools that are installed, for example Beyond Compare or VS Code, and does not change your Git configuration.
+
 If the repository is open in the VS Code window that was used last, the log opens there, otherwise in a window with the repository (a new one if needed). VS Code may ask whether the extension may open the link.
 
 ## Usage

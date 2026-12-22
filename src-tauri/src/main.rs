@@ -4,13 +4,15 @@
 
 mod files;
 mod git;
+mod settings;
 mod trust;
 mod views;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tauri::menu::{Menu, MenuItem, Submenu};
+use settings::SettingsFile;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
@@ -18,6 +20,7 @@ use trust::TrustStore;
 use views::{HostEvent, Views};
 
 const CHANGE_TRUST: &str = "change-trust";
+const SETTINGS: &str = "settings";
 
 #[tauri::command]
 fn copy_text(app: AppHandle, text: String) -> Result<(), String> {
@@ -48,20 +51,34 @@ fn launch(app: &AppHandle, args: Vec<String>, cwd: PathBuf) {
     });
 }
 
-/// The default menu and what is about the repository of the front window.
+/// The default menu, the settings and what is about the repository of the front window.
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::default(app)?;
     let trust = MenuItem::with_id(app, CHANGE_TRUST, "Change Trust…", true, None::<&str>)?;
-    menu.append(&Submenu::with_items(app, "Repository", true, &[&trust])?)?;
+    let repository = Submenu::with_items(app, "Repository", true, &[&trust])?;
+    menu.append(&repository)?;
+    let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    // On macOS after "About" in the menu of the app, which other systems do not have.
+    let app_menu = menu
+        .items()?
+        .first()
+        .and_then(|item| item.as_submenu().cloned());
+    match app_menu {
+        Some(app_menu) if cfg!(target_os = "macos") => {
+            app_menu.insert_items(&[&separator, &settings], 1)?;
+        }
+        _ => repository.append_items(&[&separator, &settings])?,
+    }
     Ok(menu)
 }
 
-fn trust_file(app: &AppHandle) -> tauri::Result<PathBuf> {
+fn config_folder(app: &AppHandle) -> tauri::Result<PathBuf> {
     #[cfg(feature = "probe")]
-    if let Some(file) = std::env::var_os("HISTORIAN_PROBE_TRUST_FILE") {
-        return Ok(file.into());
+    if let Some(folder) = std::env::var_os("HISTORIAN_PROBE_CONFIG") {
+        return Ok(folder.into());
     }
-    Ok(app.path().app_config_dir()?.join("trust.json"))
+    app.path().app_config_dir()
 }
 
 /// Finder starts apps with a short `PATH`; diff tools are usually in one of these folders. At the
@@ -107,10 +124,13 @@ fn main() {
             files::fs_stat,
             files::fs_read,
             files::fs_locate,
+            files::fs_programs,
             files::pick_folder,
             files::pick_save_file,
             files::write_picked_file,
             files::reveal_file,
+            settings::settings_get,
+            settings::settings_set,
             trust::trust_ask,
             trust::trust_get,
             views::host_attach,
@@ -124,7 +144,9 @@ fn main() {
         ])
         .menu(menu)
         .on_menu_event(|app, event| {
-            if event.id() == CHANGE_TRUST {
+            if event.id() == SETTINGS {
+                app.state::<Views>().notify_host(HostEvent::Settings);
+            } else if event.id() == CHANGE_TRUST {
                 if let Some(label) = views::focused(app) {
                     app.state::<Views>()
                         .notify_host(HostEvent::ChangeTrust { label });
@@ -132,7 +154,12 @@ fn main() {
             }
         })
         .setup(|app| {
-            let trust = Arc::new(TrustStore::load(trust_file(app.handle())?));
+            let config = config_folder(app.handle())?;
+            let settings = SettingsFile(config.join("settings.json"));
+            // Before the first window is there, so that it does not change its colors.
+            settings::apply_theme(app.handle(), &settings.read());
+            app.manage(settings);
+            let trust = Arc::new(TrustStore::load(config.join("trust.json")));
             app.manage(Arc::new(git::Processes::new(Arc::clone(&trust))));
             app.manage(trust);
             let cwd = std::env::current_dir().unwrap_or_default();

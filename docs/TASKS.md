@@ -324,6 +324,6 @@ Question, storage and enforcement of trust per repository; with it external diff
 
 Quick pick for "Go to…" and "Select…" of the branch filter, in the window that asked.
 
-### [ ] T40 Configure an external diff tool
+### [x] T40 Settings of the app, with the external diff tool
 
-Instead of the hint "No external diff tool is configured": a dialog that offers the installed tools (for example Beyond Compare, VS Code) and configures the chosen one.
+Settings window: color theme, fonts, default diff, external diff tool, commits per block (DESIGN "Standalone app"). It replaces the hint "No external diff tool is configured" and offers the installed tools (for example Beyond Compare, VS Code).

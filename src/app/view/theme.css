@@ -69,3 +69,8 @@
   --vscode-gitDecoration-modifiedResourceForeground: light-dark(#895503, #e2c08d);
   --vscode-gitDecoration-renamedResourceForeground: light-dark(#007100, #73c991);
 }
+
+/* WebKit gives buttons a small font of their own, which would not follow the settings. */
+button {
+  font: inherit;
+}

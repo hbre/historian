@@ -7,7 +7,9 @@ import 'monaco-editor/editor/contrib/find/browser/findController.js';
 // The package does not export its icon font.
 import '../../../node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css';
 import './diff.css';
-import type { DiffText, ToDiff } from '../messages';
+import { applyAppearance, EDITOR_FALLBACK, withFallback } from '../appearance';
+import type { AppearanceMessage, DiffText, ToDiff } from '../messages';
+import type { Appearance } from '../settings';
 
 window.MonacoEnvironment = { getWorker: () => new Worker('editor.worker.js') };
 
@@ -38,6 +40,9 @@ const OPTIONS = {
   scrollBeyondLastLine: false,
 } satisfies monaco.editor.IEditorOptions & monaco.editor.IGlobalEditorOptions;
 
+let fonts: monaco.editor.IEditorOptions = {};
+/** The editor or diff editor that is shown. */
+let editor: { updateOptions(options: monaco.editor.IEditorOptions): void } | undefined;
 let diff: monaco.editor.IStandaloneDiffEditor | undefined;
 let shown: monaco.IDisposable[] = [];
 
@@ -47,11 +52,22 @@ function createModel(side: 'left' | 'right', { path, text }: DiffText): monaco.e
   return monaco.editor.createModel(text ?? '', undefined, uri);
 }
 
-function show(message: ToDiff): void {
+function setAppearance(appearance: Appearance): void {
+  applyAppearance(appearance);
+  const { editorFontFamily: family, editorFontSize: fontSize } = appearance;
+  fonts = {
+    fontFamily: withFallback(family, EDITOR_FALLBACK) ?? EDITOR_FALLBACK,
+    fontSize,
+  };
+  editor?.updateOptions(fonts);
+}
+
+function show(message: Exclude<ToDiff, AppearanceMessage>): void {
   for (const item of shown) {
     item.dispose();
   }
   shown = [];
+  editor = undefined;
   diff = undefined;
 
   const texts = message.type === 'diff' ? [message.left, message.right] : [message.document];
@@ -69,24 +85,28 @@ function show(message: ToDiff): void {
 
   if (message.type === 'document') {
     const model = createModel('right', message.document);
-    shown = [monaco.editor.create(container, { ...OPTIONS, model }), model];
+    const single = monaco.editor.create(container, { ...OPTIONS, ...fonts, model });
+    editor = single;
+    shown = [single, model];
     return;
   }
   const original = createModel('left', message.left);
   const modified = createModel('right', message.right);
-  const editor = monaco.editor.createDiffEditor(container, {
+  const sides = monaco.editor.createDiffEditor(container, {
     ...OPTIONS,
+    ...fonts,
     originalEditable: false,
     renderSideBySide: inline.getAttribute('aria-pressed') !== 'true',
   });
-  editor.setModel({ original, modified });
-  const first = editor.onDidUpdateDiff(() => {
+  sides.setModel({ original, modified });
+  const first = sides.onDidUpdateDiff(() => {
     first.dispose();
-    editor.revealFirstDiff();
+    sides.revealFirstDiff();
   });
-  editor.focus();
-  diff = editor;
-  shown = [editor, original, modified];
+  sides.focus();
+  editor = sides;
+  diff = sides;
+  shown = [sides, original, modified];
 }
 
 inline.addEventListener('click', () => {
@@ -103,4 +123,12 @@ window.addEventListener('keydown', (event) => {
   }
 });
 
-void invoke('view_attach', { channel: new Channel<ToDiff>(show) });
+function receive(message: ToDiff): void {
+  if (message.type === 'appearance') {
+    setAppearance(message.appearance);
+  } else {
+    show(message);
+  }
+}
+
+void invoke('view_attach', { channel: new Channel<ToDiff>(receive) });

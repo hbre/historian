@@ -45,7 +45,7 @@ export async function runApp({ folder, args, script, trust, env = {} }) {
       ...process.env,
       HISTORIAN_PROBE: page,
       HISTORIAN_PROBE_TRUST: trust,
-      HISTORIAN_PROBE_TRUST_FILE: join(folder, 'trust.json'),
+      HISTORIAN_PROBE_CONFIG: folder,
       ...env,
     },
   });

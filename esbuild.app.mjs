@@ -74,6 +74,7 @@ await Promise.all([
       bridge: 'src/app/view/bridge.ts',
       log: 'src/webview/main.ts',
       diff: 'src/app/diff/main.ts',
+      settings: 'src/app/settingsPage/main.ts',
       'editor.worker': 'monaco-editor/editor/editor.worker.js',
     },
   }),
@@ -84,4 +85,7 @@ writeFileSync(
   '<!DOCTYPE html>\n<html lang="en"><head><meta charset="UTF-8"><title>Historian</title></head>\n<body><script src="host.js"></script></body></html>\n',
 );
 cpSync('src/app/diff/diff.html', `${outdir}/diff.html`);
+for (const file of ['settings.html', 'settings.css']) {
+  cpSync(`src/app/settingsPage/${file}`, `${outdir}/${file}`);
+}
 cpSync('src/app/view/theme.css', `${outdir}/theme.css`);
