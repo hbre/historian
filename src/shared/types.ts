@@ -98,3 +98,11 @@ export interface DisplayOptions {
   relativeDates: boolean;
   gravatar: boolean;
 }
+
+/** What one action of the user changes in the `DisplayOptions`; a missing field stays as it is. */
+export interface DisplayChange {
+  widths?: Partial<Record<ColumnId, number | null>>; // null = default width
+  hidden?: Partial<Record<ColumnId, boolean>>;
+  relativeDates?: boolean;
+  gravatar?: boolean;
+}

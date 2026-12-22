@@ -286,7 +286,7 @@ Implementation (T09):
 - The scope reaches the webview only with `init`; on a change of the checkbox the webview updates its own state (`setScope`). (Iteration 3: replaced by `setFilter` and the `filter` message, see "Filter, navigation and lookups", T25.)
 - Webview: `src/webview/state.ts` (reducer), `listModel.ts` (pure helpers), `commitList.ts` (DOM, fixed row height `ROW_HEIGHT = 24`, only rows in view are rendered). Keyboard: ↑/↓/Home/End/PageUp/PageDown move and select (`selectCommits`), Enter sends `selectCommits` for the selected commit again.
 - Styles: `main.ts` imports `styles.css`; esbuild emits `dist/webview/main.css` next to the bundle, and the host links it (`asWebviewUri`). No separate copy step.
-- Markup of the webview is generated in `buildHtml` (`logPanel.ts`) with the element IDs from `src/shared/webviewIds.ts`. CSP exactly as in "Security" (`style-src <cspSource> 'unsafe-inline'`, no `img-src`).
+- Markup of the webview is generated in `buildHtml` (`logPanel.ts`) with the element IDs from `src/shared/webviewIds.ts`. CSP exactly as in "Security" (`style-src <cspSource> 'unsafe-inline'`; `img-src` only for Gravatar).
 - Multi-selection (Ctrl/Cmd-click) is not part of T09; the graph column is rendered by T10.
 
 Changes from T14 (found in the packaged extension):
@@ -383,7 +383,7 @@ Keybinding: `historian.showLog` is bound to `Cmd+Alt+L` (macOS) or `Ctrl+Alt+L` 
 ## Security
 
 - `execFile`/`spawn` with argument arrays, never a shell. Refs and paths from the webview are validated against known hashes or the most recently delivered file list before they go to Git. Paths are passed after `--`.
-- Webview: CSP `default-src 'none'; script-src 'nonce-…'; style-src ${webview.cspSource} 'unsafe-inline'`, `localResourceRoots` only `dist/webview`.
+- Webview: CSP `default-src 'none'; script-src 'nonce-…'; style-src ${webview.cspSource} 'unsafe-inline'; img-src https://www.gravatar.com` (see "Columns and Gravatar"), `localResourceRoots` only `dist/webview`.
 - URI handler: `repo` must be an absolute path that exists and is a Git repo; `path` must not lead outside the repo.
 
 ## Notes for wave 2
@@ -817,24 +817,31 @@ export interface DisplayOptions {
   relativeDates: boolean;
   gravatar: boolean;
 }
+export interface DisplayChange { // what one action changes; a missing field stays as it is
+  widths?: Partial<Record<ColumnId, number | null>>; // null = default width
+  hidden?: Partial<Record<ColumnId, boolean>>;
+  relativeDates?: boolean;
+  gravatar?: boolean;
+}
 ```
 
-- `DisplayOptions` is separate from `ViewOptions`: it does not depend on the repository and never reloads the list. `src/core/displayOptions.ts` has `DEFAULT_DISPLAY_OPTIONS`, `normalizeDisplay` (stored, possibly partial data) and `parseDisplayOptions` (untrusted message; wrong types → `undefined`). Widths are integers from `MIN_COLUMN_WIDTH` (24) to `MAX_COLUMN_WIDTH` (2000).
+- `DisplayOptions` is separate from `ViewOptions`: it does not depend on the repository and never reloads the list. `src/core/displayOptions.ts` has `DEFAULT_DISPLAY_OPTIONS`, `normalizeDisplay` (stored, possibly partial data), `parseDisplayChange` (untrusted message; wrong types → `undefined`) and `applyDisplayChange`. Widths are integers from `MIN_COLUMN_WIDTH` (24) to `MAX_COLUMN_WIDTH` (2000).
 - Stored under the key `historian.display`: `globalState` in the extension, `localStorage` in the app (`PanelManagerDeps.loadDisplay`, `storeDisplay`).
 
 ### Protocol
 
-- `{ type: 'display', display }` (extension → webview): after `init` and when another view of the window changed the options.
-- `{ type: 'setDisplay', display }` (webview → extension): replaces the options. `PanelManager` stores them and sends them to the other open views, not back to the sender. A drag sends one message, at its end.
+- `{ type: 'display', display }` (extension → webview): after `init`, and when another view or another window changed the options.
+- `{ type: 'setDisplay', change }` (webview → extension): `PanelManager` applies the change to the stored options, stores the result and sends it to the other open views. A drag sends one message, at its end.
+- **Deviation (several windows, R15):** the message has only what changed (`DisplayChange`), not all options, and the stored options are read again for every change and every `ready`. Otherwise a window with outdated options would undo the changes of another one. "Reset columns" names all columns for the same reason. A window learns of a change in another one at its next `ready` or `setDisplay`; then its other views get the options too, and the sender as well.
 
 ### Webview
 
-- `columnHeader.ts`: header row `#list-header` between the messages and `#list`, outside the scroller. It uses the cell classes of the rows. Its right padding includes the width of the scroll bar, and it follows the horizontal scroll position of the list.
+- `columnHeader.ts`: header row `#list-header` between the messages and `#list`, outside the scroller. It uses the cell classes of the rows. Its right padding includes the width of the scroll bar, and it follows the horizontal scroll position of the list. The list follows the header only when the focus on a border scrolled it.
 - Every border is a `role="separator"` element with `tabindex="0"`. The border right of the graph changes the graph; the borders left of author, date and hash change the column to their right, and the message gives or takes the difference. The nearest visible column counts, so a hidden column has no border.
 - Widths are CSS variables on `body` (`--col-author`, …), with the defaults in `styles.css`. Rows are not rendered again during a drag. The graph has its automatic width (lanes, at most 40 %) until the user sets one.
 - In a narrow view the author gives way first, then date and hash; the stored widths stay as they are. The columns give way strictly one after the other (author, date, hash, at last the graph): their shrink factors differ by 1000 each, so at most one column has a width in between and a border follows the pointer in a narrow view too. When only the message is left, the list scrolls sideways.
 - The default width of the hash is `7.5ch` of the editor font; it no longer depends on the content.
-- A drag or key step starts from the width on the screen and can use what the message has above its minimum. Arrow keys move the border by 10 px and are stored when the key is released (or the border loses the focus), so a key that is held down sends one message.
+- A drag or key step starts from the width on the screen and can use what the message has above its minimum. Arrow keys move the border by 10 px and are stored when the key is released (or the border loses the focus), so a key that is held down sends one message. `aria-valuenow` of every visible border follows the width on the screen.
 - `displayModel.ts` (pure): menu entries, clamping of widths, relative time (`Intl.RelativeTimeFormat`, `numeric: 'always'` except "now"). The texts of the date cells are updated once per minute in place. They are in the language of the page, like the date and time.
 - `avatar.ts`: URL `https://www.gravatar.com/avatar/<sha256 of the trimmed, lower-case address>?s=<px>&d=identicon` with `crypto.subtle`, cached per address. One image outside of the page does the request; rows and detail area get an image element when it has loaded (at once if it was loaded before), so an image that fails never appears and is requested once, not per row. The space of the image is reserved, so nothing moves when it arrives. An address whose image failed is not requested again until the option is turned on again or the list is refreshed. Images have an empty `alt` and `referrerPolicy = 'no-referrer'`.
 

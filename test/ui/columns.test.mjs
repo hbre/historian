@@ -309,6 +309,49 @@ describe('header and rows', () => {
   );
 
   test(
+    'a view narrower than the message scrolls sideways without jumping back, and to a border with the focus',
+    ui(async () => {
+      await size(500);
+      const { maxScrollLeft } = await until('room to scroll', async () => {
+        const now = await geometry();
+        return now.maxScrollLeft >= 24 && now;
+      });
+      // One step per frame, as a wheel does. Some engines report the scroll position that the header
+      // took over only a frame later, when the list has moved on; the additional event stands for that.
+      const steps = 12;
+      const step = Math.floor(maxScrollLeft / steps);
+      const reached = await log.run(
+        async (doc, count, by) => {
+          const list = doc.getElementById('list');
+          const header = doc.getElementById('list-header');
+          const frame = () =>
+            new Promise((done) => doc.defaultView.requestAnimationFrame(() => done()));
+          for (let i = 0; i < count; i++) {
+            await frame();
+            list.scrollLeft += by;
+            header.dispatchEvent(new Event('scroll'));
+          }
+          await frame();
+          await frame();
+          return list.scrollLeft;
+        },
+        steps,
+        step,
+      );
+      near(reached, steps * step, 'the list');
+      await aligned('after the steps');
+
+      await log.run((doc) => {
+        doc.getElementById('list').scrollLeft = 0;
+      });
+      await aligned('at the left end');
+      await log.run((doc) => doc.querySelector('.column-border[data-column="hash"]').focus());
+      await until('the list to follow the header', async () => (await geometry()).scrollLeft > 0);
+      await aligned('with the focus on the last border');
+    }),
+  );
+
+  test(
     'a search hides the graph in both; without a scroll bar they line up, and again when it comes back',
     ui(async () => {
       await typeSearch(log, 'Extend app.txt');
@@ -441,6 +484,36 @@ describe('widths', () => {
     }),
   );
 });
+
+test(
+  'every border has the width of its column for screen readers, whatever changed it',
+  ui(async () => {
+    const announced = async (what) => {
+      const { header } = await geometry();
+      const values = await log.run((doc) =>
+        Object.fromEntries(
+          [...doc.querySelectorAll('.column-border')]
+            .filter((border) => border.checkVisibility())
+            .map((border) => [border.dataset.column, border.getAttribute('aria-valuenow')]),
+        ),
+      );
+      assert.deepEqual(Object.keys(values), RESIZABLE, what);
+      for (const [column, value] of Object.entries(values)) {
+        assert.ok(value !== null, `${what}: ${column} has no value`);
+        near(Number(value), header[column].width, `${what}: ${column}`, 0.6);
+      }
+      return header;
+    };
+    const start = await announced('before a border had the focus');
+    await log.run((doc) => doc.querySelector('.column-border[data-column="author"]').focus());
+    for (let i = 0; i < 3; i++) await app.press('ArrowLeft');
+    near((await announced('after the keys')).author.width, start.author.width + 30, 'author', 1.5);
+    await chooseInHeader('Reset columns');
+    near((await announced('after the reset')).author.width, start.author.width, 'author');
+    await size(900);
+    assert.ok((await announced('in a narrow view')).author.width < start.author.width - 1);
+  }),
+);
 
 describe('the menus', () => {
   test(

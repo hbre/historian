@@ -2,8 +2,8 @@
 // created by a factory (extension.ts), so the bookkeeping is testable with Vitest.
 import { basename } from 'node:path';
 import type { ToHost, ToWebview } from '../shared/protocol';
-import type { Commit, DisplayOptions, ViewOptions } from '../shared/types';
-import { normalizeDisplay } from '../core/displayOptions';
+import type { Commit, DisplayChange, DisplayOptions, ViewOptions } from '../shared/types';
+import { applyDisplayChange, normalizeDisplay, sameDisplay } from '../core/displayOptions';
 import type { GitService, LogStream } from '../core/gitService';
 import type { LaunchRequest } from '../core/launchRequest';
 import { normalizeView } from '../core/logFilter';
@@ -66,7 +66,10 @@ export interface PanelManagerDeps {
   /** View options stored for a repository (SPEC F10), possibly partial or outdated. */
   loadView?: (repo: string) => Partial<ViewOptions> | undefined;
   storeView?: (repo: string, view: ViewOptions) => void;
-  /** The stored display options (SPEC F19.6), for all repositories; validated here. */
+  /**
+   * The stored display options (SPEC F19.6), for all repositories; validated here. Read again each
+   * time, because another window can change them.
+   */
   loadDisplay?: () => unknown;
   storeDisplay?: (display: DisplayOptions) => void;
   /** "Select…" of the branch filter of a panel (see `LogPanelOptions.pickRefs`). */
@@ -184,7 +187,7 @@ export class PanelManager {
   private readonly panels = new Map<string, PanelHandle>();
   private readonly requests = new Map<string, LaunchRequest>();
   private readonly logs = new Set<LogPanel>();
-  /** The display options of all views; loaded for the first one. */
+  /** The display options that the views of this window show. */
   private display: DisplayOptions | undefined;
   private disposing = false;
 
@@ -238,8 +241,8 @@ export class PanelManager {
           (await service.workingTreeFiles(changed, { signal: abort.signal })).length > 0,
       },
       onViewChanged: (view) => this.deps.storeView?.(repo, view),
-      display: () => this.currentDisplay(),
-      onDisplayChanged: (display) => this.changeDisplay(display, logPanel),
+      display: () => this.loadDisplay(logPanel),
+      onDisplayChanged: (change) => this.changeDisplay(change, logPanel),
       goTo: this.deps.goTo && this.deps.goTo(repo, panel),
       pickRefs: this.deps.pickRefs && ((selected) => this.deps.pickRefs!(repo, selected, panel)),
       // Not before: a webview that is moved while it still loads stays blank in the new window.
@@ -266,16 +269,38 @@ export class PanelManager {
     this.reportOpen();
   }
 
-  private currentDisplay(): DisplayOptions {
-    return (this.display ??= normalizeDisplay(this.deps.loadDisplay?.()));
+  /** The stored options for a page that starts; the other views follow if they were outdated. */
+  private loadDisplay(reader: LogPanel): DisplayOptions {
+    const display = this.storedDisplay();
+    if (this.isOutdated(display)) {
+      this.showDisplay(display, reader);
+    }
+    return display;
   }
 
-  /** Takes over the options of one view. That view has them already. */
-  private changeDisplay(display: DisplayOptions, sender: LogPanel): void {
-    this.display = display;
+  /**
+   * Stores the change of one view. That view shows it already, so it gets an answer only if another
+   * window had changed something else.
+   */
+  private changeDisplay(change: DisplayChange, sender: LogPanel): void {
+    const stored = this.storedDisplay();
+    const display = applyDisplayChange(stored, change);
     this.deps.storeDisplay?.(display);
+    this.showDisplay(display, this.isOutdated(stored) ? undefined : sender);
+  }
+
+  private storedDisplay(): DisplayOptions {
+    return normalizeDisplay(this.deps.loadDisplay?.());
+  }
+
+  private isOutdated(stored: DisplayOptions): boolean {
+    return this.display === undefined || !sameDisplay(this.display, stored);
+  }
+
+  private showDisplay(display: DisplayOptions, except: LogPanel | undefined): void {
+    this.display = display;
     for (const log of this.logs) {
-      if (log !== sender) {
+      if (log !== except) {
         log.showDisplay(display);
       }
     }

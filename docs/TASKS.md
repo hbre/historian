@@ -318,7 +318,7 @@ Order: T44, then T45.
 
 SPEC F19 and F20 in the webview, unit tests and UI tests, README, CHANGELOG, ACCEPTANCE.md for iteration 5.
 
-**Review R15** after T44 and T45.
+**Review R15** after T44 and T45. Done: a window no longer undoes or misses the display options of another one (only the change is sent, the stored options are read each time), sideways scrolling does not jump back, `aria-valuenow` of every border follows its width, the CSP is the same everywhere in DESIGN.
 
 ______________________________________________________________________
 

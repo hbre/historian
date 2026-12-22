@@ -5,8 +5,10 @@ import {
   DEFAULT_DISPLAY_OPTIONS,
   MAX_COLUMN_WIDTH,
   MIN_COLUMN_WIDTH,
+  applyDisplayChange,
   normalizeDisplay,
-  parseDisplayOptions,
+  parseDisplayChange,
+  sameDisplay,
 } from '../../src/core/displayOptions';
 import type { DisplayOptions } from '../../src/shared/types';
 
@@ -65,38 +67,83 @@ describe('normalizeDisplay (stored data)', () => {
   });
 });
 
-describe('parseDisplayOptions (untrusted input)', () => {
-  it('accepts complete options, rounded, clamped and without unknown fields', () => {
-    expect(parseDisplayOptions(FULL)).toEqual(FULL);
-    expect(
-      parseDisplayOptions({
-        ...FULL,
-        widths: { graph: 12.2, author: 100.4, message: 'x' },
-        hiddenColumns: ['date', 'date'],
-        extra: true,
-      }),
-    ).toEqual({ ...FULL, widths: { graph: 24, author: 100 }, hiddenColumns: ['date'] });
+describe('applyDisplayChange', () => {
+  it('changes only the given fields, and not the original', () => {
+    const before = structuredClone(FULL);
+    expect(applyDisplayChange(FULL, {})).toEqual(FULL);
+    expect(applyDisplayChange(FULL, { widths: { author: 200, hash: null } })).toEqual({
+      ...FULL,
+      widths: { graph: 80, author: 200, date: 140 },
+    });
+    expect(applyDisplayChange(FULL, { hidden: { graph: true, hash: false } })).toEqual({
+      ...FULL,
+      hiddenColumns: ['graph', 'date'],
+    });
+    expect(applyDisplayChange(FULL, { relativeDates: false })).toEqual({
+      ...FULL,
+      relativeDates: false,
+    });
+    expect(applyDisplayChange(FULL, { gravatar: false })).toEqual({ ...FULL, gravatar: false });
+    expect(FULL).toEqual(before);
   });
 
-  it('rejects missing fields and wrong types', () => {
-    for (const raw of [undefined, null, 'x', [], {}]) {
-      expect(parseDisplayOptions(raw)).toBeUndefined();
-    }
-    for (const key of Object.keys(FULL)) {
-      expect(parseDisplayOptions({ ...FULL, [key]: undefined })).toBeUndefined();
-    }
-    for (const changes of [
+  it('rounds and clamps widths', () => {
+    const { widths } = applyDisplayChange(DEFAULT_DISPLAY_OPTIONS, {
+      widths: { graph: 1, author: 100.4, date: 1e9 },
+    });
+    expect(widths).toEqual({ graph: MIN_COLUMN_WIDTH, author: 100, date: MAX_COLUMN_WIDTH });
+  });
+});
+
+describe('sameDisplay', () => {
+  it('compares the contents, whatever the order of the changes was', () => {
+    const one = applyDisplayChange(DEFAULT_DISPLAY_OPTIONS, { widths: { hash: 60 } });
+    const both = applyDisplayChange(one, { widths: { author: 200 } });
+    const author = applyDisplayChange(DEFAULT_DISPLAY_OPTIONS, { widths: { author: 200 } });
+    expect(sameDisplay(both, applyDisplayChange(author, { widths: { hash: 60 } }))).toBe(true);
+    expect(sameDisplay(both, one)).toBe(false);
+    expect(sameDisplay(one, { ...one, gravatar: true })).toBe(false);
+  });
+});
+
+describe('parseDisplayChange (untrusted input)', () => {
+  it('accepts any part of a change, without unknown fields and columns', () => {
+    const change = {
+      widths: { graph: 80, author: null },
+      hidden: { date: true, hash: false },
+      relativeDates: false,
+      gravatar: true,
+    };
+    expect(parseDisplayChange(change)).toEqual(change);
+    expect(parseDisplayChange({})).toEqual({});
+    expect(
+      parseDisplayChange({
+        widths: { graph: undefined, message: 'x', hash: 70 },
+        hidden: { message: true },
+        gravatar: undefined,
+        extra: 1,
+      }),
+    ).toEqual({ widths: { hash: 70 }, hidden: {} });
+  });
+
+  it('rejects wrong types', () => {
+    for (const raw of [
+      undefined,
+      null,
+      'x',
+      [],
       { widths: [] },
+      { widths: null },
       { widths: { author: '100' } },
       { widths: { author: NaN } },
-      { widths: { author: null } },
-      { hiddenColumns: 'date' },
-      { hiddenColumns: ['message'] },
-      { hiddenColumns: [1] },
+      { hidden: ['date'] },
+      { hidden: { date: 1 } },
+      { hidden: { date: null } },
       { relativeDates: 'false' },
       { gravatar: 0 },
+      { gravatar: null },
     ]) {
-      expect(parseDisplayOptions({ ...FULL, ...changes })).toBeUndefined();
+      expect(parseDisplayChange(raw)).toBeUndefined();
     }
   });
 });

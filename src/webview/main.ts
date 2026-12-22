@@ -1,9 +1,10 @@
 // Webview entry point (bundle dist/webview/main.js, iife). Knows only the message protocol
 // from src/shared/protocol.ts; no vscode import.
 import './styles.css';
+import { applyDisplayChange } from '../core/displayOptions';
 import { WORKTREE } from '../core/gitArgs';
 import type { ToHost, ToWebview } from '../shared/protocol';
-import type { DisplayOptions, FileChange, LogFilter, Ref, ViewOptions } from '../shared/types';
+import type { DisplayChange, FileChange, LogFilter, Ref, ViewOptions } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
 import {
   commitActions,
@@ -17,7 +18,7 @@ import { ColumnHeader } from './columnHeader';
 import { CommitList } from './commitList';
 import { showContextMenu, type MenuItem } from './contextMenu';
 import { DetailView } from './detailView';
-import { displayMenuEntries, withColumnWidth } from './displayModel';
+import { displayMenuEntries } from './displayModel';
 import { externalDiffEntry, fileMenuEntries, WORKING_TREE_DIR_DIFF } from './detailModel';
 import { FilterBar } from './filterBar';
 import { parsePastedHash } from './goToModel';
@@ -129,7 +130,7 @@ const list = new CommitList(elements.list, avatars, {
 });
 
 const columnHeader = new ColumnHeader(elements.listHeader, elements.list, {
-  onWidth: (column, width) => changeDisplay(withColumnWidth(state.display, column, width)),
+  onWidth: (column, width) => changeDisplay({ widths: { [column]: width ?? null } }),
   onContextMenu: (x, y) => {
     const [first, ...others] = displayItems();
     if (first !== undefined) {
@@ -379,9 +380,9 @@ function changeView(view: ViewOptions): void {
 }
 
 /** Display options from a menu or the header; the host stores them for all repositories. */
-function changeDisplay(display: DisplayOptions): void {
-  setState(setDisplay(state, display));
-  post({ type: 'setDisplay', display });
+function changeDisplay(change: DisplayChange): void {
+  setState(setDisplay(state, applyDisplayChange(state.display, change)));
+  post({ type: 'setDisplay', change });
 }
 
 /** The display entries of the View menu and of the menu of the header (SPEC F19.3). */
@@ -390,7 +391,7 @@ function displayItems(): MenuItem[] {
     label: entry.label,
     checked: entry.checked,
     separated: entry.separated,
-    run: () => changeDisplay(entry.apply(state.display)),
+    run: () => changeDisplay(entry.change),
   }));
 }
 

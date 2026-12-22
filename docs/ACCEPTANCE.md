@@ -324,6 +324,7 @@ SPEC F19 and F20. "UI" names a test of `test/ui/columns.test.mjs` (real VS Code,
 - [x] "Relative dates": tooltip with date and time, updated once per minute, detail area with date and time. UI: 'relative dates have the full date as tooltip…' (with a stand-in for the timer); texts and units: unit `displayModel.test.ts`.
 - [ ] The focus and the pointer on a border are easy to see in a light, a dark and a high contrast theme.
 - [ ] After "Developer: Reload Window" and after a restart of VS Code the columns are as before.
+- [ ] Two windows with an open log each: a change in the first one is in a new log of the second one, and a change there keeps it (with a shared store: unit `panelManager.test.ts`).
 - [ ] In the app: header, drag, both menus; the columns are as before after a restart of the app.
 
 ## 3. Gravatar (F20)

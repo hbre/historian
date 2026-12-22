@@ -118,6 +118,9 @@ function setup(
   return { manager, panels, calls, unhandled };
 }
 
+const displaysOf = (panel: { posted: ToWebview[] }) =>
+  panel.posted.flatMap((m) => (m.type === 'display' ? [m.display] : []));
+
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('PanelManager', () => {
@@ -241,17 +244,12 @@ describe('PanelManager', () => {
   });
 
   it('shares the display options between the views of the window', async () => {
-    let loads = 0;
-    const stored: unknown[] = [];
+    let stored: unknown = { widths: { date: 5 }, hiddenColumns: ['hash', 'x'], gravatar: 'yes' };
     const { manager, panels } = setup({}, undefined, {
-      loadDisplay: () => {
-        loads++;
-        return { widths: { date: 5 }, hiddenColumns: ['hash', 'x'], gravatar: 'yes' };
-      },
-      storeDisplay: (display) => stored.push(display),
+      loadDisplay: () => stored,
+      storeDisplay: (display) => (stored = display),
     });
-    const displays = (i: number) =>
-      panels[i]!.posted.flatMap((m) => (m.type === 'display' ? [m.display] : []));
+    const displays = (i: number) => displaysOf(panels[i]!);
     const loaded = {
       widths: { date: 24 },
       hiddenColumns: ['hash'],
@@ -268,15 +266,13 @@ describe('PanelManager', () => {
     expect(displays(0)).toEqual([loaded]);
     expect(displays(1)).toEqual([loaded]);
 
-    const changed = {
-      widths: { author: 300 },
-      hiddenColumns: [],
-      relativeDates: true,
-      gravatar: true,
-    };
-    panels[0]?.send({ type: 'setDisplay', display: changed });
+    panels[0]?.send({
+      type: 'setDisplay',
+      change: { widths: { author: 300, date: null }, hidden: { hash: false }, gravatar: true },
+    });
     await flush();
-    expect(stored).toEqual([changed]);
+    const changed = { ...loaded, widths: { author: 300 }, hiddenColumns: [], gravatar: true };
+    expect(stored).toEqual(changed);
     expect(displays(0)).toEqual([loaded]);
     expect(displays(1)).toEqual([loaded, changed]);
     expect(displays(2)).toEqual([]);
@@ -285,17 +281,58 @@ describe('PanelManager', () => {
     await manager.show({ repo: '/x/third' });
     panels[3]?.send({ type: 'ready' });
     await flush();
+    expect(displays(1)).toEqual([loaded, changed]);
     expect(displays(2)).toEqual([changed]);
     expect(displays(3)).toEqual([changed]);
 
     // A closed view gets nothing any more.
     panels[1]?.close();
-    panels[0]?.send({ type: 'setDisplay', display: { ...changed, gravatar: false } });
+    panels[0]?.send({ type: 'setDisplay', change: { gravatar: false } });
     await flush();
     expect(displays(1)).toEqual([loaded, changed]);
     expect(displays(2)).toEqual([changed, { ...changed, gravatar: false }]);
-    expect(loads).toBe(1);
     manager.dispose();
+  });
+
+  it('keeps and takes over the display options that another window changed', async () => {
+    let stored: unknown;
+    const store: Partial<PanelManagerDeps> = {
+      loadDisplay: () => stored,
+      storeDisplay: (display) => (stored = display),
+    };
+    const a = setup({}, undefined, store);
+    const b = setup({}, undefined, store);
+    const defaults = { widths: {}, hiddenColumns: [], relativeDates: false, gravatar: false };
+    await a.manager.show({ repo: '/x/a' });
+    await b.manager.show({ repo: '/x/b' });
+    a.panels[0]?.send({ type: 'ready' });
+    b.panels[0]?.send({ type: 'ready' });
+    await flush();
+
+    // A new log in the second window has the options of the first one, and the open one follows.
+    a.panels[0]?.send({
+      type: 'setDisplay',
+      change: { widths: { author: 300 }, hidden: { hash: true } },
+    });
+    await b.manager.show({ repo: '/x/b2' });
+    b.panels[1]?.send({ type: 'ready' });
+    await flush();
+    const wide = { ...defaults, widths: { author: 300 }, hiddenColumns: ['hash'] };
+    expect(displaysOf(b.panels[1]!)).toEqual([wide]);
+    expect(displaysOf(b.panels[0]!)).toEqual([defaults, wide]);
+
+    // A change in the first window, which is outdated now, keeps the one of the second window; the
+    // sender learns of it.
+    b.panels[0]?.send({ type: 'setDisplay', change: { relativeDates: true } });
+    await flush();
+    expect(displaysOf(b.panels[0]!)).toHaveLength(2);
+    a.panels[0]?.send({ type: 'setDisplay', change: { widths: { date: 90 } } });
+    await flush();
+    const both = { ...wide, widths: { author: 300, date: 90 }, relativeDates: true };
+    expect(stored).toEqual(both);
+    expect(displaysOf(a.panels[0]!)).toEqual([defaults, both]);
+    a.manager.dispose();
+    b.manager.dispose();
   });
 
   it('moves after the preview and restarts the walk that the reload interrupts', async () => {

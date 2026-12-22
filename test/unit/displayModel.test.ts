@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DISPLAY_OPTIONS } from '../../src/core/displayOptions';
+import { DEFAULT_DISPLAY_OPTIONS, applyDisplayChange } from '../../src/core/displayOptions';
 import type { DisplayOptions } from '../../src/shared/types';
 import {
   displayMenuEntries,
   relativeTimeFormatter,
   resizedWidth,
-  withColumnWidth,
 } from '../../src/webview/displayModel';
 
 const display = (more: Partial<DisplayOptions> = {}): DisplayOptions => ({
@@ -17,7 +16,7 @@ describe('displayMenuEntries', () => {
   const choose = (label: string, from: DisplayOptions): DisplayOptions => {
     const entry = displayMenuEntries(from).find((e) => e.label === label);
     if (entry === undefined) throw new Error(`No entry ${label}`);
-    return entry.apply(from);
+    return applyDisplayChange(from, entry.change);
   };
 
   it('lists the columns, the switches and "Reset columns" in groups', () => {
@@ -36,7 +35,7 @@ describe('displayMenuEntries', () => {
   it('hides and shows one column and leaves the rest', () => {
     const start = display({ widths: { date: 90 }, hiddenColumns: ['hash'] });
     const hidden = choose('Show author', start);
-    expect(hidden).toEqual({ ...start, hiddenColumns: ['hash', 'author'] });
+    expect(hidden).toEqual({ ...start, hiddenColumns: ['author', 'hash'] });
     expect(choose('Show author', hidden)).toEqual(start);
   });
 
@@ -56,14 +55,12 @@ describe('displayMenuEntries', () => {
       display({ relativeDates: true, gravatar: true }),
     );
   });
-});
 
-describe('withColumnWidth', () => {
-  it('sets one width or removes it, without changing the original', () => {
-    const start = display({ widths: { author: 100 } });
-    expect(withColumnWidth(start, 'date', 80).widths).toEqual({ author: 100, date: 80 });
-    expect(withColumnWidth(start, 'author', undefined).widths).toEqual({});
-    expect(start.widths).toEqual({ author: 100 });
+  it('names every column in the reset, also those that have the default here', () => {
+    const reset = displayMenuEntries(display()).at(-1)!.change;
+    // As another window left them.
+    const stored = display({ widths: { author: 300 }, hiddenColumns: ['graph', 'hash'] });
+    expect(applyDisplayChange(stored, reset)).toEqual(display());
   });
 });
 

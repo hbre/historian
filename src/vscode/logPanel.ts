@@ -18,6 +18,7 @@ import type {
 import type {
   ChangeStatus,
   Commit,
+  DisplayChange,
   DisplayOptions,
   FileChange,
   GraphRow,
@@ -27,7 +28,7 @@ import type {
   ViewOptions,
 } from '../shared/types';
 import { WEBVIEW_IDS as ids } from '../shared/webviewIds';
-import { DEFAULT_DISPLAY_OPTIONS, parseDisplayOptions } from '../core/displayOptions';
+import { DEFAULT_DISPLAY_OPTIONS, parseDisplayChange } from '../core/displayOptions';
 import { WORKTREE } from '../core/gitArgs';
 import { createLayout, layoutBlock, type LayoutState } from '../core/graphLayout';
 import {
@@ -167,7 +168,7 @@ export interface LogPanelOptions {
   /** The current display options (SPEC F19), read on every `ready`; default: the defaults. */
   display?: () => DisplayOptions;
   /** The webview of this view changed the display options. */
-  onDisplayChanged?: (display: DisplayOptions) => void;
+  onDisplayChanged?: (change: DisplayChange) => void;
   /**
    * "Select…" of the branch filter: asks for refs (full names), `selected` preselected.
    * `undefined` or no refs: cancelled.
@@ -403,8 +404,8 @@ export function parseToHost(raw: unknown): ToHost | undefined {
       return view === undefined ? undefined : { type: 'setView', view };
     }
     case 'setDisplay': {
-      const display = parseDisplayOptions(raw.display);
-      return display === undefined ? undefined : { type: 'setDisplay', display };
+      const change = parseDisplayChange(raw.change);
+      return change === undefined ? undefined : { type: 'setDisplay', change };
     }
     case 'pickRefs':
       return { type: 'pickRefs' };
@@ -563,8 +564,8 @@ function emptyMessage(allBranches: boolean, path: string | undefined): string {
  * come from `options.view` and are reported to `onViewChanged`. Both are sent to the webview with
  * the `filter` message, after `init` and after every change. A second `ready` means the webview
  * was reloaded (e.g. moved into its own window): it gets `init`, `display` and `filter` again.
- * The display options (SPEC F19) belong to the window, not to this view: `options.display` has
- * the current ones.
+ * The display options (SPEC F19) belong to all views, not to this one: `options.display` has the
+ * current ones.
  *
  * Responses of superseded requests are dropped (generation counter), so a slow old response
  * cannot overwrite the result of a newer search.
@@ -666,7 +667,7 @@ export class LogPanel {
         return;
       }
       case 'setDisplay':
-        this.options.onDisplayChanged?.(message.display);
+        this.options.onDisplayChanged?.(message.change);
         return;
       case 'goTo':
         await this.goTo(message.hash);
@@ -819,8 +820,8 @@ export class LogPanel {
   }
 
   /**
-   * Another view changed the display options. A page that has not said `ready` yet gets the
-   * current ones then.
+   * Another view or another window changed the display options. A page that has not said `ready`
+   * yet gets the current ones then.
    */
   showDisplay(display: DisplayOptions): void {
     if (this.started) {

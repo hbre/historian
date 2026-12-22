@@ -2,6 +2,7 @@
 import type {
   Commit,
   CommitDetails,
+  DisplayChange,
   DisplayOptions,
   FileChange,
   GraphRow,
@@ -54,9 +55,9 @@ export type ToHost =
   | { type: 'setFilter'; filter: LogFilter }
   // View menu (SPEC F10); stored per repository.
   | { type: 'setView'; view: ViewOptions }
-  // Columns, relative dates and Gravatar (SPEC F19, F20); stored for all repositories. A drag
-  // sends one message, at its end.
-  | { type: 'setDisplay'; display: DisplayOptions }
+  // Columns, relative dates and Gravatar (SPEC F19, F20); stored for all repositories. Only what
+  // changed, because another window may have changed the rest. A drag sends one message, at its end.
+  | { type: 'setDisplay'; change: DisplayChange }
   // "Select…" of the branch filter: the host asks with a QuickPick and answers with `filter`.
   | { type: 'pickRefs' }
   // `ref` is the badge the menu was opened on; without it the action is about the commit.

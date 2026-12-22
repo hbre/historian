@@ -25,7 +25,10 @@ export class ColumnHeader {
   /** A width that shows already but is not stored: during a drag or until a key is released. */
   private pending: { column: ColumnId; width: number } | undefined;
   private dragging = false;
+  /** Where `followList` left the header. */
+  private followed = 0;
   private readonly cells = new Map<ColumnId | 'message', HTMLElement>();
+  private readonly borders = new Map<ColumnId, HTMLElement>();
 
   constructor(
     private readonly header: HTMLElement,
@@ -43,7 +46,9 @@ export class ColumnHeader {
       label.title = title;
       cell.appendChild(label);
       if (column !== 'message') {
-        cell.appendChild(this.createBorder(column, title));
+        const border = this.createBorder(column, title);
+        this.borders.set(column, border);
+        cell.appendChild(border);
       }
       this.cells.set(column, cell);
       header.appendChild(cell);
@@ -55,9 +60,10 @@ export class ColumnHeader {
       callbacks.onContextMenu(event.clientX, event.clientY);
     });
     list.addEventListener('scroll', () => this.followList());
-    // The focus on a border outside of the view scrolls the header.
+    // The focus on a border outside of the view scrolls the header. The event of `followList` can
+    // come a frame later, when the list has moved on: it must not take the list back.
     header.addEventListener('scroll', () => {
-      if (Math.abs(header.scrollLeft - list.scrollLeft) >= 1) {
+      if (header.scrollLeft !== this.followed) {
         list.scrollLeft = header.scrollLeft;
         this.followList();
       }
@@ -68,6 +74,7 @@ export class ColumnHeader {
         const scrollBar = list.getBoundingClientRect().width - entry.contentRect.width;
         header.style.setProperty('--scroll-bar', `${Math.max(0, scrollBar)}px`);
         this.followList();
+        this.announceWidths();
       }
     }).observe(list);
   }
@@ -102,6 +109,8 @@ export class ColumnHeader {
 
   private followList(): void {
     this.header.scrollLeft = this.list.scrollLeft;
+    // Not the value that was set: the browser rounds and limits it.
+    this.followed = this.header.scrollLeft;
   }
 
   private applyWidths(): void {
@@ -116,6 +125,18 @@ export class ColumnHeader {
         style.removeProperty(`--col-${column}`);
       } else {
         style.setProperty(`--col-${column}`, `${width}px`);
+      }
+    }
+    this.announceWidths();
+  }
+
+  /** Tells screen readers the widths on the screen. */
+  private announceWidths(): void {
+    for (const [column, border] of this.borders) {
+      const cell = this.cell(column);
+      if (!cell.hidden) {
+        const { width } = cell.getBoundingClientRect();
+        border.setAttribute('aria-valuenow', String(Math.round(width)));
       }
     }
   }
@@ -144,8 +165,6 @@ export class ColumnHeader {
     border.setAttribute('aria-label', `Width of the column ${title}`);
     border.setAttribute('aria-valuemin', String(MIN_COLUMN_WIDTH));
     border.setAttribute('aria-valuemax', String(MAX_COLUMN_WIDTH));
-    const announce = (): void =>
-      border.setAttribute('aria-valuenow', String(Math.round(this.measure(column).width)));
     // Moving the border to the right makes the graph wider and the other columns narrower.
     const direction = column === 'graph' ? 1 : -1;
 
@@ -195,7 +214,6 @@ export class ColumnHeader {
       const next = resizedWidth(width + step, width, room);
       if (next !== undefined) {
         this.preview(column, next);
-        announce();
       }
     });
     // A key that is held down repeats `keydown`; the width is stored once, when it is released.
@@ -206,7 +224,6 @@ export class ColumnHeader {
     };
     border.addEventListener('keyup', keysDone);
     border.addEventListener('blur', keysDone);
-    border.addEventListener('focus', announce);
     return border;
   }
 

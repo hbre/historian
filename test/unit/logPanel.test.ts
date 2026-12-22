@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToHost, ToWebview } from '../../src/shared/protocol';
-import type { Commit, DisplayOptions, LogFilter, ViewOptions } from '../../src/shared/types';
+import type {
+  Commit,
+  DisplayChange,
+  DisplayOptions,
+  LogFilter,
+  ViewOptions,
+} from '../../src/shared/types';
 import {
   LogPanel,
   buildHtml,
@@ -1281,7 +1287,7 @@ describe('display options (SPEC F19, F20)', () => {
   function displayPanel() {
     const { source, calls } = pageSource(5);
     const fake = fakeWebview();
-    const changed: DisplayOptions[] = [];
+    const changed: DisplayChange[] = [];
     let current = DISPLAY;
     const panel = new LogPanel({
       webview: fake.webview,
@@ -1290,7 +1296,7 @@ describe('display options (SPEC F19, F20)', () => {
       pageSize: 2,
       assets: { scriptUri: 's', styleUri: 'c' },
       display: () => current,
-      onDisplayChanged: (display) => changed.push(display),
+      onDisplayChanged: (change) => changed.push(change),
     });
     const displays = () => fake.posted.flatMap((m) => (m.type === 'display' ? [m.display] : []));
     const change = (display: DisplayOptions) => (current = display);
@@ -1298,12 +1304,10 @@ describe('display options (SPEC F19, F20)', () => {
   }
 
   it('validates setDisplay', () => {
-    const message = { type: 'setDisplay', display: DISPLAY };
+    const message = { type: 'setDisplay', change: { widths: { author: null }, gravatar: true } };
     expect(parseToHost(message)).toEqual(message);
     expect(parseToHost({ type: 'setDisplay' })).toBeUndefined();
-    expect(
-      parseToHost({ type: 'setDisplay', display: { ...DISPLAY, gravatar: 'yes' } }),
-    ).toBeUndefined();
+    expect(parseToHost({ type: 'setDisplay', change: { gravatar: 'yes' } })).toBeUndefined();
   });
 
   it('sends the current options after init on every ready', async () => {
@@ -1319,9 +1323,9 @@ describe('display options (SPEC F19, F20)', () => {
     const { fake, panel, calls, changed } = displayPanel();
     await panel.handleMessage({ type: 'ready' });
     const posted = fake.posted.length;
-    await panel.handleMessage({ type: 'setDisplay', display: { ...DISPLAY, gravatar: true } });
-    await panel.handleMessage({ type: 'setDisplay', display: null });
-    expect(changed).toEqual([{ ...DISPLAY, gravatar: true }]);
+    await panel.handleMessage({ type: 'setDisplay', change: { gravatar: true } });
+    await panel.handleMessage({ type: 'setDisplay', change: null });
+    expect(changed).toEqual([{ gravatar: true }]);
     expect(fake.posted).toHaveLength(posted);
     expect(calls).toHaveLength(1);
   });
