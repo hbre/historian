@@ -72,5 +72,8 @@ export function makeRepos(): Repos {
   git(repo, 'remote', 'add', 'origin', remote);
   git(repo, 'push', '-q', '-u', 'origin', 'main');
   git(repo, 'remote', 'set-head', 'origin', 'main');
-  return { dir, repo, remote, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+  // On Windows a Git process that was just stopped can still hold its working directory.
+  const cleanup = (): void =>
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  return { dir, repo, remote, cleanup };
 }
